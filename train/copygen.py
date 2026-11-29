@@ -4,120 +4,95 @@ import math
 import random
 from itertools import islice
 from pathlib import Path
-
 import torch
 import torch.nn.functional as F
 
 from common import ROOT, load_backbone, save_checkpoint
 from copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
 
-
 def training_example(row):
   prompt = row["prompt_ids"]
   target = row["cot_ids"] + row["output_ids"]
   if not target:
-    return prompt, len(prompt), [], []
-
-  ends_by_tok = {}
-  for idx, tok in enumerate(prompt):
-    ends_by_tok.setdefault(tok, []).append(idx)
-
-  lengths = [0] * len(target)
-  next_row = {}
-  for i in range(len(target) - 1, -1, -1):
-    starts = ends_by_tok.get(target[i], ())
-    if not starts:
-      next_row = {}
-      continue
-    row_map = {}
-    best = 0
-    for s in starts:
-      m = 1 + next_row.get(s + 1, 0)
-      row_map[s] = m
-      if m > best:
-        best = m
-    lengths[i] = best
-    next_row = row_map
+    return None
 
   matcher = SuffixMatcher(prompt)
-  matched = []
-  for token in target:
+  matched, cands = [], []
+  for tok in target:
     matched.append(matcher.longest)
-    matcher.append(token)
+    cands.append(matcher.candidates())
+    matcher.append(tok)
+
+  lengths = [0] * len(target)
+  nxt = {}
+  for i in range(len(target) - 1, -1, -1):
+    nxt = {e: 1 + nxt.get(e + 1, 0) for e in matcher.ends.get(target[i], ())}
+    lengths[i] = max((nxt.get(s + 1, 0) for s in cands[i]), default=0)
   return prompt + target[:-1], len(prompt), matched, lengths
 
-
 def train_loss(backbone, heads, example, device="cuda"):
-  ids, prompt_len, matched, lengths = example
+  ids, p_len, matched, lengths = example
   tokens = torch.tensor([ids], device=device)
   with torch.no_grad():
-    hidden = backbone(tokens, use_cache=False).last_hidden_state[0, prompt_len - 1 :]
+    hidden = backbone(tokens, use_cache=False).last_hidden_state[0, p_len - 1 :]
 
-  matched_t = torch.tensor(matched, device=device)
-  lengths_t = torch.tensor(lengths, device=device)
-  features = heads.features(hidden, matched_t)
-  copy = (matched_t >= MIN_MATCH) & (lengths_t >= MIN_COPY)
-  trigger_loss = F.cross_entropy(heads.trigger_head(features).float(), copy.long())
-  if copy.any():
-    length_loss = F.smooth_l1_loss(
-      heads.log_length(features[copy]).squeeze(-1),
-      lengths_t[copy].float().log(),
-      beta=1.0,
-    )
-  else:
-    length_loss = trigger_loss.new_zeros(())
-  return trigger_loss, length_loss
-
+  m = torch.tensor(matched, device=device)
+  l = torch.tensor(lengths, device=device)
+  feat = heads.features(hidden, m)
+  copy = (m >= MIN_MATCH) & (l >= MIN_COPY)
+  trig_loss = F.cross_entropy(heads.trigger_head(feat).float(), copy.long())
+  len_loss = F.smooth_l1_loss(
+    heads.log_length(feat[copy]).squeeze(-1), l[copy].float().log(), beta=1.0,
+  ) if copy.any() else trig_loss.new_zeros(())
+  return trig_loss, len_loss
 
 def main():
-  parser = argparse.ArgumentParser()
-  parser.add_argument("--model", type=Path, default=ROOT / "model/qwen")
-  parser.add_argument("--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl")
-  parser.add_argument("--output", type=Path, default=ROOT / "checkpoints/copygen_code.pt")
-  parser.add_argument("--limit", type=int)
-  parser.add_argument("--epochs", type=int, default=1)
-  parser.add_argument("--grad-accum", type=int, default=16)
-  parser.add_argument("--lr", type=float, default=1e-4)
-  args = parser.parse_args()
+  p = argparse.ArgumentParser()
+  p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
+  p.add_argument("--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl")
+  p.add_argument("--output", type=Path, default=ROOT / "checkpoints/copygen_code.pt")
+  p.add_argument("--limit", type=int)
+  p.add_argument("--epochs", type=int, default=1)
+  p.add_argument("--grad-accum", type=int, default=16)
+  p.add_argument("--lr", type=float, default=1e-4)
+  args = p.parse_args()
 
-  with args.data.open(encoding="utf-8") as stream:
-    examples = [training_example(row) for row in islice(map(json.loads, stream), args.limit)]
-  examples = [example for example in examples if example[2]]
+  with args.data.open(encoding="utf-8") as f:
+    examples = [e for e in (training_example(r) for r in islice(map(json.loads, f), args.limit)) if e]
   if not examples:
     raise ValueError("No training examples found")
-  positive = sum(m >= MIN_MATCH and l >= MIN_COPY for _, _, matched, lengths in examples for m, l in zip(matched, lengths))
-  negative = sum(len(matched) for _, _, matched, _ in examples) - positive
-  print(f"rows={len(examples)} copy={positive} gen={negative}", flush=True)
+  pos = sum(m >= MIN_MATCH and l >= MIN_COPY for _, _, matched, lengths in examples for m, l in zip(matched, lengths))
+  neg = sum(len(matched) for _, _, matched, _ in examples) - pos
+  print(f"rows={len(examples)} copy={pos} gen={neg}", flush=True)
 
   torch.manual_seed(42)
   rng = random.Random(42)
   backbone = load_backbone(args.model)
   heads = CopyGenHeads(backbone.config.hidden_size).to("cuda").train()
   params = list(heads.parameters())
-  optimizer = torch.optim.AdamW(params, lr=args.lr)
+  opt = torch.optim.AdamW(params, lr=args.lr)
   steps = args.epochs * math.ceil(len(examples) / args.grad_accum)
-  schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps)
+  sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
   args.output.parent.mkdir(parents=True, exist_ok=True)
   step = 0
   for _ in range(args.epochs):
     rng.shuffle(examples)
-    for start in range(0, len(examples), args.grad_accum):
-      batch = examples[start : start + args.grad_accum]
-      optimizer.zero_grad(set_to_none=True)
+    for i in range(0, len(examples), args.grad_accum):
+      batch = examples[i : i + args.grad_accum]
+      opt.zero_grad(set_to_none=True)
       losses = torch.zeros(2, device="cuda")
-      for example in batch:
-        trigger, length = train_loss(backbone, heads, example)
-        ((trigger + length) / len(batch)).backward()
-        losses += torch.stack((trigger.detach(), length.detach()))
+      for ex in batch:
+        trig, length = train_loss(backbone, heads, ex)
+        ((trig + length) / len(batch)).backward()
+        losses += torch.stack((trig.detach(), length.detach()))
       torch.nn.utils.clip_grad_norm_(params, 1.0)
-      optimizer.step()
-      schedule.step()
+      opt.step()
+      sched.step()
       step += 1
-      trigger, length = (losses / len(batch)).tolist()
-      print(f"step {step}/{steps} trigger={trigger:.4f} length={length:.4f}", flush=True)
+      trig, length = (losses / len(batch)).tolist()
+      print(f"step {step}/{steps} trigger={trig:.4f} length={length:.4f}", flush=True)
       if step == 1 or step % 10 == 0 or step == steps:
         save_checkpoint(heads, args.output)
-
 
 if __name__ == "__main__":
   main()
