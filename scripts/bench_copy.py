@@ -108,9 +108,9 @@ def main():
       for mode, generate, plugin in modes:
         print(f"{i}/{len(rows)} {row['domain'] or 'data'} {mode} starting", flush=True)
         stats = DecodeStats(accepted_spans=[] if cot else None)
-        kwargs = {}
+        kwargs = {"cot_end_ids": cot_end_ids if cot else ()}
         if mode == "locator":
-          kwargs = {"cot_end_ids": cot_end_ids if cot else (), "min_start_prob": args.min_start_prob}
+          kwargs["min_start_prob"] = args.min_start_prob
         t0 = perf_counter()
         tokens = generate(
           model, cache, plugin, row["prompt_ids"], args.max_new_tokens,

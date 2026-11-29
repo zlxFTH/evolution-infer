@@ -12,22 +12,28 @@ from copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
 
 def training_example(row):
   prompt = row["prompt_ids"]
-  target = row["cot_ids"] + row["output_ids"]
+  cot = row["cot_ids"]
+  target = cot + row["output_ids"]
   if not target:
     return None
 
-  matcher = SuffixMatcher(prompt)
-  matched, cands = [], []
-  for tok in target:
+  matcher = SuffixMatcher(prompt, seg=0)
+  matched, lengths = [], []
+  for i, tok in enumerate(target):
+    seg = 1 if i < len(cot) else 2
+    target_end = len(cot) if seg == 1 else len(target)
     matched.append(matcher.longest)
-    cands.append(matcher.candidates())
-    matcher.append(tok)
-
-  lengths = [0] * len(target)
-  nxt = {}
-  for i in range(len(target) - 1, -1, -1):
-    nxt = {e: 1 + nxt.get(e + 1, 0) for e in matcher.ends.get(target[i], ())}
-    lengths[i] = max((nxt.get(s + 1, 0) for s in cands[i]), default=0)
+    best_len = 0
+    vis_len = len(matcher.tokens)
+    for s in matcher.candidates():
+      src_end = min(matcher.seg_ends[matcher.segs[s]], vis_len)
+      limit = min(src_end - s, target_end - i)
+      length = 0
+      while length < limit and matcher.tokens[s + length] == target[i + length]:
+        length += 1
+      best_len = max(best_len, length)
+    lengths.append(best_len)
+    matcher.append(tok, seg)
   return prompt + target[:-1], len(prompt), matched, lengths
 
 def train_loss(backbone, heads, example, device="cuda"):
@@ -55,6 +61,7 @@ def main():
   p.add_argument("--epochs", type=int, default=1)
   p.add_argument("--grad-accum", type=int, default=16)
   p.add_argument("--lr", type=float, default=1e-4)
+  p.add_argument("--len-weight", type=float, default=1.0)
   args = p.parse_args()
 
   with args.data.open(encoding="utf-8") as f:
@@ -83,7 +90,7 @@ def main():
       losses = torch.zeros(2, device="cuda")
       for ex in batch:
         trig, length = train_loss(backbone, heads, ex)
-        ((trig + length) / len(batch)).backward()
+        ((trig + args.len_weight * length) / len(batch)).backward()
         losses += torch.stack((trig.detach(), length.detach()))
       torch.nn.utils.clip_grad_norm_(params, 1.0)
       opt.step()

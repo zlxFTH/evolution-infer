@@ -14,10 +14,43 @@ class DecodeStats:
   accepted_spans: list[tuple[int, int]] | None = None
 
 
+def _sample_token(logits_1d, temperature=0.0, top_k=0, top_p=1.0, generator=None) -> int:
+  if temperature <= 0.0:
+    return logits_1d.argmax().item()
+  logits = logits_1d.float() / temperature
+  if 0 < top_k < logits.numel():
+    values, indices = logits.topk(top_k)
+    logits = torch.full_like(logits, -torch.inf).scatter_(0, indices, values)
+  if 0.0 < top_p < 1.0:
+    values, indices = logits.sort(descending=True)
+    probs = values.softmax(dim=-1)
+    logits.scatter_(0, indices, values.masked_fill(probs.cumsum(dim=-1) - probs >= top_p, -torch.inf))
+  probs = logits.softmax(dim=-1)
+  return torch.multinomial(probs, num_samples=1, generator=generator).item()
+
+
+def _build_prefix_tree(cands: list[list[int]]) -> tuple[list[int], list[int], list[int], list[dict[int, int]]]:
+  """合并首 token 相同的非空候选列表；父节点总是先于子节点。"""
+  node_tokens, tree_parents, node_depths, children = [cands[0][0]], [-1], [0], [{}]
+  for cand in cands:
+    cur = 0
+    for depth, tok in enumerate(cand[1:], 1):
+      child = children[cur].get(tok)
+      if child is None:
+        child = children[cur][tok] = len(node_tokens)
+        node_tokens.append(tok)
+        tree_parents.append(cur)
+        node_depths.append(depth)
+        children.append({})
+      cur = child
+  return node_tokens, tree_parents, node_depths, children
+
+
 @torch.inference_mode()
 def generate_with_copy(
   model, cache, prompt_ids, max_new_tokens, eos_token_id=None,
   *, propose=None, commit=None, hidden_layers=(), min_copy_len=5, stats=None,
+  temperature=0.0, top_k=0, top_p=1.0, generator=None,
 ):
   if max_new_tokens <= 0:
     return []
@@ -47,8 +80,11 @@ def generate_with_copy(
       torch.cuda.synchronize(device)
     stats.prefill_seconds += perf_counter() - prefill_start
 
+  def sample(row):
+    return _sample_token(row, temperature, top_k, top_p, generator)
+
   while len(history) - prompt_len < max_new_tokens:
-    next_id = logits[-1].argmax().item()
+    next_id = sample(logits[-1])
     budget = max_new_tokens - (len(history) - prompt_len)
     raw = propose(history, hidden, next_id, budget) if propose is not None and budget >= min_copy_len else []
     raw_cands = raw if raw and isinstance(raw[0], list) else ([raw] if raw else [])
@@ -57,54 +93,62 @@ def generate_with_copy(
       cand = cand[:budget]
       stop = next((i + 1 for i, tok in enumerate(cand) if tok in stop_ids), len(cand))
       cand = cand[:stop]
-      if len(cand) >= min_copy_len and cand[0] == next_id and cand not in cands:
+      if cand and len(cand) >= min_copy_len and cand[0] == next_id and cand not in cands:
         cands.append(cand)
 
-    if cands:
-      snapshot, owner = None, None
-      best_score = best = None
-      for idx, draft in enumerate(cands):
-        if len(draft) == 1:
-          ver_logits = logits[-1:]
-          predicted, accepted, trial = [next_id], 1, None
-        else:
-          if snapshot is None:
-            snapshot = cache.snapshot()
-          elif owner is not None:
-            cache.restore(snapshot)
-          trial_logits, trial_hidden = forward(draft, verify=True)
-          owner = idx
-          predicted = [next_id, *trial_logits[:-1].argmax(-1).tolist()]
-          accepted = next((i for i, pair in enumerate(zip(draft, predicted)) if pair[0] != pair[1]), len(draft))
-          ver_logits = torch.cat((logits[-1:], trial_logits[:max(0, accepted - 1)]))
-          trial = (trial_logits, trial_hidden)
-
-        top2 = ver_logits[:accepted].float().topk(min(2, ver_logits.size(-1)), dim=-1).values
-        margin_sum = (top2[:, 0] - top2[:, 1]).sum().item() if top2.size(-1) > 1 else top2[:, 0].sum().item()
-        lse = torch.logsumexp(ver_logits[:accepted].float(), dim=-1)
-        logprob_sum = (top2[:, 0] - lse).sum().item()
-        score = (accepted, margin_sum, logprob_sum, -idx)
-        if best_score is None or score > best_score:
-          best_score, best = score, (idx, draft, predicted, accepted, trial)
-
-      best_idx, draft, predicted, accepted, trial = best
-      if stats is not None:
-        stats.proposals += 1
-        stats.drafted_tokens += len(draft)
-        stats.accepted_tokens += accepted
-        if stats.accepted_spans is not None:
-          stats.accepted_spans.append((len(history) - prompt_len, accepted))
-
-      if accepted == len(draft) and owner == best_idx:
-        emitted, logits, hidden = draft, *trial
-      else:
-        if owner is not None:
-          cache.restore(snapshot)
-        emitted = draft if accepted == len(draft) else draft[:accepted] + [predicted[accepted]]
-        logits, hidden = forward(emitted)
-    else:
+    if not cands:
       emitted = [next_id]
       logits, hidden = forward(emitted)
+    elif len(cands) == 1:
+      draft = cands[0]
+      drafted, accepted = len(draft), 1
+      if drafted == 1:
+        emitted = [next_id]
+        logits, hidden = forward(emitted)
+      else:
+        snapshot = cache.snapshot()
+        trial_logits, trial_hidden = forward(draft, verify=True)
+        for i in range(drafted - 1):
+          bonus = sample(trial_logits[i])
+          if bonus != draft[i + 1]:
+            break
+          accepted += 1
+        if accepted == drafted:
+          emitted, logits, hidden = draft, trial_logits, trial_hidden
+        else:
+          cache.restore(snapshot)
+          emitted = draft[:accepted] + [bonus]
+          logits, hidden = forward(emitted)
+    else:
+      node_tokens, tree_parents, node_depths, children = _build_prefix_tree(cands)
+      positions = cache.seq_len + torch.tensor(node_depths, dtype=torch.long, device=device)
+      if stats is not None:
+        stats.steps += 1
+      tree_logits = model(
+        positions, torch.as_tensor(node_tokens, dtype=torch.long, device=device), cache,
+        logits_to_keep=0, tree_parents=tree_parents,
+      )
+      cur, bonus = 0, None
+      accepted_tokens = [next_id]
+      # 只采样将要提交的 token；叶子上的下一次抽样留给外层循环。
+      while children[cur]:
+        token = sample(tree_logits[cur])
+        child = children[cur].get(token)
+        if child is None:
+          bonus = token
+          break
+        accepted_tokens.append(token)
+        cur = child
+      drafted, accepted = len(node_tokens), len(accepted_tokens)
+      emitted = accepted_tokens if bonus is None else accepted_tokens + [bonus]
+      logits, hidden = forward(emitted)
+
+    if cands and stats is not None:
+      stats.proposals += 1
+      stats.drafted_tokens += drafted
+      stats.accepted_tokens += accepted
+      if stats.accepted_spans is not None:
+        stats.accepted_spans.append((len(history) - prompt_len, accepted))
 
     history.extend(emitted)
     if emitted[-1] in stop_ids:

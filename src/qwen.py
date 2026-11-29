@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -6,6 +8,36 @@ from torch.nn.attention.bias import causal_lower_right
 from constant import *
 from cache import Cache
 from gdn import chunk_gated_delta
+
+
+def _build_tree_mask(tree_parents: list[int], prefix_len: int, device) -> torch.Tensor:
+  seq_len = len(tree_parents)
+  mask = torch.ones((seq_len, prefix_len + seq_len), dtype=torch.bool, device=device)
+  mask[:, prefix_len:] = False
+  rows, cols = [], []
+  for i in range(seq_len):
+    cur = i
+    while cur != -1:
+      rows.append(i)
+      cols.append(prefix_len + cur)
+      cur = tree_parents[cur]
+  row, col = torch.tensor([rows, cols], dtype=torch.long, device=device)
+  mask[row, col] = True
+  return mask
+
+
+def _build_tree_conv_idx(tree_parents: list[int], k_len: int, device) -> torch.Tensor:
+  windows = []
+  for i in range(len(tree_parents)):
+    nodes = []
+    cur = i
+    while cur != -1 and len(nodes) < k_len + 1:
+      nodes.append(k_len + cur)
+      cur = tree_parents[cur]
+    missing = k_len + 1 - len(nodes)
+    windows.append([*range(k_len - missing, k_len), *reversed(nodes)])
+  return torch.tensor(windows, dtype=torch.long, device=device).reshape(-1, k_len + 1)
+
 
 class RMSNorm(nn.Module):
   def __init__(self, dim: int = hidden_size):
@@ -79,7 +111,8 @@ class Attention(nn.Module):
     self.k_norm = RMSNorm(head_dim)
     self.rope = RoPE()
 
-  def forward(self, positions: torch.Tensor, x: torch.Tensor, cache: Cache | None):
+  def forward(self, positions: torch.Tensor, x: torch.Tensor, cache: Cache | None,
+              *, tree_mask: torch.Tensor | None = None):
     seq_len = x.shape[0]
 
     q, gate = torch.chunk(self.q_proj(x).view(seq_len, num_heads, head_dim * 2), 2, dim=-1)
@@ -92,16 +125,21 @@ class Attention(nn.Module):
     q, k = self.rope(positions, q, k)
 
     if cache is not None:
-      cache.upd_kv_cache(self.layer_id, k, v)
-      end = cache.seq_len + seq_len
-      k, v = cache.k_cache[self.layer_id][: end], cache.v_cache[self.layer_id][: end]
+      if tree_mask is not None:
+        k, v = cache.upd_kv_cache(self.layer_id, k, v, temporary=True)
+      else:
+        cache.upd_kv_cache(self.layer_id, k, v)
+        end = cache.seq_len + seq_len
+        k, v = cache.k_cache[self.layer_id][: end], cache.v_cache[self.layer_id][: end]
 
     q = torch.transpose(q, 0, 1).unsqueeze(0)
     k = torch.transpose(k, 0, 1).unsqueeze(0)
     v = torch.transpose(v, 0, 1).unsqueeze(0)
 
-    is_causal = cache is None or cache.is_prefill
-    mask = causal_lower_right(seq_len, k.size(-2)) if not is_causal and seq_len > 1 else None
+    mask = tree_mask
+    is_causal = tree_mask is None and (cache is None or cache.is_prefill)
+    if mask is None and not is_causal and seq_len > 1:
+      mask = causal_lower_right(seq_len, k.size(-2))
     out = F.scaled_dot_product_attention(
       q, k, v, attn_mask=mask, is_causal=is_causal, enable_gqa=True,
     )
@@ -149,7 +187,8 @@ class LinearAttention(nn.Module):
     self.norm     = RMSNormGated(linear_head_dim)
     self.out_proj = nn.Linear(v_dim, hidden_size, bias=False)
 
-  def forward(self, x: torch.Tensor, cache: Cache | None):
+  def forward(self, x: torch.Tensor, cache: Cache | None, *,
+              tree_parents: list[int] | None = None, tree_conv_idx: torch.Tensor | None = None):
     seq_len = x.shape[0]
 
     qkv = self.in_proj_qkv(x)
@@ -158,7 +197,16 @@ class LinearAttention(nn.Module):
     b = self.in_proj_b(x)
 
     qkv_t = qkv.transpose(0, 1)
-    if cache is None or cache.is_prefill:
+    if tree_parents is not None:
+      conv_state = qkv_t.new_zeros(conv_shape) if cache is None else cache.conv_state[self.layer_id]
+      all_qkv = torch.cat([conv_state, qkv_t], dim=1)
+      w = self.conv1d.weight.squeeze(1)[:, None, :]
+      # 与 Conv1d 一致，低精度输入先用 FP32 累加，再转回去做 SiLU。
+      if all_qkv.dtype in (torch.float16, torch.bfloat16):
+        all_qkv, w = all_qkv.float(), w.float()
+      windows = all_qkv[:, tree_conv_idx]
+      qkv = F.silu((windows * w).sum(dim=-1).to(qkv_t.dtype)).transpose(0, 1)
+    elif cache is None or cache.is_prefill:
       if cache is not None:
         cache.upd_conv_cache(self.layer_id, qkv_t)
       qkv = F.silu(self.conv1d(qkv_t)[:, : seq_len]).transpose(0, 1)
@@ -189,18 +237,36 @@ class LinearAttention(nn.Module):
       if cache is None else cache.recur_state[self.layer_id]
     )
 
-    if self.chunked_gdn and seq_len >= 8:
+    if tree_parents is None and self.chunked_gdn and seq_len >= 8:
       out, state = chunk_gated_delta(q, k, v, g, beta, state)
     else:
       out = torch.zeros_like(v)
-      for t in range(seq_len):
-        state = state * g[t].exp()[:, None, None]
-        kv_mem = (state * k[t][:, :, None]).sum(dim=1)
-        delta = (v[t] - kv_mem) * beta[t][:, None]
-        state = state + k[t][:, :, None] * delta[:, None, :]
-        out[t] = (state * q[t][:, :, None]).sum(dim=1)
 
-    if cache is not None:
+      def step(t, st):
+        kt = k[t][:, :, None]
+        st = st * g[t].exp()[:, None, None]
+        kv_mem = (st * kt).sum(dim=1)
+        delta = (v[t] - kv_mem) * beta[t][:, None]
+        st = st + kt * delta[:, None, :]
+        out[t] = (st * q[t][:, :, None]).sum(dim=1)
+        return st
+
+      if tree_parents is None:
+        for t in range(seq_len):
+          state = step(t, state)
+      else:
+        rem_children = defaultdict(int)
+        for p in tree_parents:
+          rem_children[p] += 1
+        states = {-1: state.clone()}
+        for t, p in enumerate(tree_parents):
+          rem_children[p] -= 1
+          st = states[p].clone() if rem_children[p] > 0 else states.pop(p)
+          st = step(t, st)
+          if rem_children[t] > 0:
+            states[t] = st
+
+    if cache is not None and tree_parents is None:
       cache.upd_recur_cache(self.layer_id, state)
 
     out = out.to(x.dtype)
@@ -221,13 +287,15 @@ class DecoderBlock(nn.Module):
     self.input_layernorm = RMSNorm()
     self.post_attention_layernorm = RMSNorm()
 
-  def forward(self, positions: torch.Tensor, x: torch.Tensor, cache: Cache | None):
+  def forward(self, positions: torch.Tensor, x: torch.Tensor, cache: Cache | None, *,
+              tree_parents: list[int] | None = None, tree_mask: torch.Tensor | None = None,
+              tree_conv_idx: torch.Tensor | None = None):
     res = x
     x = self.input_layernorm(x)
     if self.is_full:
-      x = self.self_attn(positions, x, cache)
+      x = self.self_attn(positions, x, cache, tree_mask=tree_mask)
     else:
-      x = self.linear_attn(x, cache)
+      x = self.linear_attn(x, cache, tree_parents=tree_parents, tree_conv_idx=tree_conv_idx)
     x = res + x
 
     res = x
@@ -245,14 +313,20 @@ class Model(nn.Module):
     self.norm = RMSNorm()
 
   def forward(self, positions: torch.Tensor, input_ids: torch.Tensor, cache: Cache | None,
-              *, hidden_layers: tuple[int, ...] = ()):
+              *, hidden_layers: tuple[int, ...] = (), tree_parents: list[int] | None = None):
     x = self.embed_tokens(input_ids)
+    tree_mask = tree_conv_idx = None
+    if tree_parents is not None:
+      prefix_len = cache.seq_len if cache is not None else 0
+      tree_mask = _build_tree_mask(tree_parents, prefix_len, x.device)
+      tree_conv_idx = _build_tree_conv_idx(tree_parents, linear_num_kernel - 1, x.device)
     selected = {}
     for i, layer in enumerate(self.layers):
-      x = layer(positions, x, cache)
+      x = layer(positions, x, cache, tree_parents=tree_parents, tree_mask=tree_mask,
+                tree_conv_idx=tree_conv_idx)
       if i in hidden_layers:
         selected[i] = x
-    if cache is not None:
+    if cache is not None and tree_parents is None:
       cache.seq_len += input_ids.shape[0]
     x = self.norm(x)
     return (x, tuple(selected[i] for i in hidden_layers)) if hidden_layers else x
@@ -269,8 +343,8 @@ class LLM(nn.Module):
 
   def forward(self, positions: torch.Tensor, input_ids: torch.Tensor, cache: Cache | None,
               *, return_hidden: bool = False, logits_to_keep: int = 0,
-              hidden_layers: tuple[int, ...] = ()):
-    hidden = self.model(positions, input_ids, cache, hidden_layers=hidden_layers)
+              hidden_layers: tuple[int, ...] = (), tree_parents: list[int] | None = None):
+    hidden = self.model(positions, input_ids, cache, hidden_layers=hidden_layers, tree_parents=tree_parents)
     if hidden_layers:
       hidden, selected = hidden
     logits = self.lm_head(hidden[-logits_to_keep:] if logits_to_keep else hidden)
