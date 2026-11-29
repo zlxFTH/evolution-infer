@@ -18,7 +18,9 @@ class Cache:
       _, self.k_cache                  = alloc(True,  (max_len, *kv_shape))
       _, self.v_cache                  = alloc(True,  (max_len, *kv_shape))
       self.conv_buf,  self.conv_state  = alloc(False, conv_shape)
-      self.recur_buf, self.recur_state = alloc(False, recur_shape, torch.float32)
+      self.recur_buf, self.recur_state = alloc(
+        False, recur_shape, torch.float32,
+      )
 
   def upd_kv_cache(self, i, k, v, *, temporary=False):
     beg = self.seq_len
@@ -26,7 +28,10 @@ class Cache:
     k_buf, v_buf = self.k_cache[i], self.v_cache[i]
     if temporary and end > k_buf.shape[0]:
       # 树的节点数可能超过可提交 token 的预算，溢出时只分配临时张量。
-      return torch.cat((k_buf[:beg], k.to(k_buf.dtype))), torch.cat((v_buf[:beg], v.to(v_buf.dtype)))
+      return (
+        torch.cat((k_buf[:beg], k.to(k_buf.dtype))),
+        torch.cat((v_buf[:beg], v.to(v_buf.dtype))),
+      )
     k_buf[beg : end] = k
     v_buf[beg : end] = v
     if temporary:
@@ -34,13 +39,18 @@ class Cache:
 
   def upd_conv_cache(self, i, qkv):
     k_len = linear_num_kernel - 1
-    self.conv_state[i].copy_(torch.cat([self.conv_state[i], qkv], dim=1)[:, -k_len :])
+    self.conv_state[i].copy_(
+      torch.cat([self.conv_state[i], qkv], dim=1)[:, -k_len :],
+    )
 
   def upd_recur_cache(self, i, state):
     self.recur_state[i].copy_(state)
 
   def snapshot(self):
-    return self.seq_len, self.is_prefill, self.conv_buf.clone(), self.recur_buf.clone()
+    return (
+      self.seq_len, self.is_prefill,
+      self.conv_buf.clone(), self.recur_buf.clone(),
+    )
 
   def restore(self, snapshot):
     self.seq_len, self.is_prefill, conv, recur = snapshot

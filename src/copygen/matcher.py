@@ -33,15 +33,20 @@ class SuffixMatcher:
       self.lengths = {}
     self.cur_seg = seg
     self.lengths = {
-      end: 1 + (self.lengths.get(end - 1, 0) if end >= 2 and self.segs[end - 1] == self.segs[end - 2] else 0)
+      end: 1 + (
+        self.lengths.get(end - 1, 0)
+        if end >= 2 and self.segs[end - 1] == self.segs[end - 2] else 0
+      )
       for end in self.ends.get(tok, ())
     }
     self.longest = max(self.lengths.values(), default=0)
     self._index(tok, seg)
 
   def candidates(self, max_cands=MAX_CANDIDATES):
-    return sorted(end for end, length in self.lengths.items()
-                  if length == self.longest and end < self.seg_ends[self.segs[end - 1]])[:max_cands]
+    return sorted(
+      end for end, length in self.lengths.items()
+      if length == self.longest and end < self.seg_ends[self.segs[end - 1]]
+    )[:max_cands]
 
   def fallback(self, tok: int, max_cands=MAX_CANDIDATES):
     return [end - 1 for end in self.ends.get(tok, ())][:max_cands]

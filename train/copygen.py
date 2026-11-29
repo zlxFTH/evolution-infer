@@ -55,8 +55,12 @@ def train_loss(backbone, heads, example, device="cuda"):
 def main():
   p = argparse.ArgumentParser()
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
-  p.add_argument("--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl")
-  p.add_argument("--output", type=Path, default=ROOT / "checkpoints/copygen_code.pt")
+  p.add_argument(
+    "--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl",
+  )
+  p.add_argument(
+    "--output", type=Path, default=ROOT / "checkpoints/copygen_code.pt",
+  )
   p.add_argument("--limit", type=int)
   p.add_argument("--epochs", type=int, default=1)
   p.add_argument("--grad-accum", type=int, default=16)
@@ -65,10 +69,17 @@ def main():
   args = p.parse_args()
 
   with args.data.open(encoding="utf-8") as f:
-    examples = [e for e in (training_example(r) for r in islice(map(json.loads, f), args.limit)) if e]
+    examples = [
+      e for e in (
+        training_example(r) for r in islice(map(json.loads, f), args.limit)
+      ) if e
+    ]
   if not examples:
     raise ValueError("No training examples found")
-  pos = sum(m >= MIN_MATCH and l >= MIN_COPY for _, _, matched, lengths in examples for m, l in zip(matched, lengths))
+  pos = sum(
+    m >= MIN_MATCH and l >= MIN_COPY
+    for _, _, matched, lengths in examples for m, l in zip(matched, lengths)
+  )
   neg = sum(len(matched) for _, _, matched, _ in examples) - pos
   print(f"rows={len(examples)} copy={pos} gen={neg}", flush=True)
 
@@ -97,7 +108,10 @@ def main():
       sched.step()
       step += 1
       trig, length = (losses / len(batch)).tolist()
-      print(f"step {step}/{steps} trigger={trig:.4f} length={length:.4f}", flush=True)
+      print(
+        f"step {step}/{steps} trigger={trig:.4f} length={length:.4f}",
+        flush=True,
+      )
       if step == 1 or step % 10 == 0 or step == steps:
         save_checkpoint(heads, args.output)
 
