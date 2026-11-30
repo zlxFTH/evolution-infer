@@ -19,6 +19,8 @@ from infer.load import load_model
 from infer.qwen import LLM
 from infer.sampling import SamplingParams
 from infer.spec_decode import DecodeStats
+from pld import generate_pld
+from sam_decoding import generate_sam
 
 def think_prompt(ids, enabled, open_suffix, closed_suffix):
   for suffix in (closed_suffix, open_suffix):
@@ -76,6 +78,8 @@ def main():
     "--cot", action=argparse.BooleanOptionalAction, default=None,
   )
   parser.add_argument("--skip-ar", action="store_true")
+  parser.add_argument("--pld", action="store_true")
+  parser.add_argument("--sam", action="store_true")
   parser.add_argument("--chunked-gdn", action="store_true")
   parser.add_argument("--out", type=Path, required=True)
   args = parser.parse_args()
@@ -127,27 +131,33 @@ def main():
   )
   torch.cuda.synchronize()
 
-  modes = [("locator", generate_copy_locator, locator)]
+  modes = [("locator", generate_copy_locator, (locator,))]
   if args.copygen is not None:
     heads = CopyGenHeads().cuda().eval()
     heads.load_state_dict(
       torch.load(args.copygen, map_location="cpu", weights_only=True),
     )
-    modes.insert(0, ("copygen", generate_copygen, heads))
+    modes.insert(0, ("copygen", generate_copygen, (heads,)))
   if not args.skip_ar:
-    modes.insert(0, ("ar", generate_copygen, None))
+    modes.insert(0, ("ar", generate_copygen, (None,)))
+  if args.pld:
+    modes.append(("pld", generate_pld, ()))
+  if args.sam:
+    modes.append(("sam", generate_sam, ()))
   args.out.parent.mkdir(parents=True, exist_ok=True)
   with args.out.open("w", encoding="utf-8") as out:
     for i, row in enumerate(rows, start=1):
       cot = bool(row["cot_ids"]) if args.cot is None else args.cot
       outputs = {}
-      for mode, generate, plugin in modes:
+      for mode, generate, plugin_args in modes:
         print(
           f"{i}/{len(rows)} {row['domain'] or 'data'} {mode} starting",
           flush=True,
         )
         stats = DecodeStats(accepted_spans=[] if cot else None)
-        kwargs = {"cot_end_ids": cot_end_ids if cot else ()}
+        kwargs = (
+          {"cot_end_ids": cot_end_ids if cot else ()} if plugin_args else {}
+        )
         if mode == "locator":
           kwargs.update(locator_kwargs)
         elif mode == "copygen":
@@ -162,7 +172,7 @@ def main():
         )
         t0 = perf_counter()
         tokens = generate(
-          model, cache, plugin, row["prompt_ids"], args.max_new_tokens,
+          model, cache, *plugin_args, row["prompt_ids"], args.max_new_tokens,
           eos_token_id=eos, stats=stats, sampling=sampling, **kwargs,
         )
         torch.cuda.synchronize()
