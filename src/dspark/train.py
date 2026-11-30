@@ -8,13 +8,9 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-if __package__:
-  from .common import ROOT, save_checkpoint
-else:
-  from common import ROOT, save_checkpoint
-
 from dspark import DSparkConfig, DSparkModel
 from infer import LLM, load_model
+from infer.train_utils import ROOT, load_backbone, save_checkpoint
 
 def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, cfg):
   draft_logits = draft_logits.float()

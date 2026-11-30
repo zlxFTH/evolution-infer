@@ -22,8 +22,8 @@ with patch.multiple(
 ):
   from dspark import ConfidenceScheduler, DSparkConfig, DSparkEngine
   from dspark import DSparkModel, verify_draft
+  from dspark.train import dspark_loss, train_loss, training_example
   from infer import EngineConfig, LLM, LLMEngine, SamplingParams
-  from train.dspark import dspark_loss, train_loss, training_example
 
 def draft_config():
   return DSparkConfig(

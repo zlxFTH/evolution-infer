@@ -32,11 +32,8 @@ repo/
 │       ├── __init__.py
 │       ├── heads.py                 # TriggerHead / LengthHead / CalibrationHead
 │       ├── matcher.py               # 上下文 token 后缀匹配（计算 m_t 与起点 pos）
-│       └── decoder.py               # CopyGen 推理主循环（GEN -> COPY -> Verify -> Rollback）
-│
-├── train/                           # [新增] 特征提取与轻量头训练脚本
-│   ├── extract_copygen_feats.py     # 冻结 LLM 跑 Teacher Forcing 离线抽取 hidden_states 与标签
-│   └── train_copygen.py             # 训练 CopyGen 小头并保存权重
+│       ├── decoder.py               # CopyGen 推理主循环（GEN -> COPY -> Verify -> Rollback）
+│       └── train.py                 # 训练 CopyGen 小头并保存权重
 │
 ├── test/
 │   ├── smoke_random.py              # [不变] 单步前向对拍
@@ -226,9 +223,11 @@ class CopyGenHeads(nn.Module):
 
 ---
 
-## 5. 数据准备与训练流程（`train/`）
+## 5. 数据准备与训练流程
 
-### 5.1 离线特征与标签提取（`train/extract_copygen_feats.py`）
+当前入口为 `src/copygen/train.py`，运行 `PYTHONPATH=src python -m copygen.train`。当前实现使用冻结的主模型在线提取特征；下文为离线训练方案。
+
+### 5.1 离线特征与标签提取
 1. 读取 `data/copygen/code/train.jsonl`（821 条），按 `f"{row['context']}\n\n{row['instruction']}"` 拼装并用 `Qwen3.8-27B` 的 `apply_chat_template(..., enable_thinking=False)` 编码为 `prompt_ids`。
 2. **目标输出序列 `target_ids` 选择**：
    - 做**无损投机加速版（`calibrate=False`）**：建议先用 `vllm`（greedy `temperature=0`）对 821 条跑出 `Qwen3.8-27B` 自己的真实回答作为 `target_ids`；
@@ -238,7 +237,7 @@ class CopyGenHeads(nn.Module):
    - 若 `m_t >= 2` 且 `true_len >= 4`：`trigger_label = 1 (COPY)`，`len_label = log(true_len)`；否则 `trigger_label = 0 (GEN)`。
 4. 用冻结的 `LLM(..., return_hidden=True)` 对 `[prompt_ids, target_ids]` 跑 1 次无 Cache 前向，只保存 `target_ids` 区间对应的 `hidden_states`（BF16）与上述标签到 `data/copygen/code/copygen_feats.pt`。
 
-### 5.2 离线训练脚本（`train/train_copygen.py`）
+### 5.2 离线训练方案
 - **无需加载 27B 主模型**，直接读取 `data/copygen/code/copygen_feats.pt` 训练 `CopyGenHeads`：
   - `TriggerHead`：加权 Cross-Entropy Loss（平衡 `GEN` / `COPY` 正负样本比例）；
   - `LengthHead`：仅在 `trigger_label == 1` 的位置上对 `log(true_len)` 计算 Smooth L1 Loss；
@@ -267,6 +266,6 @@ class CopyGenHeads(nn.Module):
 
 1. **Step 1**：在 `src/infer/` 中实现 `return_hidden`、`Attention` 验证掩码、`LinearAttention` `F.conv1d` 以及缓存的 `snapshot` / `restore`，写 `test/smoke_verify.py` 跑通数值对齐。
 2. **Step 2**：写 `src/copygen/matcher.py` 并在 `data/copygen/code/test.jsonl` 上跑一遍 Oracle 统计（先确认这套数据上有多少比例的 token 能被后缀匹配覆盖）。
-3. **Step 3**：写 `src/copygen/heads.py`、`train/extract_copygen_feats.py`、`train/train_copygen.py`，在 AutoDL 上训出 `checkpoints/copygen_code.pt`。
+3. **Step 3**：实现 `src/copygen/heads.py` 与 `src/copygen/train.py`，在 AutoDL 上训出 `checkpoints/copygen_code.pt`。
 4. **Step 4**：写 `src/copygen/decoder.py` 和 `test/eval_copygen.py`，跑通端到端 EM 与加速比评测。
 5. **Step 5（平滑衔接下一阶段）**：保留已验证通过的多 token 验证 + GDN 回滚引擎，把 `matcher.py` 升级为指针式 **`Copy Locator [l, r]`**，把 `GEN` 分支升级为 **`DSpark`**，把 `TriggerHead` 升级为 **`Router`**。

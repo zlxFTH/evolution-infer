@@ -1,9 +1,8 @@
-import sys
 from pathlib import Path
+
 import torch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+ROOT = Path(__file__).resolve().parents[2]
 
 def load_backbone(path):
   from transformers import AutoModelForImageTextToText

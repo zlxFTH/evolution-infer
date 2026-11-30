@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT / "train"), str(ROOT)]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
 import infer.constant as constant
 
@@ -26,6 +26,7 @@ with patch.multiple(
   import infer.qwen as qwen
   from copygen import MIN_COPY, MIN_MATCH, SuffixMatcher, generate_copygen
   from copygen import decoder as copygen_decoder
+  from copygen.train import training_example
   from copy_locator import CopyLocator
   from copy_locator import decoder as locator_decoder
   from infer.cache import Cache
@@ -34,7 +35,6 @@ with patch.multiple(
     DecodeStats, _build_prefix_tree, generate_with_copy,
   )
   from infer.tree import build_tree_mask, build_tree_conv_idx
-  from train.copygen import training_example
 
 def fp32_cache(max_len):
   # Production caches store KV and conv buffers in BF16. Use FP32 here to

@@ -7,13 +7,14 @@ from tempfile import TemporaryDirectory
 
 import torch
 
-from common import ROOT, load_backbone
 from copy_locator import HIDDEN_LAYERS, VERSIONS
+from infer.train_utils import ROOT, load_backbone
 
 DEFAULT_CACHE = ROOT / "tmp/copy_locator_hidden"
 
 def token_ids(row):
   return row["prompt_ids"] + row["cot_ids"] + row["output_ids"]
+
 def cache_paths(rows, model, cache):
   weights = [model / "config.json", *sorted(model.glob("*.safetensors"))]
   signature = []
@@ -61,6 +62,7 @@ def cache_features(rows, model, cache):
       if i == 1 or i % 50 == 0 or i == len(missing):
         print(f"features {i}/{len(missing)}", flush=True)
   return paths
+
 if __name__ == "__main__":
   parser = argparse.ArgumentParser()
   parser.add_argument("--model", type=Path, default=ROOT / "model/qwen")

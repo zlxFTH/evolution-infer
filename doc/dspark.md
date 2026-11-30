@@ -88,14 +88,10 @@ repo/
 │   │   ├── __init__.py
 │   │   ├── model.py              # DSparkDraft（双向 Attention + SwiGLU + 共享 Target lm_head）
 │   │   ├── scheduler.py          # 置信度动态裁剪 k（Phase 1 先支持固定 gamma 与动态 k 切换）
-│   │   └── draft.py              # 适配 spec_verify.py 的 Standalone DSpark 包装器
+│   │   ├── draft.py              # 适配 spec_verify.py 的 Standalone DSpark 包装器
+│   │   └── train.py              # Standalone DSpark 在线蒸馏入口
 │   ├── copygen/                  # 已有：Copy Locator 匹配与区间打分头
 │   └── router.py                 # Phase 2 预留：极简二分类 Router
-│
-├── train/                        # [新增] 训练与数据构建脚本
-│   ├── collect_dspark_data.py    # 用 27B Target（或 vLLM）批量生成/提取训练样本
-│   ├── train_dspark.py           # 训练 DSparkDraft（mask 交叉熵 + KL 蒸馏）
-│   └── train_router.py           # Phase 2 预留
 │
 └── test/                         # 单测与 Benchmark 脚本
     ├── test_qwen_single.py       # 已有单测
@@ -387,7 +383,9 @@ class DSparkDraft(nn.Module):
 
 ---
 
-## 5. DSpark 训练数据、蒸馏方案与训练代码（`train/`）
+## 5. DSpark 训练数据、蒸馏方案与训练代码
+
+当前入口为 `src/dspark/train.py`，运行 `PYTHONPATH=src python -m dspark.train`。下文保留原始设计方案。
 
 ### 5.1 两种训练模式对比（推荐先跑「单卡在线蒸馏」）
 | 维度 | 模式 A：单卡在线蒸馏（推荐首选） | 模式 B：离线 Top-K 蒸馏 |
@@ -397,7 +395,7 @@ class DSparkDraft(nn.Module):
 | **数据质量** | Target 实时产出精确 hidden & logits，无量化损失 | 受限于采样存盘的 Top-K 截断 |
 | **适用阶段** | 快速验证架构、跑通第一个可用 checkpoint | 大规模多 epoch 调参 |
 
-### 5.2 数据准备（`train/collect_dspark_data.py`）
+### 5.2 数据准备
 1. 从 `data/code/train.jsonl`（821 条）及补充代码/通用文本语料出发，用 `Qwen3.8-27B`（可直接用 vLLM 起服务批量生成，吞吐极高）对每个 prompt 生成完整续写（`temperature=0` 或 `0.6`），保存为 `data/dspark_distill/sequences.jsonl`（每行一条完整 `input_ids` 序列，长度控制在 `512 ~ 2048`）。
 2. 这样 DSpark 学到的是 **Target 模型自己最倾向生成的分布（on-policy 蒸馏）**，接受率远高于直接拿开源代码文本硬训。
 
@@ -414,7 +412,7 @@ class DSparkDraft(nn.Module):
    $$\mathcal{L} = \sum_{i=1}^{\gamma} w_i \left( (1 - \lambda)\,\text{CE}(\hat{z}_i, x_{t+i}) + \lambda\,T^2\,\text{KL}\!\left(\text{softmax}(z^{\text{target}}_{t+i}/T) \;\middle\|\; \text{log\_softmax}(\hat{z}_i/T)\right) \right)$$
    - 推荐默认超参：位置衰减权重 $w_i = 0.8^{i-1}$（因为第 1 位错则后续全废，第一位权重最高），$\lambda = 0.7$，蒸馏温度 $T = 1.0$。
 
-### 5.4 `train/train_dspark.py` 核心训练代码骨架
+### 5.4 核心训练代码骨架（设计示例）
 ```python
 import json, random
 import torch
@@ -531,5 +529,5 @@ def train_step(
 
 1. **Step 1 — 打通 `Cache` 回滚与 Target 多 token 验证**：完成 `Cache.snapshot()/restore()`、`LLM.forward(..., return_hidden)`、`Attention` 验证掩码与 `LinearAttention` `F.conv1d`，并用单测验证「单步 decode」与「批量 verify + 回滚」输出完全一致（bitwise / tol 内等价）。
 2. **Step 2 — 跑通 Baseline（G1 + G2/G3）**：搭建 `src/spec_verify.py` 和 `src/draft/qwen_draft.py`，下载 `Qwen 2B`（或 `4B`）到 `model/qwen-2b/`，先在 `test/` 下测出 G1 和 G2 的 MAT 与 tok/s 基准线。
-3. **Step 3 — 实现与训练 Standalone DSpark（G4）**：实现 `src/dspark/model.py` 与 `train/train_dspark.py`（利用 84 GB 单卡在线蒸馏训练），保存权重到 `checkpoints/dspark_v1/`，在完全相同的 `spec_verify.py` 下跑出 G4 对比结果。
+3. **Step 3 — 实现与训练 Standalone DSpark（G4）**：实现 `src/dspark/model.py` 与 `src/dspark/train.py`（利用 84 GB 单卡在线蒸馏训练），保存权重到 `checkpoints/dspark_v1/`，在完全相同的 `spec_verify.py` 下跑出 G4 对比结果。
 4. **Step 4 — 接入 Router + Copy Locator（Phase 2）**：在 Standalone DSpark 达标后，接入 `src/copygen/` 与 `src/router.py`，形成完整混合加速方案。

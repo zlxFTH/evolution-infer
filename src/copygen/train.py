@@ -4,11 +4,12 @@ import math
 import random
 from itertools import islice
 from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 
-from common import ROOT, load_backbone, save_checkpoint
 from copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
+from infer.train_utils import ROOT, load_backbone, save_checkpoint
 
 def training_example(row):
   prompt = row["prompt_ids"]

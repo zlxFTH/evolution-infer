@@ -8,10 +8,10 @@ from pathlib import Path
 
 import torch
 
-from cache_copy_locator import DEFAULT_CACHE, cache_features, token_ids
-from common import ROOT, save_checkpoint
-from copy_locator import BLOCK_SIZE, VERSIONS, create_locator, get_loss_fn
+from copy_locator import VERSIONS, create_locator, get_loss_fn
+from copy_locator.cache import DEFAULT_CACHE, cache_features, token_ids
 from copy_locator.training import Anchors
+from infer.train_utils import ROOT, save_checkpoint
 
 def sample_anchors(row, rng, count, min_copy):
   prompt, cot, output = (
@@ -19,7 +19,7 @@ def sample_anchors(row, rng, count, min_copy):
   )
   tokens = token_ids(row)
   segments = [0] * len(prompt) + [1] * len(cot) + [2] * len(output)
-  same, cross, early, covered, boundaries = [], [], [], set(), set()
+  early, rest, covered, boundaries = [], [], set(), set()
   copies = (
     (len(prompt), row["copy_cot"]),
     (len(prompt) + len(cot), row["copy_output"]),
@@ -29,10 +29,7 @@ def sample_anchors(row, rng, count, min_copy):
       start, size = offset + i, right - left
       for delta in range(size - min_copy + 1):
         anchor = (start + delta, left + delta, right)
-        within = anchor[1] // BLOCK_SIZE == (right - 1) // BLOCK_SIZE
-        (same if within else cross).append(anchor)
-        if delta < min_copy:
-          early.append(anchor)
+        (early if delta < min_copy else rest).append(anchor)
       covered.update(range(start, start + size))
       boundaries.add(start + size)
 
@@ -48,15 +45,17 @@ def sample_anchors(row, rng, count, min_copy):
       pool, k=max(0, n - len(pool)),
     )
 
-  n_pos, n_hard = round(count * 0.45), round(count * 0.35)
-  early_sample = rng.sample(early, min(len(early), n_pos // 4))
-  n_rest = n_pos - len(early_sample)
-  n_same = 0
-  if same:
-    n_same = min(n_rest, max(1, n_pos // 4)) if cross else n_rest
-  anchors = early_sample + take(same, n_same) + take(cross, n_rest - n_same)
-  anchors += take(hard, n_hard) + take(ordinary, count - n_pos - n_hard)
-  anchors += take(same + cross + hard + ordinary, count - len(anchors))
+  n_pos = round(count * 0.45)
+  n_early = round(count * 0.35)
+  n_rest = n_pos - n_early
+  n_hard = round(count * 0.35)
+  n_ordinary = count - n_pos - n_hard
+  anchors = (
+    take(early, n_early) + take(rest, n_rest)
+    + take(hard, n_hard) + take(ordinary, n_ordinary)
+  )
+  if len(anchors) < count:
+    anchors += take(early + rest + hard + ordinary, count - len(anchors))
   return tokens, segments[:-1], anchors
 
 def load_hidden(path):
