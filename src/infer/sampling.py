@@ -9,9 +9,12 @@ class SamplingParams:
   top_p: float = 1.0
   generator: torch.Generator | None = None
 
-  def sample(self, logits_1d: torch.Tensor) -> int:
+  def probs(self, logits_1d: torch.Tensor) -> torch.Tensor:
+    """Return the vocabulary distribution used by sample()."""
     if self.temperature <= 0.0:
-      return logits_1d.argmax().item()
+      return torch.zeros_like(logits_1d, dtype=torch.float32).scatter_(
+        0, logits_1d.argmax().view(1), 1.0,
+      )
     logits = logits_1d.float() / self.temperature
     if 0 < self.top_k < logits.numel():
       values, indices = logits.topk(self.top_k)
@@ -25,6 +28,11 @@ class SamplingParams:
           probs.cumsum(dim=-1) - probs >= self.top_p, -torch.inf,
         ),
       )
+    return logits.softmax(dim=-1)
+
+  def sample(self, logits_1d: torch.Tensor) -> int:
+    if self.temperature <= 0.0:
+      return logits_1d.argmax().item()
     return torch.multinomial(
-      logits.softmax(dim=-1), num_samples=1, generator=self.generator,
+      self.probs(logits_1d), num_samples=1, generator=self.generator,
     ).item()

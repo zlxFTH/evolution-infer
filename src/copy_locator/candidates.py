@@ -4,7 +4,6 @@ from heapq import nlargest
 
 MAX_CANDIDATES = 32
 
-
 class StartIndex:
   def __init__(self, prompt_ids, min_copy):
     self.min_copy = min_copy
@@ -26,5 +25,8 @@ class StartIndex:
   def candidates(self, next_id):
     positions = self.positions.get(next_id, ())
     count = bisect_right(positions, self.visible - self.min_copy)
-    ranked = nlargest(MAX_CANDIDATES, ((self.suffixes.get(pos, 0), pos) for pos in positions[:count]))
+    ranked = nlargest(
+      MAX_CANDIDATES,
+      ((self.suffixes.get(pos, 0), pos) for pos in positions[:count]),
+    )
     return [(pos, overlap) for overlap, pos in ranked]

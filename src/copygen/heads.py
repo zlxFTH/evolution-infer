@@ -2,7 +2,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from constant import *
+from infer.constant import *
 
 def mlp(in_dim, mid_dim, out_dim, dropout):
   return nn.Sequential(
@@ -22,7 +22,9 @@ class CopyGenHeads(nn.Module):
 
   def features(self, hidden, match_len):
     hidden = hidden.to(self.ln.weight.dtype)
-    m = torch.as_tensor(match_len, device=hidden.device, dtype=torch.float32).log1p()
+    m = torch.as_tensor(
+      match_len, device=hidden.device, dtype=torch.float32,
+    ).log1p()
     m = m.expand(hidden.shape[:-1]).unsqueeze(-1).to(hidden.dtype)
     return self.ln(torch.cat((hidden, m), dim=-1))
 

@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DOMAINS = ("code", "contract", "literature", "random_sequence")
 sys.path.insert(0, str(ROOT / "src"))
 
-from cache import Cache
 from copygen import CopyGenHeads, generate_copygen
 from copy_locator import CopyLocator, generate_copy_locator
-from load import load_model
-from qwen import LLM
-from sampling import SamplingParams
-from spec_decode import DecodeStats
+from infer.cache import Cache
+from infer.load import load_model
+from infer.qwen import LLM
+from infer.sampling import SamplingParams
+from infer.spec_decode import DecodeStats
 
 def think_prompt(ids, enabled, open_suffix, closed_suffix):
   for suffix in (closed_suffix, open_suffix):

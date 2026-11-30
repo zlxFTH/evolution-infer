@@ -1,7 +1,6 @@
 import torch
 import torch.nn.functional as F
 
-
 def chunk_gated_delta(q, k, v, g, beta, state, chunk_size=64):
   """Gated delta 递推，块内用三角求解，块间传递 recurrent state。"""
   length = len(q)
@@ -18,12 +17,18 @@ def chunk_gated_delta(q, k, v, g, beta, state, chunk_size=64):
 
   cumulative = g.cumsum(-1)
   future = torch.ones(width, width, dtype=torch.bool, device=q.device).triu(1)
-  decay = (cumulative[..., None] - cumulative.unsqueeze(-2)).masked_fill(future, -torch.inf).exp()
+  decay = (cumulative[..., None] - cumulative.unsqueeze(-2)).masked_fill(
+    future, -torch.inf,
+  ).exp()
   from_start = cumulative.exp()[..., None]
   beta_k = k * beta[..., None]
   system = (beta_k @ k.transpose(-1, -2)) * decay
-  updates = torch.linalg.solve_triangular(system, v * beta[..., None], upper=False, unitriangular=True)
-  state_keys = torch.linalg.solve_triangular(system, beta_k * from_start, upper=False, unitriangular=True)
+  updates = torch.linalg.solve_triangular(
+    system, v * beta[..., None], upper=False, unitriangular=True,
+  )
+  state_keys = torch.linalg.solve_triangular(
+    system, beta_k * from_start, upper=False, unitriangular=True,
+  )
   within = (q @ k.transpose(-1, -2)) * decay
   q = q * from_start
   carry = from_start[:, :, -1:, :]

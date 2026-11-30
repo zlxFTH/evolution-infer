@@ -28,14 +28,14 @@
                                   ▼
                    ┌─────────────────────────────┐
                    │   Target: Qwen3.8-27B       │
-                   │   src/qwen.py + src/cache.py│
+                   │   src/infer/                │
                    │   (一次验证 1+γ 个 token     │
                    │    + 48 层 GDN 状态快照回滚)  │
                    └─────────────────────────────┘
 ```
 
 ### 1.1 为什么选同系列 Qwen 2B / 4B 作为 Baseline
-- **词表必须严格对齐**：当前 Target `Qwen3.8-27B`（`src/constant.py`）的 `vocab_size = 248320`。作为 lossless speculative decoding 的 Draft 模型，必须与 Target 共享完全一致的 Tokenizer 与 Token ID 映射（即同系列的 `Qwen3.5-2B` 或 `Qwen3.5-4B`）。
+- **词表必须严格对齐**：当前 Target `Qwen3.8-27B`（`src/infer/constant.py`）的 `vocab_size = 248320`。作为 lossless speculative decoding 的 Draft 模型，必须与 Target 共享完全一致的 Tokenizer 与 Token ID 映射（即同系列的 `Qwen3.5-2B` 或 `Qwen3.5-4B`）。
 - **单卡 84 GB 显存可行性（RTX 6000D）**：
   - `Qwen3.8-27B`（BF16）权重约 **54 GB**，剩余约 **30 GB**。
   - `Qwen 2B`（BF16）约 **4 GB**，双模型总权重约 **58 GB**。
@@ -73,10 +73,13 @@ repo/
 │   └── dspark_standalone.json
 │
 ├── src/                          # 核心推理代码
-│   ├── constant.py               # 27B 常量（或补充 Config dataclass）
-│   ├── load.py                   # safetensors 权重加载
-│   ├── cache.py                  # [需改] 增加 snapshot() / restore()
-│   ├── qwen.py                   # [需改] return_hidden、Verify attn_mask、GDN F.conv1d
+│   ├── infer/                    # Target 模型与推理模块
+│   │   ├── constant.py           # 27B 常量（或补充 Config dataclass）
+│   │   ├── load.py               # safetensors 权重加载
+│   │   ├── cache.py              # 缓存快照与回滚
+│   │   ├── qwen.py               # return_hidden
+│   │   ├── attention.py          # Verify attn_mask
+│   │   └── linear_attention.py   # GDN F.conv1d
 │   ├── spec_verify.py            # [新增] 统一的 Target 验证 + 回滚主循环
 │   ├── draft/                    # [新增] 标准小模型 Draft Baseline 封装
 │   │   ├── __init__.py
@@ -110,7 +113,7 @@ repo/
 
 ## 3. 当前源码需要修改的地方（精确到文件与接口）
 
-### 3.1 `src/cache.py`：增加状态快照与回滚（必须）
+### 3.1 `src/infer/cache.py`：增加状态快照与回滚（必须）
 当前 `Cache`（`max_len=4096, dtype=torch.bfloat16, device="cuda"`）已有 `seq_len`, `is_prefill`, `k_cache`, `v_cache`, `conv_state`, `recur_state` 及 `upd_kv_cache`、`upd_conv_cache`、`upd_recur_cache`、`reset`。
 
 因为 `Qwen3.8-27B` 包含 **48 层 Gated DeltaNet (`LinearAttention`)**，其状态是原地更新的（in-place），不像标准 KV Cache 只需要移动 `seq_len` 指针，所以必须显式保存和恢复每层的 `conv_state` 和 `recur_state`：
@@ -126,8 +129,8 @@ repo/
 
 ---
 
-### 3.2 `src/qwen.py`：支持多 Token 验证与 Hidden State 导出（必须）
-当前 `src/qwen.py` 的实现仅面向单 token decode 和全序列 prefill，需要做以下 3 处核心改动：
+### 3.2 `src/infer/`：支持多 Token 验证与 Hidden State 导出（必须）
+从仅支持单 token decode 和全序列 prefill 的实现出发，需要做以下 3 处核心改动：
 
 1. **`LLM.forward` 增加 `return_hidden: bool = False`**：
    - 当前签名：`forward(self, positions: torch.Tensor, input_ids: torch.Tensor, cache: Cache | None)`。
@@ -146,17 +149,17 @@ repo/
 ---
 
 ### 3.3 Qwen 2B / 4B 小模型 Draft 的源码适配方式（两种方案二选一）
-当前 `src/qwen.py` 顶部写死了 `from constant import *`（硬编码了 27B 的 `hidden_size=5120`, `num_hidden_layers=64` 等）。要在同一个 PyTorch 测试框架里跑 **Qwen 2B / 4B Draft + 27B Target**，有两个选择：
+当前 `src/infer/qwen.py` 通过 `from .constant import *` 读取模型配置（硬编码了 27B 的 `hidden_size=5120`, `num_hidden_layers=64` 等）。要在同一个 PyTorch 测试框架里跑 **Qwen 2B / 4B Draft + 27B Target**，有两个选择：
 
 - **方案 A（快速上线对比，推荐当前先用）**：
-  - **Target (`27B`)**：保持用我们自己的 `src/qwen.py` + `src/cache.py`。
+  - **Target (`27B`)**：保持用我们自己的 `src/infer/qwen.py` + `src/infer/cache.py`。
   - **Draft (`Qwen 2B / 4B`)**：新建 `src/draft/qwen_draft.py`，直接用 `transformers.AutoModelForCausalLM.from_pretrained("model/qwen-2b", torch_dtype=torch.bfloat16, device_map="cuda")` 加载。
   - **状态管理**：HF 自带的 `past_key_values`（或 `DynamicCache`）支持按长度裁剪（`crop(target_len)`）或直接回滚；在每个验证步里，如果 Target 拒绝了部分 token，就将 `qwen_draft` 的 cache 裁剪到实际接受长度即可。
-  - **优点**：不用立刻把 `src/qwen.py` 改成完全参数化配置，1 天内就能把 `2B/4B Draft vs 27B Target` 的基准线跑出来。
+  - **优点**：不用立刻把 `src/infer/` 改成完全参数化配置，1 天内就能把 `2B/4B Draft vs 27B Target` 的基准线跑出来。
   - **注意**：对比延迟时，HF 默认 forward 会有少量 Python/framework overhead，记录数据时需把 `draft_ms` 和 `verify_ms` 分开统计，以便客观对比。
 
 - **方案 B（完全自研同构，适合后续深度优化）**：
-  - 将 `src/constant.py` 中的超参封装成 `@dataclass class QwenConfig`（从 `model/*/config.json` 读取 `hidden_size`, `num_hidden_layers`, `head_dim` 等），并让 `src/qwen.py` 的 `LLM(cfg)`、`src/cache.py` 的 `Cache(cfg)` 接收 `cfg` 参数（默认仍为 27B 配置）。
+  - 将 `src/infer/constant.py` 中的超参封装成 `@dataclass class QwenConfig`（从 `model/*/config.json` 读取 `hidden_size`, `num_hidden_layers`, `head_dim` 等），并让 `src/infer/qwen.py` 的 `LLM(cfg)`、`src/infer/cache.py` 的 `Cache(cfg)` 接收 `cfg` 参数（默认仍为 27B 配置）。
   - 这样 `27B Target` 和 `2B/4B Draft` 都跑在完全同一套手写 PyTorch 内核下，消除了框架差异，未来也方便一起做 `torch.compile` 或 CUDA Graph。
 
 ---
@@ -289,7 +292,7 @@ class DSparkAttention(nn.Module):
     k = self.k_proj(x).view(bsz, seq_len, self.num_kv_heads, self.head_dim).transpose(1, 2)
     v = self.v_proj(x).view(bsz, seq_len, self.num_kv_heads, self.head_dim).transpose(1, 2)
 
-    # 施加 RoPE（复用/对齐 src/qwen.py 的 rotate_half 逻辑）
+    # 施加 RoPE（复用/对齐 src/infer/rope.py 的 rotate_half 逻辑）
     q = apply_rope(q, cos, sin)
     k = apply_rope(k, cos, sin)
 
@@ -416,7 +419,7 @@ class DSparkDraft(nn.Module):
 import json, random
 import torch
 import torch.nn.functional as F
-from src.qwen import LLM
+from infer.qwen import LLM
 from src.dspark.model import DSparkConfig, DSparkDraft
 
 
@@ -526,7 +529,7 @@ def train_step(
 
 ## 7. 推荐实施顺序
 
-1. **Step 1 — 打通 `Cache` 回滚与 `qwen.py` 多 token 验证**：完成 `Cache.snapshot()/restore()`、`LLM.forward(..., return_hidden)`、`Attention` 验证掩码与 `LinearAttention` `F.conv1d`，并用单测验证「单步 decode」与「批量 verify + 回滚」输出完全一致（bitwise / tol 内等价）。
+1. **Step 1 — 打通 `Cache` 回滚与 Target 多 token 验证**：完成 `Cache.snapshot()/restore()`、`LLM.forward(..., return_hidden)`、`Attention` 验证掩码与 `LinearAttention` `F.conv1d`，并用单测验证「单步 decode」与「批量 verify + 回滚」输出完全一致（bitwise / tol 内等价）。
 2. **Step 2 — 跑通 Baseline（G1 + G2/G3）**：搭建 `src/spec_verify.py` 和 `src/draft/qwen_draft.py`，下载 `Qwen 2B`（或 `4B`）到 `model/qwen-2b/`，先在 `test/` 下测出 G1 和 G2 的 MAT 与 tok/s 基准线。
 3. **Step 3 — 实现与训练 Standalone DSpark（G4）**：实现 `src/dspark/model.py` 与 `train/train_dspark.py`（利用 84 GB 单卡在线蒸馏训练），保存权重到 `checkpoints/dspark_v1/`，在完全相同的 `spec_verify.py` 下跑出 G4 对比结果。
 4. **Step 4 — 接入 Router + Copy Locator（Phase 2）**：在 Standalone DSpark 达标后，接入 `src/copygen/` 与 `src/router.py`，形成完整混合加速方案。

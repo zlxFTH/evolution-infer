@@ -2,7 +2,7 @@ from collections import deque
 
 import torch
 
-from spec_decode import generate_with_copy
+from infer.spec_decode import generate_with_copy
 from .candidates import StartIndex
 from .model import BLOCK_SIZE, HIDDEN_LAYERS, summarize_blocks
 

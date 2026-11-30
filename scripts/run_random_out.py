@@ -6,15 +6,17 @@ from tqdm import tqdm # 进度条
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src")) # 0 的意思是插入在最前面避免重名
 
-from qwen import LLM
-from load import load_model
 from constant_random import *
+from infer.load import load_model
+from infer.qwen import LLM
 
 def main():
   data_path = root / "data" / "random"
   model_path = root / "model" / "qwen"
 
-  inputs = torch.load(data_path / "inputs.pt", map_location="cpu", weights_only=True)
+  inputs = torch.load(
+    data_path / "inputs.pt", map_location="cpu", weights_only=True,
+  )
   outputs = []
 
   torch.set_default_dtype(torch.bfloat16)

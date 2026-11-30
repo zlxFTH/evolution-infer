@@ -4,7 +4,7 @@ from torch import nn
 from safetensors import safe_open
 
 def load_model(model: nn.Module, path: str):
-  files = glob(os.path.join(path, "*.safetensors"))   
+  files = glob(os.path.join(path, "*.safetensors"))
   assert files
 
   loaded: set[str] = set()

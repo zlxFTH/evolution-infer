@@ -3,7 +3,7 @@ from time import perf_counter
 
 import torch
 
-from sampling import SamplingParams
+from .sampling import SamplingParams
 
 @dataclass
 class DecodeStats:

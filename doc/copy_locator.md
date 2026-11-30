@@ -422,10 +422,11 @@ Copy Locator 判 `NO_COPY` 只需约 `0.05 ms` 且直接看上文精确匹配，
 
 | 文件 | 改动说明 |
 | --- | --- |
-| `src/cache.py` | 新增 `snapshot()` / `restore()`，备份和回滚 `seq_len` 与 $48$ 层 GDN 状态；开 CoT 时 `max_len` 扩至 $16384$ 以上 |
-| `src/gdn.py` | 分块三角求解 `chunk_gated_delta`，把 $48$ 层线性注意力逐词循环改成矩阵分块并行 |
-| `src/qwen.py` | 多 token 验证时构造右下对齐因果掩码；前向顺带返回第 $3, 19, 47, 63$ 层 hidden_state |
-| 新增文件 | `src/copy_locator/{model.py, candidates.py, decoder.py}`、`src/spec_decode.py`、`train/train_copy_locator.py`、`scripts/bench_copy.py` |
+| `src/infer/cache.py` | 新增 `snapshot()` / `restore()`，备份和回滚 `seq_len` 与 $48$ 层 GDN 状态；开 CoT 时 `max_len` 扩至 $16384$ 以上 |
+| `src/infer/gdn.py` | 分块三角求解 `chunk_gated_delta`，把 $48$ 层线性注意力逐词循环改成矩阵分块并行 |
+| `src/infer/attention.py` | 多 token 验证时构造右下对齐因果掩码 |
+| `src/infer/qwen.py` | 前向顺带返回第 $3, 19, 47, 63$ 层 hidden_state |
+| 新增文件 | `src/copy_locator/{model.py, candidates.py, decoder.py}`、`src/infer/spec_decode.py`、`train/train_copy_locator.py`、`scripts/bench_copy.py` |
 
 ---
 
@@ -440,7 +441,7 @@ Copy Locator 判 `NO_COPY` 只需约 `0.05 ms` 且直接看上文精确匹配，
 
 ### 6.2 第二版：同首词候选池 + 12 轮训练 + 分块 GDN
 
-改为 `StartIndex` 同首词候选池（$[q,\, X_l,\, \ln(1 + \text{ov})]$，`min_start_prob = 0.6`），训满 `12` 轮（`1,176` 步），接入 `src/gdn.py` 分块并行并放开 `max_copy_len = 512`。仅用 `code` 单域训练权重在四域测试集（各 8 题，关 CoT）结果如下：
+改为 `StartIndex` 同首词候选池（$[q,\, X_l,\, \ln(1 + \text{ov})]$，`min_start_prob = 0.6`），训满 `12` 轮（`1,176` 步），接入 `src/infer/gdn.py` 分块并行并放开 `max_copy_len = 512`。仅用 `code` 单域训练权重在四域测试集（各 8 题，关 CoT）结果如下：
 
 | 评测集 | CopyGen 纯解码 / 总耗时 / 接受率 | Locator 纯解码 / 总耗时 / 接受率 |
 | --- | --- | --- |

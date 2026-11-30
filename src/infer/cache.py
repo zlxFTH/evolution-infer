@@ -1,6 +1,6 @@
 import torch
 
-from constant import *
+from .constant import *
 
 class Cache:
   def __init__(self, max_len, device="cuda"):

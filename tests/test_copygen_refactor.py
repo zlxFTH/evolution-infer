@@ -10,7 +10,7 @@ from torch import nn
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "train"), str(ROOT)]
 
-import constant
+import infer.constant as constant
 
 # Set the miniature model dimensions before importing the modules
 # that read them.
@@ -23,14 +23,17 @@ with patch.multiple(
   qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
 ):
-  import qwen
-  from cache import Cache
+  import infer.qwen as qwen
   from copygen import MIN_COPY, MIN_MATCH, SuffixMatcher, generate_copygen
   from copygen import decoder as copygen_decoder
   from copy_locator import decoder as locator_decoder
   from copy_locator.model import CopyLocator
-  from sampling import SamplingParams
-  from spec_decode import DecodeStats, _build_prefix_tree, generate_with_copy
+  from infer.cache import Cache
+  from infer.sampling import SamplingParams
+  from infer.spec_decode import (
+    DecodeStats, _build_prefix_tree, generate_with_copy,
+  )
+  from infer.tree import build_tree_mask, build_tree_conv_idx
   from train.copygen import training_example
 
 def fp32_cache(max_len):
@@ -51,8 +54,10 @@ class ScriptedModel(nn.Module):
     self.register_buffer("following", torch.tensor((prompt + output + [0])[1:]))
     self.calls = []
 
-  def forward(self, positions, input_ids, cache, *, logits_to_keep=0,
-              return_hidden=False, hidden_layers=(), tree_parents=None):
+  def forward(
+    self, positions, input_ids, cache, *, logits_to_keep=0,
+    return_hidden=False, hidden_layers=(), tree_parents=None,
+  ):
     self.calls.append((input_ids.tolist(), tree_parents, hidden_layers))
     if tree_parents is None:
       cache.seq_len += len(input_ids)
@@ -82,21 +87,21 @@ class CopyGenRefactorTest(unittest.TestCase):
       [5, 6, 7, 8], [-1, 0, 1, 0], [0, 1, 2, 1], [{6: 1, 8: 3}, {7: 2}, {}, {}],
     ))
     parents = [-1, 0, 1, -1, 2, 4, 3]
-    mask = qwen._build_tree_mask(parents, 2, "cpu")
+    mask = build_tree_mask(parents, 2, "cpu")
     self.assertEqual(mask.dtype, torch.bool)
     self.assertEqual(mask.shape, (7, 9))
     self.assertEqual([row.nonzero().flatten().tolist() for row in mask], [
       [0, 1, 2], [0, 1, 2, 3], [0, 1, 2, 3, 4], [0, 1, 5],
       [0, 1, 2, 3, 4, 6], [0, 1, 2, 3, 4, 6, 7], [0, 1, 5, 8],
     ])
-    idx = qwen._build_tree_conv_idx(parents, 3, "cpu")
+    idx = build_tree_conv_idx(parents, 3, "cpu")
     self.assertEqual(idx.dtype, torch.long)
     self.assertEqual(idx.tolist(), [
       [0, 1, 2, 3], [1, 2, 3, 4], [2, 3, 4, 5], [0, 1, 2, 6],
       [3, 4, 5, 7], [4, 5, 7, 8], [1, 2, 6, 9],
     ])
     self.assertEqual(
-      qwen._build_tree_conv_idx(parents, 0, "cpu").flatten().tolist(),
+      build_tree_conv_idx(parents, 0, "cpu").flatten().tolist(),
       list(range(7)),
     )
 
@@ -123,10 +128,10 @@ class CopyGenRefactorTest(unittest.TestCase):
 
         with (
           patch.object(
-            qwen, "_build_tree_mask", wraps=qwen._build_tree_mask,
+            qwen, "build_tree_mask", wraps=build_tree_mask,
           ) as mask,
           patch.object(
-            qwen, "_build_tree_conv_idx", wraps=qwen._build_tree_conv_idx,
+            qwen, "build_tree_conv_idx", wraps=build_tree_conv_idx,
           ) as idx,
         ):
           tree_logits = model(

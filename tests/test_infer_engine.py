@@ -1,0 +1,183 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src")]
+
+import infer.constant as constant
+
+with patch.multiple(
+  constant, hidden_size=32, intermediate_size=48, max_positions=128,
+  rotary_dim=4, num_heads=4, num_kv_heads=2, head_dim=8,
+  linear_num_kernel=4, linear_num_kq_heads=2,
+  linear_num_v_heads=6, linear_head_dim=4,
+  block=4, vocab_size=64, num_hidden_layers=4,
+  qk_dim=8, v_dim=24, conv_dim=40,
+  kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
+):
+  from infer import Cache, EngineConfig, LLM, LLMEngine, PagedCache
+  from infer import SamplingParams, generate_with_copy
+  from infer.kv_store import store_kvcache
+  from infer.sequence import SequenceStatus
+
+class InferEngineTest(unittest.TestCase):
+  prompts = [list(range(1, 14)), [6, 3], list(range(15, 22)), [8, 7, 5, 3]]
+
+  def setUp(self):
+    torch.manual_seed(23)
+    self.model = LLM(chunked_gdn=True).bfloat16().eval()
+
+  def engine(self, *, num_blocks=16, max_num_seqs=3):
+    config = EngineConfig(
+      max_num_seqs=max_num_seqs, max_num_batched_tokens=9,
+      num_kvcache_blocks=num_blocks, block_size=4,
+    )
+    return LLMEngine(self.model, config, device="cpu")
+
+  def reference(self, prompt, count, sampling=None, eos=None):
+    cache = Cache(len(prompt) + count, device="cpu")
+    return generate_with_copy(
+      self.model, cache, prompt, count, eos, propose=None, sampling=sampling,
+    )
+
+  def assert_released(self, engine, num_blocks, num_slots):
+    self.assertTrue(engine.scheduler.is_finished())
+    blocks = engine.block_manager
+    self.assertCountEqual(blocks.free_block_ids, range(num_blocks))
+    self.assertCountEqual(blocks.free_gdn_slots, range(num_slots))
+
+  def test_greedy_continuous_batch(self):
+    engine = self.engine()
+    limits = [6, 3, 5, 2]
+    seqs = [
+      engine.add_request(prompt, max_tokens=count)
+      for prompt, count in zip(self.prompts, limits)
+    ]
+    self.assertEqual(engine.step(), [])
+    self.assertEqual(seqs[0].status, SequenceStatus.WAITING)
+    self.assertEqual(seqs[0].num_cached_tokens, 9)
+    self.assertEqual(seqs[0].num_completion_tokens, 0)
+    self.assertEqual(len(seqs[0].block_table), 4)
+    completed = []
+    batches = []
+
+    forward = self.model.forward
+
+    def record(positions, ids, cache, *, batch_ctx, logits_to_keep):
+      batches.append((batch_ctx.is_prefill, batch_ctx.seqlens_q))
+      return forward(
+        positions, ids, cache, batch_ctx=batch_ctx,
+        logits_to_keep=logits_to_keep,
+      )
+
+    with patch.object(self.model, "forward", side_effect=record):
+      while not engine.scheduler.is_finished():
+        finished = engine.step()
+        if finished:
+          completed.append(finished)
+
+    self.assertIn((True, [4, 2, 3]), batches)
+    self.assertIn((False, [1, 1, 1]), batches)
+    self.assertGreater(len(completed), 1)
+    self.assertCountEqual([seq for batch in completed for seq in batch], seqs)
+    for seq, prompt, count in zip(seqs, self.prompts, limits):
+      self.assertEqual(seq.completion_token_ids, self.reference(prompt, count))
+    self.assert_released(engine, 16, 3)
+
+  def test_sampled_batch_matches_autoregressive_rng(self):
+    def params(seed):
+      return SamplingParams(
+        temperature=0.8, top_k=12, top_p=0.95,
+        generator=torch.Generator().manual_seed(seed),
+      )
+
+    ref_params = [params(1234 + i) for i in range(len(self.prompts))]
+    batch_params = [params(1234 + i) for i in range(len(self.prompts))]
+    count = 7
+    expected = [
+      self.reference(prompt, count, sampling)
+      for prompt, sampling in zip(self.prompts, ref_params)
+    ]
+    engine = self.engine()
+    actual = engine.generate(self.prompts, batch_params, count)
+    self.assertEqual(actual, expected)
+    for ref, batched in zip(ref_params, batch_params):
+      self.assertTrue(torch.equal(
+        ref.generator.get_state(), batched.generator.get_state(),
+      ))
+    self.assert_released(engine, 16, 3)
+
+  def test_preemption_replays_and_releases_resources(self):
+    prompts = [[2, 7, 9], [4, 10, 6]]
+    # With two blocks the head evicts the tail; with three the tail evicts
+    # itself after the head has claimed the last free block.
+    for num_blocks, count in ((2, 5), (3, 7)):
+      with self.subTest(num_blocks=num_blocks):
+        engine = self.engine(num_blocks=num_blocks, max_num_seqs=2)
+        scheduler = engine.scheduler
+        with patch.object(
+          scheduler, "preempt", wraps=scheduler.preempt,
+        ) as evict:
+          actual = engine.generate(prompts, SamplingParams(), count)
+        evict.assert_called()
+        evicted = evict.call_args_list[0].args[0]
+        self.assertEqual(
+          evicted.token_ids[:evicted.num_prompt_tokens], prompts[1],
+        )
+        self.assertEqual(actual, [self.reference(p, count) for p in prompts])
+        self.assert_released(engine, num_blocks, 2)
+
+  def test_eos_stops_only_the_matching_sequence(self):
+    prompt = self.prompts[0]
+    eos = self.reference(prompt, 1)[0]
+    count = 5
+    engine = LLMEngine(
+      self.model, EngineConfig(block_size=4, max_num_seqs=2),
+      eos_token_id=[eos], device="cpu",
+    )
+    prompts = [prompt, self.prompts[1]]
+    expected = [self.reference(p, count, eos=eos) for p in prompts]
+    self.assertEqual(expected[0], [eos])
+    self.assertGreater(len(expected[1]), 1)
+    self.assertEqual(engine.generate(prompts, max_tokens=count), expected)
+
+  def test_gdn_snapshot_restores_only_selected_slots(self):
+    cache = PagedCache(2, 4, 3, device="cpu")
+    for buf in (cache.conv_buf, cache.recur_buf):
+      buf.normal_()
+    slots = [2, 0]
+    snapshot = cache.snapshot_gdn(slots)
+    expected = cache.snapshot_gdn([0, 1, 2])
+    for slot in slots:
+      cache.reset_gdn_slot(slot)
+    for buf in (cache.conv_buf, cache.recur_buf):
+      self.assertEqual(buf[:, slots].count_nonzero().item(), 0)
+      buf[:, 1].fill_(1)
+    cache.restore_gdn(slots, snapshot)
+    for buf, original in zip((cache.conv_buf, cache.recur_buf), expected):
+      self.assertTrue(torch.equal(buf[:, slots], original[:, slots]))
+      self.assertTrue(torch.equal(buf[:, 1], torch.ones_like(buf[:, 1])))
+
+  def test_store_ignores_padding_and_gather_respects_block_order(self):
+    devices = ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
+    for device in devices:
+      with self.subTest(device=device):
+        cache = PagedCache(3, 4, 1, device=device)
+        k, v = cache.k_cache[3].zero_(), cache.v_cache[3].zero_()
+        key = torch.arange(6, device=device)[:, None, None].expand(6, 2, 8)
+        slots = torch.tensor([8, 9, -1, 10, 11, 0], device=device)
+        store_kvcache(key, key + 1, k, v, slots)
+        keys, values = cache.gather_kv(3, [2, 0, 1], 5)
+        valid = slots >= 0
+        self.assertTrue(torch.equal(keys, key[valid].to(k.dtype)))
+        self.assertTrue(torch.equal(values, (key[valid] + 1).to(v.dtype)))
+        self.assertEqual(k[1].count_nonzero().item(), 0)
+        self.assertEqual(v[2, -1, 0, 0].item(), 5)
+
+if __name__ == "__main__":
+  torch.set_num_threads(1)
+  unittest.main(verbosity=2)
