@@ -26,8 +26,8 @@ with patch.multiple(
   import infer.qwen as qwen
   from copygen import MIN_COPY, MIN_MATCH, SuffixMatcher, generate_copygen
   from copygen import decoder as copygen_decoder
+  from copy_locator import CopyLocator
   from copy_locator import decoder as locator_decoder
-  from copy_locator.model import CopyLocator
   from infer.cache import Cache
   from infer.sampling import SamplingParams
   from infer.spec_decode import (
@@ -51,7 +51,9 @@ class ScriptedModel(nn.Module):
   def __init__(self, prompt, output):
     super().__init__()
     self.anchor = nn.Parameter(torch.zeros(()))
-    self.register_buffer("following", torch.tensor((prompt + output + [0])[1:]))
+    self.register_buffer(
+      "following", torch.tensor((prompt + output + [0])[1:]),
+    )
     self.calls = []
 
   def forward(
@@ -84,7 +86,8 @@ class CopyGenRefactorTest(unittest.TestCase):
   def test_tree_helpers(self):
     paths = [[5, 6], [5, 6, 7], [5, 8], [5, 6, 7]]
     self.assertEqual(_build_prefix_tree(paths), (
-      [5, 6, 7, 8], [-1, 0, 1, 0], [0, 1, 2, 1], [{6: 1, 8: 3}, {7: 2}, {}, {}],
+      [5, 6, 7, 8], [-1, 0, 1, 0], [0, 1, 2, 1],
+      [{6: 1, 8: 3}, {7: 2}, {}, {}],
     ))
     parents = [-1, 0, 1, -1, 2, 4, 3]
     mask = build_tree_mask(parents, 2, "cpu")
@@ -144,7 +147,8 @@ class CopyGenRefactorTest(unittest.TestCase):
           self.assertEqual((cache.seq_len, cache.is_prefill), snapshot[:2])
           self.assertTrue(torch.equal(cache.conv_buf, snapshot[2]))
           self.assertTrue(torch.equal(cache.recur_buf, snapshot[3]))
-          for before, buffers in zip(kv_before, (cache.k_cache, cache.v_cache)):
+          kv_buffers = (cache.k_cache, cache.v_cache)
+          for before, buffers in zip(kv_before, kv_buffers):
             self.assertEqual(len(buffers[3]), capacity)
             self.assertTrue(torch.equal(before, buffers[3][:len(prefix)]))
 
@@ -328,7 +332,8 @@ class CopyGenRefactorTest(unittest.TestCase):
 
         with (
           patch.object(
-            copygen_decoder, "generate_with_copy", side_effect=observe_generate,
+            copygen_decoder, "generate_with_copy",
+            side_effect=observe_generate,
           ),
           patch.object(
             SuffixMatcher, "append", autospec=True,
@@ -396,7 +401,7 @@ class CopyGenRefactorTest(unittest.TestCase):
       [False] * 5 + [True, True, False],
     )
 
-    # Multiple starts in the CoT: pick the best one, but never copy into output.
+    # Pick the best of multiple CoT starts, but never copy into output.
     example = training_example(
       dict(prompt_ids=[99], cot_ids=[1, 2, 1, 2, 3], output_ids=[1, 2, 3] * 2),
     )
@@ -429,7 +434,9 @@ class CopyGenRefactorTest(unittest.TestCase):
       self.assertEqual(tokens, output)
     locate.assert_called_once()
     self.assertEqual(stats.accepted_tokens, 2)
-    self.assertEqual([ids for ids, _, _ in model.calls], [prompt, [7, 8], [10]])
+    self.assertEqual(
+      [ids for ids, _, _ in model.calls], [prompt, [7, 8], [10]],
+    )
     self.assertTrue(all(
       layers and parents is None for _, parents, layers in model.calls
     ))

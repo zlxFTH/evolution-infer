@@ -1,195 +1,142 @@
-import argparse
 import json
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from functools import partial
-from itertools import islice
 from pathlib import Path
 
-from dp import annotate_turns
+from dp import mark_interval
 
 ROOT = Path(__file__).resolve().parents[2]
+RAW_DIR = ROOT / "tmp/swe_chat"
+DATA_DIR = ROOT / "data/swe_chat"
 MODEL = str(ROOT / "model/qwen")
 REPO_ID = "SALT-NLP/SWE-chat"
 
-def _session_paths(agent_name, metadata, limit):
+def agent_items(agent, limit):
+  from huggingface_hub import hf_hub_download
   from pyarrow.parquet import read_table
 
-  rows = read_table(
-    metadata, columns=["session_id", "agent", "transcript_path"],
-  ).to_pylist()
-  sessions = [
-    (row["session_id"], row["transcript_path"]) for row in rows
-    if row["agent"] == agent_name and row["transcript_path"]
+  def download(p, dest=RAW_DIR):
+    return hf_hub_download(REPO_ID, p, repo_type="dataset", local_dir=dest)
+
+  meta = download("sessions.parquet", RAW_DIR / "meta")
+  rows = read_table(meta, columns=["session_id", "agent", "transcript_path"])
+  items = [
+    (r["session_id"], r["transcript_path"]) for r in rows.to_pylist()
+    if r["agent"] == agent and r["transcript_path"]
   ]
-  return sessions[:limit] if limit and limit > 0 else sessions
+  if limit and limit > 0:
+    items = items[:limit]
+  missing = list({p: None for _, p in items if not (RAW_DIR / p).is_file()})
+  print(f"{agent}: downloading {len(missing)}/{len(items)} logs", flush=True)
+  with ThreadPoolExecutor(16) as pool:
+    list(pool.map(download, missing))
+  return [(sid, RAW_DIR / p) for sid, p in items]
 
-def download_agent_raw(agent_name, raw_dir, limit=None, workers=16):
-  from huggingface_hub import hf_hub_download
+def read_jsonl(p):
+  with Path(p).open(encoding="utf-8") as f:
+    for s in f:
+      if s.strip():
+        yield json.loads(s)
 
-  raw_dir = Path(raw_dir)
-  metadata = hf_hub_download(
-    REPO_ID, "sessions.parquet", repo_type="dataset",
-    local_dir=raw_dir / "meta",
-  )
-  sessions = _session_paths(agent_name, metadata, limit)
-  missing = dict.fromkeys(
-    p for _, p in sessions if not (raw_dir / p).is_file()
-  )
-  download = partial(
-    hf_hub_download, REPO_ID, repo_type="dataset", local_dir=raw_dir,
-  )
-  print(
-    f"{agent_name}: downloading {len(missing)}/{len(sessions)} logs",
-    flush=True,
-  )
-  with ThreadPoolExecutor(max_workers=workers) as pool:
-    for _ in pool.map(download, missing):
-      pass
-  return [(sid, raw_dir / path) for sid, path in sessions]
-
-def read_jsonl(path):
-  with Path(path).open(encoding="utf-8") as src:
-    for line in src:
-      if line.strip():
-        yield json.loads(line)
-
-def assistant_message(messages):
-  if not messages or messages[-1]["role"] != "assistant":
-    messages.append({
+def asst(msgs):
+  if not msgs or msgs[-1]["role"] != "assistant":
+    msgs.append({
       "role": "assistant", "thinking": "", "content": "", "tool_calls": [],
     })
-  return messages[-1]
+  return msgs[-1]
 
-def append_text(message, key, text):
-  if text:
-    message[key] = "\n".join(filter(None, (message[key], text)))
+def add_txt(m, k, s):
+  if s:
+    m[k] = f"{m[k]}\n{s}" if m[k] else s
 
-def _tool_arguments(args):
+def tool_args(args):
   if isinstance(args, dict):
     return args
   if not args:
     return {}
   try:
-    parsed = json.loads(args)
+    d = json.loads(args)
   except json.JSONDecodeError:
-    parsed = None
-  return parsed if isinstance(parsed, dict) else {"input": args}
+    d = None
+  return d if isinstance(d, dict) else {"input": args}
 
-def build_session(session_id, messages, tokenizer):
-  history, pending, turns = [], [], []
-  previous = ""
-  has_user = False
-  # Medium effort avoids injecting/removing a system preamble between turns.
-  render = partial(
-    tokenizer.apply_chat_template, tokenize=False,
-    preserve_thinking=True, reasoning_effort="medium",
-  )
-  for msg in messages:
-    role = msg["role"]
+def build(sid, msgs, tok):
+  hist, buf, turns = [], [], []
+  prev, has_user = "", False
+
+  def render(gen, think):
+    # 固定推理档位，避免系统前缀随轮次变化。
+    return tok.apply_chat_template(
+      hist, tokenize=False, preserve_thinking=True,
+      reasoning_effort="medium", add_generation_prompt=gen,
+      enable_thinking=bool(think),
+    )
+
+  for m in msgs:
+    role = m["role"]
     if role != "assistant":
-      if role == "tool":
-        if has_user:
-          pending.append(msg)
-      elif msg["content"].strip():
-        has_user |= role == "user"
-        pending.append(msg)
+      keep = has_user if role == "tool" else m["content"].strip()
+      if keep:
+        buf.append(m)
+        has_user = has_user or role == "user"
       continue
-    thinking, content = msg["thinking"].strip(), msg["content"].strip()
-    calls = msg["tool_calls"]
-    if not has_user or not pending or not (thinking or content or calls):
+    think, s = m["thinking"].strip(), m["content"].strip()
+    calls = m["tool_calls"]
+    if not has_user or not buf or not (think or s or calls):
       continue
-    history.extend(pending)
-    pending.clear()
-    prefix = render(
-      history, add_generation_prompt=True, enable_thinking=bool(thinking),
-    )
-    history.append({
-      "role": "assistant", "content": content, "reasoning_content": thinking,
-      "tool_calls": [
-        dict(c, arguments=_tool_arguments(c["arguments"])) for c in calls
-      ],
+    hist.extend(buf)
+    buf.clear()
+    prefix = render(True, think)
+    calls = [dict(c, arguments=tool_args(c["arguments"])) for c in calls]
+    hist.append({
+      "role": "assistant", "content": s, "reasoning_content": think,
+      "tool_calls": calls,
     })
-    full = render(
-      history, add_generation_prompt=False, enable_thinking=bool(thinking),
-    )
-    # Qwen inserts a newline between the reasoning text and its closing tag.
-    cot = f"{thinking}\n</think>\n\n" if thinking else ""
-    if not prefix.startswith(previous) or not full.startswith(prefix + cot):
-      raise ValueError(f"{session_id}: chat template prefix mismatch")
+    full = render(False, think)
+    # Qwen 在 </think> 前补一个换行。
+    cot = f"{think}\n</think>\n\n" if think else ""
+    head = prefix + cot
+    if not prefix.startswith(prev) or not full.startswith(head):
+      raise ValueError(f"{sid}: chat template prefix mismatch")
     turns.append({
-      "prompt": prefix[len(previous):],
-      "cot": cot,
-      "output": full[len(prefix) + len(cot):],
+      "prompt": prefix[len(prev):], "cot": cot, "output": full[len(head):],
     })
-    previous = full
-  if not turns:
-    return None
+    prev = full
+  for t in turns:
+    t.update({
+      f"{k}_ids": tok.encode(s, add_special_tokens=False) for k, s in t.items()
+    })
+  if turns:
+    mark_interval(turns)
+    return {"id": sid, "turns": turns}
 
-  for turn in turns:
-    for field in ("prompt", "cot", "output"):
-      turn[f"{field}_ids"] = tokenizer.encode(
-        turn[field], add_special_tokens=False,
-      )
-  annotate_turns(turns)
-  return {"id": session_id, "turns": turns}
-
-def _init_worker(model, parse_fn):
+def _init(parse):
   from transformers import AutoTokenizer
 
-  global _tokenizer, _parse_fn
-  _tokenizer = AutoTokenizer.from_pretrained(model)
-  _parse_fn = parse_fn
+  global _tok, _parse
+  _tok = AutoTokenizer.from_pretrained(MODEL)
+  _parse = parse
 
 def _convert(item):
-  sid, path = item
-  return build_session(sid, _parse_fn(path), _tokenizer)
+  sid, p = item
+  return build(sid, _parse(p), _tok)
 
-def run_cli(agent_name, parse_fn, default_out):
-  parser = argparse.ArgumentParser(description=f"Convert SWE-chat {agent_name}")
-  parser.add_argument("--raw-dir", type=Path, default=ROOT / "tmp/swe_chat")
-  parser.add_argument(
-    "--out", type=Path, default=ROOT / "data/swe_chat" / default_out,
-  )
-  parser.add_argument("--model", default=MODEL)
-  parser.add_argument("--limit", type=int, default=0)
-  parser.add_argument("--download-workers", type=int, default=16)
-  parser.add_argument("--workers", type=int, default=8)
-  parser.add_argument("--skip-download", action="store_true")
-  args = parser.parse_args()
-
-  if args.skip_download:
-    metadata = args.raw_dir / "meta/sessions.parquet"
-    sessions = _session_paths(agent_name, metadata, args.limit)
-    items = [(sid, args.raw_dir / p) for sid, p in sessions]
-    items = [(sid, p) for sid, p in items if p.is_file()]
-    print(
-      f"{agent_name}: {len(sessions) - len(items)} local logs missing",
-      flush=True,
-    )
-  else:
-    items = download_agent_raw(
-      agent_name, args.raw_dir, args.limit, args.download_workers,
-    )
-
-  total = len(items)
-  print(f"{agent_name}: converting {total} logs to {args.out}", flush=True)
-  args.out.parent.mkdir(parents=True, exist_ok=True)
-  done = written = turns = 0
-  with args.out.open("w", encoding="utf-8") as out, ProcessPoolExecutor(
-    max_workers=args.workers, initializer=_init_worker,
-    initargs=(args.model, parse_fn),
+def run(agent, parse, out_name, limit=0):
+  items = agent_items(agent, limit)
+  n, p = len(items), DATA_DIR / out_name
+  print(f"{agent}: converting {n} logs to {p}", flush=True)
+  p.parent.mkdir(parents=True, exist_ok=True)
+  written = turns = 0
+  with p.open("w", encoding="utf-8") as f, ProcessPoolExecutor(
+    8, initializer=_init, initargs=(parse,),
   ) as pool:
-    items = iter(items)
-    while batch := list(islice(items, 4 * args.workers)):
-      for session in pool.map(_convert, batch):
-        done += 1
-        if session is not None:
-          print(json.dumps(session, ensure_ascii=False), file=out)
-          written += 1
-          turns += len(session["turns"])
-        if done % 100 == 0:
-          print(f"{agent_name}: {done}/{total} logs processed", flush=True)
+    for i, ex in enumerate(pool.map(_convert, items, chunksize=8), 1):
+      if ex is not None:
+        print(json.dumps(ex, ensure_ascii=False), file=f)
+        written += 1
+        turns += len(ex["turns"])
+      if i % 100 == 0:
+        print(f"{agent}: {i}/{n} logs processed", flush=True)
   print(
-    f"{agent_name}: {written}/{total} sessions, {turns} turns, "
-    f"{total - written} skipped -> {args.out}", flush=True,
+    f"{agent}: {written}/{n} sessions, {turns} turns, "
+    f"{n - written} skipped -> {p}", flush=True,
   )
