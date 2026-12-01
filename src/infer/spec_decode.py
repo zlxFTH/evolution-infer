@@ -14,6 +14,7 @@ class DecodeStats:
   prefill_seconds: float = 0.0
   accepted_spans: list[tuple[int, int]] | None = None
   rollbacks: int = 0  # Actual cache restores; tree verification is read-only.
+  zero_accept_proposals: int = 0
 
 def _build_prefix_tree(
   cands: list[list[int]],
@@ -157,6 +158,8 @@ def generate_with_copy(
 
     if cands and stats is not None:
       stats.proposals += 1
+      if accepted == 0:
+        stats.zero_accept_proposals += 1
       stats.drafted_tokens += drafted
       stats.accepted_tokens += accepted
       if stats.accepted_spans is not None:

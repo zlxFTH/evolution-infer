@@ -212,7 +212,7 @@ class CopyGenRefactorTest(unittest.TestCase):
             if start == 8:
               return [next_id]
             if start == 9:
-              # Invalid first token, fall back to AR.
+              # Filter before verification, not a zero-accept proposal.
               return [other(next_id)] * 5
             draft = expected[start : start + (budget if start == 10 else 5)]
             if start == 5:
@@ -246,6 +246,7 @@ class CopyGenRefactorTest(unittest.TestCase):
           self.assertEqual(stats.steps, 8 if multi else 6)
           self.assertEqual(stats.rollbacks, 0 if multi else 1)
           self.assertEqual(stats.proposals, 4)
+          self.assertEqual(stats.zero_accept_proposals, 0)
           self.assertEqual(stats.drafted_tokens, 30 if multi else 17)
           self.assertEqual(stats.accepted_tokens, 14)
           self.assertEqual(
@@ -367,6 +368,7 @@ class CopyGenRefactorTest(unittest.TestCase):
           target,
         )
         self.assertEqual(skipped.proposals, 0)
+        self.assertEqual(skipped.zero_accept_proposals, 0)
 
   def test_decoders_forward_sampling(self):
     rng = torch.Generator().manual_seed(1234)

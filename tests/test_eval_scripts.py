@@ -164,25 +164,36 @@ class BenchPromptTest(unittest.TestCase):
 
 class BenchmarkTest(unittest.TestCase):
   def test_seven_modes_share_prompt_and_ar_reference(self):
-    samples = [("chat", "claude", [1, 2])]
+    cot, answer = [11, 12, 13, 14, 15, 5, 6], [21, 22, 23, 24, 25]
+    samples = [
+      ("chat", "claude", cot + answer + [7, 2]), ("plain", "code", [1]),
+    ]
     versions = ("v0", "v1", "v2", "v3_128", "v3_256")
     locators = {v: Path(f"{v}.pt") for v in versions}
     args = SimpleNamespace(copygen=Path("cg.pt"), max_new_tokens=16)
     tokenizer = Mock()
-    tokenizer.encode.side_effect = [[2], [5]]
+    tokenizer.encode.side_effect = [[2], [5, 6]]
     loads = Mock(side_effect=lambda plugin, path: plugin)
     model, cache = object(), object()
 
     def generate(m, c, plugin, prompt, budget, **kwargs):
       self.assertIs(m, model)
       self.assertIs(c, cache)
-      self.assertIs(prompt, samples[0][2])
       self.assertEqual(budget, 16)
-      self.assertEqual(kwargs["cot_end_ids"], [5])
       stats = kwargs["stats"]
       stats.prefill_seconds = 1.0
+      if prompt is samples[1][2]:
+        self.assertEqual(kwargs["cot_end_ids"], ())
+        return [8, 7]
+      self.assertIs(prompt, samples[0][2])
+      self.assertEqual(kwargs["cot_end_ids"], [5, 6])
+      if plugin is not None:
+        stats.proposals = 4
+        stats.drafted_tokens = 18
+        stats.accepted_tokens = 9
+        stats.zero_accept_proposals = 1
       stats.rollbacks = int(plugin == "v2")
-      return [3, 4] if plugin != "v2" else [3, 6]
+      return cot + (answer[:-1] + [99] if plugin == "v2" else answer) + [7]
 
     with (
       patch.multiple(
@@ -191,25 +202,56 @@ class BenchmarkTest(unittest.TestCase):
         generate_copy_locator=generate,
       ),
       patch.object(bench_all.torch.cuda, "synchronize"),
-      patch.object(bench_all, "perf_counter", side_effect=[0.0, 3.0] * 7),
+      patch.object(bench_all, "perf_counter", side_effect=[0, 3, 0, 2] * 7),
       redirect_stdout(io.StringIO()) as log,
     ):
       out = io.StringIO()
       bench_all.benchmark(
-        model, cache, tokenizer, samples, locators, args, 7, out,
+        model, cache, tokenizer, samples, locators, args, [0, 7], out,
       )
     rows = [json.loads(line) for line in out.getvalue().splitlines()]
     self.assertEqual(
-      [row["mode"] for row in rows], ["ar", "copygen", *versions],
+      [row["mode"] for row in rows],
+      [mode for mode in ("ar", "copygen", *versions) for _ in samples],
     )
-    self.assertTrue(all(row["pure_decode_tok_s"] == 1.0 for row in rows))
-    self.assertEqual([r["mode"] for r in rows if not r["same_as_ar"]], ["v2"])
-    self.assertEqual([r["mode"] for r in rows if r["rollbacks"]], ["v2"])
+    for chat, plain in zip(rows[::2], rows[1::2]):
+      ar, v2 = chat["mode"] == "ar", chat["mode"] == "v2"
+      with self.subTest(mode=chat["mode"]):
+        dp_tokens, dp_spans = (7, 1) if v2 else (12, 2)
+        self.assertEqual(chat["dp_copy_tokens"], dp_tokens)
+        self.assertEqual(chat["dp_copy_spans"], dp_spans)
+        self.assertEqual(chat["Cov"], 0.0 if ar else 18 / dp_tokens)
+        self.assertEqual(chat["Acc"], 0.0 if ar else 0.5)
+        self.assertEqual(chat["FP0"], 0.0 if ar else 0.25)
+        self.assertEqual(chat["Frag"], 0.0 if ar else 4 / dp_spans)
+        self.assertEqual(chat["TPS"], 6.5)
+        self.assertEqual(chat["pure_decode_tok_s"], chat["TPS"])
+        self.assertEqual(chat["Time"], 3.0)
+        self.assertEqual(chat["EM vs AR"], not v2)
+        self.assertEqual(chat["same_as_ar"], chat["EM vs AR"])
+        self.assertEqual(chat["rollbacks"], int(v2))
+        for key in (
+          "dp_copy_tokens", "dp_copy_spans", "Cov", "Acc", "FP0", "Frag",
+        ):
+          self.assertEqual(plain[key], 0, key)
+        self.assertEqual(plain["TPS"], 2.0)
+        self.assertEqual(plain["Time"], 2.0)
+        self.assertTrue(plain["EM vs AR"])
     self.assertEqual(
       [call.args[1] for call in loads.call_args_list],
       [args.copygen, *locators.values()],
     )
-    self.assertIn("decode tok/s", log.getvalue())
+    header, *summary = log.getvalue().splitlines()[-8:]
+    self.assertEqual(
+      header.split()[-9:], "Cov Acc FP0 Frag TPS Time EM vs AR".split(),
+    )
+    fields = [line.split() for line in summary]
+    by_mode = {cols[0]: cols[-7:] for cols in fields}
+    self.assertEqual(
+      by_mode["copygen"],
+      ["1.500", "0.500", "0.250", "2.000", "5.00", "5.00", "2/2"],
+    )
+    self.assertEqual(by_mode["v2"][-1], "1/2")
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

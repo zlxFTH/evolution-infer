@@ -12,9 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
 from copy_locator import create_locator, generate_copy_locator
+from copy_locator.common import StageTracker
 from copygen import CopyGenHeads, generate_copygen
 from infer.spec_decode import DecodeStats
 from scripts.data.build_splits import MAX_TOKENS, TOKEN_KEYS
+from scripts.data.dp import mark_interval
 from scripts.eval_common import DOMAINS, parse_locator_pairs, read_rows
 
 def extract_eval_prompt(row):
@@ -57,28 +59,56 @@ def load_plugin(plugin, checkpoint):
   )
   return plugin
 
+def dp_copy_counts(prompt, tokens, cot_end_ids, stop_ids):
+  """Count DP copies using the same CoT boundary as the decoder."""
+  if tokens and tokens[-1] in stop_ids:
+    tokens = tokens[:-1]
+  cot_tokens = StageTracker(cot_end_ids).segments(tokens).count(1)
+  turn = {
+    "prompt_ids": prompt,
+    "cot_ids": tokens[:cot_tokens],
+    "output_ids": tokens[cot_tokens:],
+  }
+  mark_interval([turn])
+  spans = turn["copy_cot"] + turn["copy_output"]
+  return sum(right - left for _, left, right in spans), len(spans)
+
+def compute_metrics(counts):
+  def ratio(num, den):
+    return counts[num] / counts[den] if counts[den] else 0.0
+
+  return {
+    "Cov": ratio("drafted_tokens", "dp_copy_tokens"),
+    "Acc": ratio("accepted_tokens", "drafted_tokens"),
+    "FP0": ratio("zero_accept_proposals", "proposals"),
+    "Frag": ratio("proposals", "dp_copy_spans"),
+    "TPS": ratio("tokens", "decode_seconds"),
+  }
+
 def print_summary(totals):
   print(
-    f"{'mode':<9} {'rows':>4} {'tokens':>8} {'seconds':>9} "
-    f"{'e2e tok/s':>10} {'decode tok/s':>12} {'steps':>8} "
-    f"{'accepted':>8} {'drafted':>8} {'rollbacks':>9} {'same_as_ar':>10}",
+    f"{'mode':<9} {'rows':>4} {'tokens':>8} {'e2e tok/s':>10} {'steps':>8} "
+    f"{'accepted':>8} {'drafted':>8} {'rollbacks':>9} "
+    f"{'Cov':>8} {'Acc':>8} {'FP0':>8} {'Frag':>8} "
+    f"{'TPS':>9} {'Time':>9} {'EM vs AR':>10}",
   )
   for mode, c in totals.items():
     n, seconds = c["tokens"], c["seconds"]
-    decode_seconds = c["decode_seconds"]
     e2e = n / seconds if seconds > 0 else 0.0
-    decode = n / decode_seconds if decode_seconds > 0 else 0.0
+    metrics = compute_metrics(c)
     same = f"{c['same_as_ar']}/{c['rows']}"
     print(
-      f"{mode:<9} {c['rows']:>4} {n:>8} {seconds:>9.2f} "
-      f"{e2e:>10.2f} {decode:>12.2f} {c['steps']:>8} "
+      f"{mode:<9} {c['rows']:>4} {n:>8} {e2e:>10.2f} {c['steps']:>8} "
       f"{c['accepted_tokens']:>8} {c['drafted_tokens']:>8} "
-      f"{c['rollbacks']:>9} {same:>10}",
+      f"{c['rollbacks']:>9} {metrics['Cov']:>8.3f} {metrics['Acc']:>8.3f} "
+      f"{metrics['FP0']:>8.3f} {metrics['Frag']:>8.3f} "
+      f"{metrics['TPS']:>9.2f} {seconds:>9.2f} {same:>10}",
     )
 
 def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
   think_open = tokenizer.encode("<think>\n", add_special_tokens=False)
   think_end = tokenizer.encode("</think>\n\n", add_special_tokens=False)
+  stop_ids = {eos} if isinstance(eos, int) else set(eos or ())
   ar_outputs, totals = [], {}
 
   def run_mode(mode, generate, plugin):
@@ -87,11 +117,12 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
     for i, (task_id, domain, prompt) in enumerate(samples):
       print(f"{mode} {i + 1}/{len(samples)} {domain} {task_id}", flush=True)
       cot = think_open and prompt[-len(think_open):] == think_open
+      cot_end_ids = think_end if cot else ()
       stats = DecodeStats()
       start = perf_counter()
       tokens = generate(
         model, cache, plugin, prompt, args.max_new_tokens,
-        eos_token_id=eos, stats=stats, cot_end_ids=think_end if cot else (),
+        eos_token_id=eos, stats=stats, cot_end_ids=cot_end_ids,
       )
       torch.cuda.synchronize()
       seconds = perf_counter() - start
@@ -99,21 +130,29 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
       decode_seconds = max(0.0, seconds - stats.prefill_seconds)
       if mode == "ar":
         ar_outputs.append(tokens)
-      n = len(tokens)
-      metrics = {
-        "tokens": n, "seconds": seconds,
+      dp_tokens, dp_spans = dp_copy_counts(
+        prompt, tokens, cot_end_ids, stop_ids,
+      )
+      raw = {
+        "tokens": len(tokens), "seconds": seconds,
+        "decode_seconds": decode_seconds,
         "steps": stats.steps, "accepted_tokens": stats.accepted_tokens,
         "drafted_tokens": stats.drafted_tokens, "rollbacks": stats.rollbacks,
+        "proposals": stats.proposals,
+        "zero_accept_proposals": stats.zero_accept_proposals,
+        "dp_copy_tokens": dp_tokens, "dp_copy_spans": dp_spans,
         "same_as_ar": tokens == ar_outputs[i],
       }
+      metrics = compute_metrics(raw)
       result = {
         "task_id": task_id, "domain": domain, "mode": mode,
-        "pure_decode_tok_s": n / decode_seconds if decode_seconds else 0.0,
-        **metrics,
+        "pure_decode_tok_s": metrics["TPS"],
+        "Time": seconds, "EM vs AR": raw["same_as_ar"],
+        **raw, **metrics,
       }
       print(json.dumps(result, ensure_ascii=False), file=out, flush=True)
-      counts.update(metrics)
-      counts.update(rows=1, decode_seconds=decode_seconds)
+      counts.update(raw)
+      counts["rows"] += 1
 
   run_mode("ar", generate_copygen, None)
   run_mode(

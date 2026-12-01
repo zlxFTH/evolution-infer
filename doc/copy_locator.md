@@ -317,48 +317,13 @@ $$
 
 旧版 V3 实测效果与瓶颈：当时测试的是 $W = 256$ 的版本。16,384 候选纯打分从 1,112.2 μs 降至 67.8 μs，验证集候选召回为 1,784/1,784。四域关 CoT 的 32 题上，纯解码为 168.5 tok/s、总耗时为 128.8s、接受率为 88.9%，同训练集 CopyGen 为 124.9 tok/s / 167.2s。迁移到真实多轮开发任务 SWE-chat 时，旧版记录指出，单正例监督（不同于当前 V3 的软标签）、缺少短窗、单阈值触发和单终点块贪心选择使误提议偏多，由此引出 V4。
 
-### V4：多正例边缘似然、双尺度右窗与 Top-4 终点
+### V4：多正例边缘似然
 
-V4 沿用 V3 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样和全量同首词倒排召回 $\mathcal{C}_t$。两级终点头同样直接使用 $d = 512$ 的 $X_i$，不再额外压缩。起点复用 PreProj 预投影缓存，终点将期望吞吐搜索扩展至 Top-4 块。
+V4 完全沿用 V3（$W = 256$）的网络结构、PreProj 预投影缓存和 $d = 512$ 的两级终点头。不加入前驱特征 $X_{l-1}$ 或 8-token 短右窗，NO_COPY 头仍只使用查询、合法候选的最高分和平均分。终点推理仍只在最高分的合法块（Top-1）内最大化期望吞吐，成本比为 $\lambda = 0.005$。
 
-Step 1. Start Head（富特征、竞争间隔与贝叶斯触发）。
+相对 V3，V4 唯一的改动是把起点训练的匹配长度加权软标签 Cross Entropy 换成多正例边缘似然，并相应调整复制触发规则。对正样本，沿用 V3 中受可见源长度和真实复制长度限制的向右匹配长度 $m_t(l)$，把所有完整匹配真实片段的候选 $\mathcal{M}_t = \{l \in \mathcal{C}_t : m_t(l) = r^* - l^*\}$ 视为等价正例，最大化它们的起点概率之和。若正例集合为空，则跳过该行起点损失，仍保留终点监督。负样本仍只监督 NO_COPY。
 
-候选 $l$ 的特征补入前驱向量 $X_{l-1}$（$l = 0$ 时取零向量），并把单尺度右窗换成 8 和 256 两种长度的右看窗口均值 $Y_l^{(8)}$ 和 $Y_l^{(256)}$。两者复用同一份前缀和 $P$，用 $e_l^{(w)} = \min(l+w,t)$ 截断窗口，再由 $Y_l^{(w)} = (P_{e_l^{(w)}} - P_l)/(e_l^{(w)} - l)$ 在 $O(1)$ 内算出各自的均值。起点头输入共 $5d + 1$ 维，保持查询、左侧重合特征、候选特征的顺序。
-
-$$
-c_l = [X_l;\ X_{l-1};\ Y_l^{(8)};\ Y_l^{(256)}], \qquad
-v_l = [q;\ \text{ov}_l;\ c_l], \qquad s_l = \mathrm{GatedMLP}_{\text{start}}(v_l) \nonumber
-$$
-
-V4 直接复用 V3 的 PreProj 会话。候选维数扩为 $4d$，RMS 缩放中的输入维数改为 $D = 5d + 1$，其余预投影拆分不变。当 $l \le t - 256$ 时两种右窗都已满，缓存 $c_l W_c^\top$ 和 $\lVert c_l\rVert_2^2$，之后只补算长窗尚未填满的候选。
-
-NO_COPY 头的输入共 6 路，分别是查询 $q$、合法候选分数的最大值 $s_{\max}$、均值 $\bar{s}$、最大值与均值之差 $s_{\max} - \bar{s}$、前两名分差 $\text{gap}$，以及是否存在第二个合法候选的标志 $\text{has\_second}$。有至少两个合法候选时，$\text{has\_second} = 1$，$\text{gap} = s_{\max} - s_{(2)}$，其中 $s_{(2)}$ 是第二高分。否则两项都设为 0，因此能区分单候选和前两名打平。没有合法候选时，最大值和均值也设为 0。
-
-$$
-s_{\text{NO\_COPY}} = \mathrm{GatedMLP}_{\text{no\_copy}}\big([q;\ s_{\max};\ \bar{s};\ s_{\max} - \bar{s};\ \text{gap};\ \text{has\_second}]\big) \nonumber
-$$
-
-有候选时，用所有候选的总复制概率 $P_{\text{copy}}$ 判断是否复制。默认按两类误判代价相同的贝叶斯规则决策：当 $P_{\text{copy}} \ge 0.5$，也就是所有候选的概率之和不小于 NO_COPY 的概率时，从最高分候选 $l^*$ 开始复制。未达到阈值或没有合法候选时，只生成 1 个 token。
-
-$$
-P_{\text{copy}} = \sum_{l \in \mathcal{C}_t} P(l) = 1 - P(\text{NO\_COPY}) = \sigma\big(\operatorname{logsumexp}_{l \in \mathcal{C}_t} s_l - s_{\text{NO\_COPY}}\big) \nonumber
-$$
-
-Step 2. End Head（Top-4 块期望吞吐最大化决策）。
-
-推理时取块概率最高的最多 4 个合法块 $\mathcal{B}_{\text{top4}}$，在各候选块内计算块内 softmax，并沿用 V3 的生存概率 $S(b,o)$、期望推进量 $E(b,o)$ 和默认成本比 $\lambda = 0.005$。块概率在所有合法块上归一化，不在 Top-4 内重新归一化，因此未入选块的概率仍参与后续块生存概率 $A_b$ 和前面各块的近似贡献 $E_{<b}$。在所有候选块的合法末词中取全局最优位置。
-
-$$
-(\hat{b},\hat{o}) = \underset{\substack{b\in\mathcal{B}_{\text{top4}},\ o\in\mathcal{I}_b \\
-  p_{b,o}\ge l+\text{min\_copy}-1}}{\arg\max}\ \frac{E(b,o)}{1+\lambda(p_{b,o}-l+1)}, \qquad
-r = 32\hat{b}+\hat{o}+1 \nonumber
-$$
-
-Training Loss 设计（多正例边缘似然与联合负对数似然）。
-
-起点用多正例边缘似然替代匹配长度加权软标签。对正样本，沿用 V3 中受可见源长度和真实复制长度限制的向右匹配长度 $m_t(l)$，取所有达到真实复制长度 $r^* - l^*$ 的候选作为等价真源，即 $\mathcal{M}_t = \{l \in \mathcal{C}_t : m_t(l) = r^* - l^*\}$。训练最大化这些真源的起点概率之和，不要求它们彼此竞争。若某个正样本没有匹配候选，跳过该行的起点损失，但仍保留终点监督。负样本仍只监督 NO_COPY。
-
-终点与 V3 一样只用联合 NLL。仅对正样本，给定真实起点计算块级 Cross Entropy，再给定真实终点块计算块内 Cross Entropy（teacher forcing）。两项损失用来估计块概率和块内条件概率，Top-4 搜索和成本比只用于推理。
+终点损失保持不变，仅对正样本计算块级和块内 Cross Entropy，两项之和是终点的联合 NLL。
 
 $$
 \begin{aligned}
@@ -372,4 +337,10 @@ $$
 \end{aligned} \nonumber
 $$
 
-旧版 V4 实测效果：留出集起终点联合命中从 66.6% 提升至 85.4%，极长起点 94.0%，真起点终点 91.1%。SWE-chat 关 CoT 30 题达 317.0s / 32.6 tok/s，快于 AR 的 441.7s / 19.8 tok/s、CopyGen 的 345.5s / 28.0 tok/s 与 V3 的 394.2s / 23.5 tok/s。这些数据不代表本次重构后的 V4。
+推理时将起点 softmax 中所有候选的概率相加，得到总复制概率 $P_{\text{copy}} = 1 - P(\text{NO\_COPY})$。有合法候选且 $P_{\text{copy}} \ge 0.5$ 时，从得分最高的候选起点复制，否则不提议复制。
+
+$$
+P_{\text{copy}} = \sum_{l \in \mathcal{C}_t} P(l) = 1 - P(\text{NO\_COPY}) = \sigma\big(\operatorname{logsumexp}_{l \in \mathcal{C}_t} s_l - s_{\text{NO\_COPY}}\big) \nonumber
+$$
+
+旧版 V4 实测效果：留出集起终点联合命中从 66.6% 提升至 85.4%，极长起点 94.0%，真起点终点 91.1%。SWE-chat 关 CoT 30 题达 317.0s / 32.6 tok/s，快于 AR 的 441.7s / 19.8 tok/s、CopyGen 的 345.5s / 28.0 tok/s 与 V3 的 394.2s / 23.5 tok/s。旧版包含富特征和 Top-4 终点块搜索，这些数据不代表精简后的 V4。

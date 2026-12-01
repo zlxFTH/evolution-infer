@@ -14,7 +14,7 @@ from copy_locator import create_locator, generate_copy_locator, get_loss_fn
 from copy_locator import summarize_blocks, v3
 from copy_locator.common import MIN_COPY, StageTracker, StartIndex
 from copy_locator.common import right_window_mean
-from copy_locator.v3.session import RIGHT_WINDOW
+from copy_locator.v3.session import RIGHT_WINDOW, Session
 from infer.sampling import SamplingParams
 from infer.spec_decode import DecodeStats, generate_with_copy
 
@@ -203,7 +203,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         self.assertIs(get_loss_fn(version), v3.loss_fn)
 
   @torch.no_grad()
-  def test_v3_incremental_preprojection_matches_uncached(self):
+  def test_v3_and_v4_incremental_preprojection_matches_uncached(self):
     for version, window in (("v3_128", 128), ("v3_256", 256), ("v4", 256)):
       with self.subTest(version=version):
         locator = create_locator(version, **DIMS).eval()
@@ -215,6 +215,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         session = locator.new_session(
           tokens[:prompt_len], len(tokens) - prompt_len,
         )
+        self.assertIs(type(session), Session)
         for end in (prompt_len, window - 1, window, window + 24, len(tokens)):
           with self.subTest(visible=end):
             start = session.visible
@@ -237,18 +238,11 @@ class CopyLocatorVersionsTest(unittest.TestCase):
             features = locator.candidate_features(
               x, session.prefix, positions, torch.tensor(end),
             )
-            expected = [x[positions]]
-            windows = (window,)
-            if version == "v4":
-              prev = x[(positions - 1).clamp_min(0)]
-              expected.append(prev.masked_fill((positions == 0)[:, None], 0))
-              windows = (8, window)
-            for w in windows:
-              expected.append(torch.stack([
-                x[pos : min(pos + w, end)].mean(0)
-                for pos, _ in candidates
-              ]))
-            torch.testing.assert_close(features, torch.cat(expected, dim=1))
+            right = torch.stack([
+              x[pos : min(pos + window, end)].mean(0) for pos, _ in candidates
+            ])
+            expected = torch.cat((x[positions], right), dim=1)
+            torch.testing.assert_close(features, expected)
             args = (x, torch.tensor([end]), positions[None], overlaps[None])
             fresh = locator.start_logits(*args)
             result = locator.start_logits(*args, **cached)
@@ -287,32 +281,17 @@ class CopyLocatorVersionsTest(unittest.TestCase):
     below = torch.tensor([0.51, 0.24, 0.25]).log()
     self.assertEqual(locator.choose_start(at_threshold, overlaps), 1)
     self.assertEqual(locator.choose_start(below, overlaps), 0)
+    self.assertEqual(locator.choose_start(below[:1], overlaps[:0]), 0)
 
-  def test_v4_no_copy_distinguishes_single_candidate_from_tie(self):
-    locator = create_locator("v4", **DIMS)
-    x = torch.randn(MIN_COPY + 1, DIMS["d"])
-    positions = torch.tensor([[-1, -1], [0, -1], [0, 1], [0, 1]])
-    visible = torch.full((len(positions),), len(x))
-    overlaps = torch.zeros_like(positions)
-    scores = torch.tensor([[3., 8.], [3., 8.], [3., 3.], [3., 1.]])
-    with (
-      patch.object(
-        locator.mlp_start, "forward", return_value=scores.unsqueeze(-1),
-      ),
-      patch.object(
-        locator.mlp_no_copy, "forward", wraps=locator.mlp_no_copy.forward,
-      ) as no_copy,
-    ):
-      logits = locator.start_logits(x, visible, positions, overlaps)
-    self.assertTrue(logits[:, 0].isfinite().all())
-    stats = torch.tensor([
-      [0., 0., 0., 0., 0.],
-      [3., 3., 0., 0., 0.],
-      [3., 3., 0., 0., 1.],
-      [3., 2., 1., 2., 1.],
-    ])
-    expected = torch.cat((x[visible - 1], stats), dim=1)
-    torch.testing.assert_close(no_copy.call_args.args[0], expected)
+  def test_v4_reuses_v3_256_architecture(self):
+    locator = create_locator("v4", d_model=DIMS["d_model"])
+    self.assertIsInstance(locator, v3.CopyLocator)
+    self.assertEqual(locator.right_window, 256)
+    d = 512
+    self.assertEqual(locator.mlp_start.cand_dim, 2 * d)
+    self.assertEqual(locator.mlp_no_copy.gate.in_features, d + 2)
+    self.assertIsNone(locator.end_head.mlp_span)
+    self.assertEqual(locator.end_head.h_eos.shape, (d,))
 
   def test_legacy_greedy_and_joint_end_search(self):
     locator = create_locator("v2", **DIMS)
@@ -367,44 +346,56 @@ class CopyLocatorVersionsTest(unittest.TestCase):
           high_cost, torch.stack((short_ends[0], long_ends[1])),
         )
 
-  def test_v4_top_four_end_throughput_search(self):
-    locator = create_locator("v4", **DIMS)
-    head = locator.end_head
-    x = torch.zeros(4 * BLOCK_SIZE + 13, DIMS["d"])
+  def test_v3_and_v4_end_throughput_search_only_top_block(self):
+    x = torch.zeros(2 * BLOCK_SIZE, DIMS["d"])
     visible, left = torch.tensor([len(x)]), torch.tensor([3])
-    block_scores = torch.tensor([[0.26, 0.21, 0.19, 0.18, 0.16]]).log()
-    scores = torch.full((5, BLOCK_SIZE), -torch.inf)
-    scores[torch.arange(5), [8, 10, 15, 20, 8]] = 0.
+    short_end, long_end = left + MIN_COPY, left + 20
+    block_scores = torch.tensor([[0.98, 0.02]]).log()
+    scores = torch.full((2, BLOCK_SIZE), -torch.inf)
+    scores[0, [short_end.item() - 1, long_end.item() - 1]] = (
+      torch.tensor([0.8, 0.2]).log()
+    )
+    scores[1, -1] = 0.
 
     def end_tokens(h, visible, left, blocks, prefix):
       return scores[blocks]
 
-    with (
-      patch.object(head, "end_blocks", return_value=(block_scores, ())),
-      patch.object(head, "end_tokens", side_effect=end_tokens) as tokens,
-    ):
-      best = locator.predict_end(x, visible, left)
-    self.assertEqual(locator.end_cost_ratio, 0.005)
-    self.assertEqual(tokens.call_args.args[3].tolist(), [0, 1, 2, 3])
-    # In block 3 survival drops from 0.34 to 0.16 after offset 20.
-    self.assertEqual(best.item(), 3 * BLOCK_SIZE + 21)
-    # The actual head sees five allocated blocks, but only one legal endpoint.
-    short_end = locator.predict_end(x, left + MIN_COPY, left)
-    torch.testing.assert_close(short_end, left + MIN_COPY)
+    for version in ("v3_128", "v3_256", "v4"):
+      with self.subTest(version=version):
+        locator = create_locator(version, **DIMS)
+        head = locator.end_head
+        self.assertEqual(locator.top_end_blocks, 1)
+        self.assertEqual(locator.end_cost_ratio, 0.005)
+        with (
+          patch.object(head, "end_blocks", return_value=(block_scores, ())),
+          patch.object(head, "end_tokens", side_effect=end_tokens) as tokens,
+        ):
+          best = locator.predict_end(x, visible, left)
+        tokens.assert_called_once()
+        self.assertEqual(tokens.call_args.args[3].tolist(), [0])
+        # Throughput favors the longer end despite its lower probability.
+        torch.testing.assert_close(best, long_end)
+        # With two allocated blocks, the real head has just one legal end.
+        torch.testing.assert_close(
+          locator.predict_end(x, short_end, left), short_end,
+        )
 
   def test_v4_start_marginalizes_all_full_matches(self):
     locator = create_locator("v4", **DIMS)
     pattern = list(range(1, MIN_COPY + 1))
-    prompt = pattern * 2 + [1, 8, 9, 10, 11]
+    prompt = pattern * 2 + [1, 8, 9, 10, 11] + [12] * BLOCK_SIZE
     tokens = prompt + pattern
     x = torch.randn(len(tokens) - 1, DIMS["d"])
+    anchors = [(len(prompt), 0, MIN_COPY)]
+    args = (locator, x, tokens, len(prompt), anchors)
     logits = torch.tensor([[0., 1., 2., 3.]])
     with patch.object(locator, "start_logits", return_value=logits):
-      losses = get_loss_fn("v4")(
-        locator, x, tokens, len(prompt), [(len(prompt), 0, MIN_COPY)],
-      )
+      losses = get_loss_fn("v4")(*args)
     expected = logits.logsumexp(1) - logits[:, 1:3].logsumexp(1)
     torch.testing.assert_close(losses["start"], expected.squeeze(0))
+    v3_losses = get_loss_fn("v3_256")(*args)
+    for key in ("end_block", "end_tok"):
+      torch.testing.assert_close(losses[key], v3_losses[key])
 
   def test_v4_start_loss_skips_positive_rows_without_full_matches(self):
     locator = create_locator("v4", **DIMS)
