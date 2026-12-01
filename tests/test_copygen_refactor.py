@@ -244,6 +244,7 @@ class CopyGenRefactorTest(unittest.TestCase):
             3 if multi else 0,
           )
           self.assertEqual(stats.steps, 8 if multi else 6)
+          self.assertEqual(stats.rollbacks, 0 if multi else 1)
           self.assertEqual(stats.proposals, 4)
           self.assertEqual(stats.drafted_tokens, 30 if multi else 17)
           self.assertEqual(stats.accepted_tokens, 14)
@@ -389,9 +390,10 @@ class CopyGenRefactorTest(unittest.TestCase):
   def test_training_example_lengths_and_trigger_labels(self):
     pattern = [1, 2, 3, 4, 5]
     prompt, cot, output = pattern + [6, 7, 8], pattern + [6], [7, 8]
-    ids, prompt_len, matched, lengths = training_example(
+    ids, prompt_len, matched, lengths, gen_mask = training_example(
       dict(prompt_ids=prompt, cot_ids=cot, output_ids=output),
     )
+    self.assertEqual(gen_mask, [True] * (len(cot) + len(output)))
     self.assertEqual(ids, prompt + cot + output[:-1])
     self.assertEqual(prompt_len, len(prompt))
     self.assertEqual(matched, [0, 1, 2, 3, 4, 5, 6, 1])
@@ -405,7 +407,7 @@ class CopyGenRefactorTest(unittest.TestCase):
     example = training_example(
       dict(prompt_ids=[99], cot_ids=[1, 2, 1, 2, 3], output_ids=[1, 2, 3] * 2),
     )
-    self.assertEqual(example[2:], (
+    self.assertEqual(example[2:4], (
       [0, 0, 0, 1, 2, 0, 1, 2, 3, 1, 2], [0, 0, 0, 1, 0, 0, 2, 1, 0, 2, 1],
     ))
     # Output-to-output self-copy has only two visible source tokens at i=3.
@@ -413,7 +415,7 @@ class CopyGenRefactorTest(unittest.TestCase):
       dict(prompt_ids=[9], cot_ids=[], output_ids=[1, 2] * 4),
     )
     self.assertEqual(
-      example[2:], ([0, 0, 0, 1, 2, 3, 4, 5], [0, 0, 0, 2, 2, 2, 2, 1]),
+      example[2:4], ([0, 0, 0, 1, 2, 3, 4, 5], [0, 0, 0, 2, 2, 2, 2, 1]),
     )
     self.assertIsNone(
       training_example(dict(prompt_ids=[1], cot_ids=[], output_ids=[])),

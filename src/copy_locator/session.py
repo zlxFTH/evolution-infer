@@ -39,16 +39,23 @@ class Session:
 
   @torch.no_grad()
   def commit(self, ids, hidden, *, segments=None):
+    if not len(ids):
+      return
+    if segments is None:
+      n_prompt = max(0, min(len(ids), self.prompt_len - self.visible))
+      segments = self.stage.segments(ids[:n_prompt], prompt=True)
+      segments += self.stage.segments(ids[n_prompt:])
+    seg_ids = self.x.new_tensor(segments, dtype=torch.long)
+    self.commit_encoded(ids, self.model.encode_step(hidden, seg_ids))
+
+  @torch.no_grad()
+  def commit_encoded(self, ids, encoded):
+    """Commit features whose segment embeddings are already applied."""
     start = self.visible
     end = start + len(ids)
     if start == end:
       return
     n_prompt = max(0, min(len(ids), self.prompt_len - start))
-    if segments is None:
-      segments = self.stage.segments(ids[:n_prompt], prompt=True)
-      segments += self.stage.segments(ids[n_prompt:])
-    seg_ids = self.x.new_tensor(segments, dtype=torch.long)
-    encoded = self.model.encode_step(hidden, seg_ids)
     self.x[start:end] = encoded
     if self.end_cache is not None:
       if self.end_head.mlp_span is not None:
@@ -82,15 +89,13 @@ class Session:
     return history[left : min(right, left + budget)]
 
 class IndexedSession(Session):
-  max_cands = None
-
   def __init__(
     self, model, prompt_ids, max_new_tokens, cot_end_ids, **thresholds,
   ):
     super().__init__(model, prompt_ids, max_new_tokens, cot_end_ids)
     self.thresholds = thresholds
     ids = prompt_ids.tolist() if torch.is_tensor(prompt_ids) else prompt_ids
-    self.index = StartIndex(ids, model.min_copy, self.max_cands)
+    self.index = StartIndex(ids, model.min_copy)
 
   def update(self, end, generated):
     self.index.extend(generated)

@@ -42,7 +42,7 @@ P = \mathrm{softmax}\big([s_{\text{no\_copy}},\ s_{l_1},\ s_{l_2},\ \dots,\ s_{l
 $$
 Step 3.
 
-给终点打分 End Head：选出起点 $l$ 后，先把 $q$ 和 $X_l$ 拼起来算出向量 $u$，再对每个长度至少为 min_copy 的可见区间 $[l, r)$，把 $u$、区间内向量的均值和逐维取最大值、区间首尾两个 token 的向量拼起来打分，取分数最高的终点 $r^*$，把 $[l, r^*)$ 里的 token 当作草稿交给主模型并行验证。
+给终点打分 End Head：选出起点 $l$ 后，先把 $q$ 和 $X_l$ 拼起来算出 $d$ 维向量 $u$（默认 $d = 512$），再对每个长度至少为 min_copy 的可见区间 $[l, r)$，把 $u$、区间内向量的均值和逐维取最大值、区间首尾两个 token 的向量拼起来打分，取分数最高的终点 $r^*$，把 $[l, r^*)$ 里的 token 当作草稿交给主模型并行验证。
 $$
 u = \mathrm{GatedMLP}_u([q;\ X_l]), \qquad \mu_{l,r} = \frac{1}{r-l}\sum_{i=l}^{r-1} X_i, \qquad m_{l,r} = \max_{l\le i<r} X_i \nonumber
 $$
@@ -201,10 +201,11 @@ $$
 
 ### V2：单 r 分块
 
-V2 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样，以及 $d = 512$ 的两级终点头和两项终点损失均与 V1 完全相同，不再重复。起点头直接沿用 V0 的单级打分网络与公式，仅以下两点与 V0 不同。
+V2 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样，以及 $d = 512$ 的两级终点头和两项终点损失均与 V1 完全相同。
 
-- 候选集合改为同首词倒排召回：先由主模型确定当前要生成的首词 $x_t$（next_id），再从可见前缀 $[0, t)$ 中召回所有满足 $x_l = x_t$ 且 $l \le t - \text{min\_copy}$ 的位置，组成 $\mathcal{C}_t$，不做 Top-32 截断。打分输入 $[q;\ X_l;\ \ln(1 + \text{overlap}_l)]$、NO_COPY 打分和 softmax 均与 V0 相同。
-- 起点训练目标改为稀疏候选匹配：负样本目标仍为 NO_COPY。正样本按位置从小到大，在 $\mathcal{C}_t$ 中取首个向右匹配长度等于真实复制长度的候选。匹配长度受可见前缀和真实复制长度限制，若无匹配则跳过起点损失。总损失由 3 项 Cross Entropy 组成。
+起点头直接沿用 V0 的单级打分网络、公式和 Cross Entropy 目标，正样本目标为真实起点 $l^*$，负样本目标为 NO_COPY。唯一区别是候选集合：以主模型给出的首词 $x_t$（next_id）为键，从可见前缀 $[0, t)$ 中倒排召回所有满足 $x_l = x_t$ 且 $l \le t - \text{min\_copy}$ 的位置，组成 $\mathcal{C}_t$，不做 Top-32 截断。
+
+总损失由 3 项 Cross Entropy 组成。
 
 $$
 \mathcal{L} = \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}}) \nonumber
@@ -214,19 +215,161 @@ $$
 
 当前瓶颈：首词频率高时，全量同首词召回会产生大量候选，逐个打分的成本随候选数增长。起点头又缺少右看特征，难以区分「开头相同、后文分叉」的候选。V3 为此引入右窗特征和预投影缓存。
 
-### V3：全候选 + 右看 256-token 消歧 + 预投影（`v3_preproj`，四域专项最优）
+### V3：右看窗口消歧与预投影缓存（V3_128 / V3_256）
 
-- **设计思路**：
-  - **全量候选召回**：去掉 Top-32 截断，对全部同首词合法位置打分（验证集候选召回 1,784/1,784）
-  - **右看消歧**：加入向右看 256 token 的 RoPE 前缀和特征，区分开头相似但后文分叉的来源
-  - **预投影缓存（PreProj）**：右窗满 256 token 后提前算好候选侧 SwiGLU 投影并缓存，查询时仅实时补算尾部未满窗候选（16,384 候选纯打分从 1,112.2 μs 降至 67.8 μs）
-  - **训练改进**：采用匹配长度加权软标签，并惩罚终点越界
-- **实测效果与瓶颈**：四域关 CoT 32 题纯解码 168.5 tok/s、总耗时 128.8s、接受率 88.9%（同训练集 CopyGen 为 124.9 tok/s / 167.2s），但迁移到真实多轮开发任务（SWE-chat）时，单正例训练、单阈值触发和单终点块贪心选择导致误提议偏多
+V3 拆分为 V3_128（$W = 128$）与 V3_256（$W = 256$），两个版本仅右看窗口长度不同。V3 沿用 V2 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样、全量同首词倒排召回 $\mathcal{C}_t$ 和 $d = 512$ 的两级终点头。起点加入右看窗口、PreProj 预投影缓存和匹配长度加权软标签。终点训练仅最小化负对数似然（NLL），推理按期望吞吐选择终点。
 
-### V4：多正例边缘似然 + 双尺度右窗 + 联合终点（`M4_1MLP_Rich_ObjMAP`，真实开发任务最强）
+Step 1. Start Head（右看窗口消歧与 PreProj 预投影缓存）。
 
-- **设计思路**：
-  - **训练与触发**：起点由单正例 Cross Entropy 改为多正例边缘似然，推理以总复制概率 $1 - P(\text{NO\_COPY})$ 配合冷/热双阈值触发
-  - **富特征增强**：补齐起点前驱、8 / 256 双尺度右窗、候选间竞争统计以及更丰富的终点边界特征（消融表明单层富特征 MLP 优于盲目加深的 M5/M6）
-  - **联合终点决策**：在 Top-4 终点块上联合比较「块概率 × 块内概率」，避免单块贪心选错
-- **实测效果**：留出集起终点联合命中从 66.6% 提升至 85.4%（极长起点 94.0%、真起点终点 91.1%），SWE-chat 关 CoT 30 题达 317.0s / 32.6 tok/s，全面领先 AR（441.7s / 19.8 tok/s）、CopyGen（345.5s / 28.0 tok/s）与 V3（394.2s / 23.5 tok/s）
+增量维护 $X_i$ 的前缀和 $P_i = \sum_{j=0}^{i-1} X_j$，其中 $P_0 = 0$。候选 $l$ 的右看窗口最多覆盖 $W$ 个 token，其中 $W \in \{128, 256\}$ 由版本决定。若窗口超出可见前缀，则在其末端 $t$ 截断。用前缀和相减再除以窗口长度即可得到均值 $Y_l$，计算量不随窗口长度增长。将 $Y_l$ 与 $X_l$ 拼成候选特征 $c_l$，用来区分开头相同但后文分叉的来源。
+
+$$
+e_l = \min(l + W,\ t), \qquad Y_l = \frac{P_{e_l} - P_l}{e_l - l}, \qquad c_l = [X_l;\ Y_l] \nonumber
+$$
+
+起点头把当前步的查询 $q = X_{t-1}$ 和左侧重合特征 $\text{ov}_l = \ln(1 + \text{overlap}_l)$ 放在前面，把可预投影缓存的 $c_l$ 放在后面。NO_COPY 打分和 softmax 与 V2 相同。
+
+$$
+v_l = [q;\ \text{ov}_l;\ c_l], \qquad s_l = \mathrm{GatedMLP}_{\text{start}}(v_l) \nonumber
+$$
+
+为什么要缓存：全量同首词召回遇到高频词时，一步可能有上千个候选。逐个把 1537 维的 $v_l$ 送入 $\mathrm{GatedMLP}_{\text{start}}$ 代价很大，其中 1024 维的 $c_l$ 投影最重。PreProj 的目标是让右窗已满的候选只做一次这部分投影。
+
+怎么拆分：$\mathrm{GatedMLP}_{\text{start}}$ 先做 RMSNorm，再乘纵向拼接的 gate 和 up 权重。RMSNorm 只做两件事：对 $v_l$ 的所有通道乘同一个标量 $\alpha_l$，再逐通道乘训练得到且在推理时固定的增益 $(1 + \gamma)$。把 $\alpha_l$ 移到矩阵乘法之后，把增益预先乘进权重的各列，再按 $[q;\ \text{ov}_l;\ c_l]$ 的列顺序切分，第一层投影就变成三项相加。
+
+$$
+\begin{aligned}
+[W_q\ \ W_{\text{ov}}\ \ W_c] &= \begin{bmatrix} W_{\text{gate}} \\ W_{\text{up}} \end{bmatrix}\operatorname{diag}(1 + \gamma), \\
+[g_l;\ u_l] &= \alpha_l\big(q W_q^\top + \text{ov}_l W_{\text{ov}}^\top + c_l W_c^\top\big).
+\end{aligned} \nonumber
+$$
+
+怎么缓存：一旦 $l \le t - W$，右窗已满，$c_l$ 在后续解码步中不再变化。此时预先算好并缓存候选投影 $z_l = c_l W_c^\top$，以及还原 $\alpha_l$ 所需的平方和 $n_l = \lVert c_l\rVert_2^2$。
+
+怎么查询：已缓存的位置直接查表，只实时补算尾部 $l > t - W$ 的候选。每步只投影一次 $q$，再为每个候选加上一维重合特征的投影和候选投影 $z_l$。用三部分的平方和还原完整的 RMS 缩放因子 $\alpha_l$，乘回后再过 SiLU 门控和 $W_{\text{down}}$。这里 $D = 3d + 1$ 是输入维数，$\varepsilon$ 沿用 RMSNorm 的设置。训练仍走完整的 $\mathrm{GatedMLP}_{\text{start}}$，预投影在数学上与它完全等价，但浮点舍入可能不同。
+
+$$
+\begin{aligned}
+\alpha_l &= \left(\frac{\lVert q\rVert_2^2 + \text{ov}_l^2 + n_l}{D} + \varepsilon\right)^{-1/2}, \\
+[g_l;\ u_l] &= \alpha_l\big(q W_q^\top + \text{ov}_l W_{\text{ov}}^\top + z_l\big), \\
+s_l &= \big(\mathrm{SiLU}(g_l) \odot u_l\big) W_{\text{down}}^\top.
+\end{aligned} \nonumber
+$$
+
+Step 2. End Head（期望吞吐最大化决策）。
+
+给定起点 $l$ 和可见前缀长度 $t$，块级 softmax 在所有合法块上归一化，得到块概率 $B_b$。从右向左累加并排除当前块，得到严格在块 $b$ 之后的概率 $A_b$。块内有效 token 数 $c_b$ 按 $[l,t)$ 截断。计算某个候选块之前的期望接受数时，假设较早块的终点在该块的有效位置上均匀分布：若真实终点在后面的块，则接受这一块的全部 $c_b$ 个 token，若在本块，则平均接受 $(c_b+1)/2$ 个。对块贡献 $\Delta_b$ 做前缀和，得到当前块之前的期望接受数 $E_{<b}$。
+
+$$
+\begin{aligned}
+B_b &= P^{\text{end\_blk}}(b \mid l), & A_b &= \sum_{j>b} B_j, \\
+lo_b &= \max(l,32b), & hi_b &= \min(t,32(b+1)), \\
+c_b &= \max(0,hi_b-lo_b), & \Delta_b &= c_b A_b + \frac{c_b+1}{2} B_b, \\
+E_{<b} &= \sum_{j<b} \Delta_j.
+\end{aligned} \nonumber
+$$
+
+V3 只对块概率最高的块做块内 softmax。记 $T_{b,o} = P^{\text{end\_tok}}(o \mid l,b)$，其中不满足最短复制长度或超出可见前缀的终点概率为零。对 $T_{b,o}$ 做块内后缀和，再合并后续块的概率，得到位置 $p_{b,o}=32b+o$ 能被接受的概率 $S(b,o)$。对块内有效位置的生存概率累加，加上前面各块的近似贡献与验证轮额外推进的 1 个 token，得到期望推进量 $E(b,o)$。
+
+$$
+\begin{aligned}
+\mathcal{I}_b &= \{o \in \{0,\ldots,31\} : lo_b \le p_{b,o} < hi_b\}, \\
+S(b,o) &= \mathbb{I}[o\in\mathcal{I}_b]\left(A_b + B_b \sum_{o'\ge o} T_{b,o'}\right), \\
+E(b,o) &= 1 + E_{<b} + \sum_{o'\in\mathcal{I}_b,\ o'\le o} S(b,o').
+\end{aligned} \nonumber
+$$
+
+设每轮固定开销为 $t_0$，每个草稿 token 的边际成本为 $c$，默认成本比 $\lambda = c/t_0 = 0.005$。在候选块内只比较满足 $p_{b,o}\ge l+\text{min\_copy}-1$ 的有效位置，选择期望推进量与归一化成本之比最大的末词，并返回右开终点 $r$。这个贝叶斯决策最大化候选范围内的估计吞吐，而非选择概率最大的终点。
+
+$$
+U(b,o) = \frac{E(b,o)}{1+\lambda(p_{b,o}-l+1)}, \qquad
+\hat{o} = \underset{o\in\mathcal{I}_b,\ p_{b,o}\ge l+\text{min\_copy}-1}{\arg\max}\ U(b,o), \qquad
+r = 32b+\hat{o}+1 \nonumber
+$$
+
+Training Loss 设计。
+
+起点改用匹配长度加权软标签 Cross Entropy。对正样本，记 $m_t(l)$ 为候选从 $l$ 与目标从 $t$ 向右连续匹配的 token 数，比较长度不超过可见源长度 $t-l$ 和真实复制长度 $r^*-l^*$。在 $\mathcal{A}_t = \{l \in \mathcal{C}_t : m_t(l) \ge \text{min\_copy}\}$ 内按匹配长度归一化得到 $w_l$，同时监督所有等价或长匹配源，其余候选权重为零。负样本仍只监督 NO_COPY。记 $P^{\text{start}}$ 为起点 softmax 分布。
+
+$$
+w_l = \frac{m_t(l)}{\sum_{j \in \mathcal{A}_t} m_t(j)}, \qquad l \in \mathcal{A}_t \nonumber
+$$
+
+终点沿用 V1/V2 的块级和块内 Cross Entropy，在正样本上使用真实起点 $l^*$ 和真实终点块 $b_r^* = \lfloor(r^*-1)/32\rfloor$，真实块内偏移为 $o_r^* = (r^*-1) \bmod 32$。记 $P^{\text{end\_blk}}$ 和 $P^{\text{end\_tok}}$ 为各自在合法候选上做 softmax 后的分布。两项损失之和是终点的联合 NLL，不加额外惩罚，成本比只用于推理决策。
+
+$$
+\begin{aligned}
+\mathcal{L}_{\text{start}} &=
+\begin{cases}
+-\displaystyle\sum_{l \in \mathcal{A}_t} w_l \ln P^{\text{start}}(l), & \text{copy}, \\
+-\ln P^{\text{start}}(\text{NO\_COPY}), & \text{非 copy},
+\end{cases} \\
+\mathcal{L}_{\text{end\_blk}} &= -\ln P^{\text{end\_blk}}(b_r^* \mid l^*), \\
+\mathcal{L}_{\text{end\_tok}} &= -\ln P^{\text{end\_tok}}(o_r^* \mid l^*, b_r^*).
+\end{aligned} \nonumber
+$$
+
+所有抽样位置都计算起点损失，两项终点损失仅在正样本上计入总损失。
+
+$$
+\mathcal{L} = \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}}) \nonumber
+$$
+
+旧版 V3 实测效果与瓶颈：当时测试的是 $W = 256$ 的版本。16,384 候选纯打分从 1,112.2 μs 降至 67.8 μs，验证集候选召回为 1,784/1,784。四域关 CoT 的 32 题上，纯解码为 168.5 tok/s、总耗时为 128.8s、接受率为 88.9%，同训练集 CopyGen 为 124.9 tok/s / 167.2s。迁移到真实多轮开发任务 SWE-chat 时，旧版记录指出，单正例监督（不同于当前 V3 的软标签）、缺少短窗、单阈值触发和单终点块贪心选择使误提议偏多，由此引出 V4。
+
+### V4：多正例边缘似然、双尺度右窗与 Top-4 终点
+
+V4 沿用 V3 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样和全量同首词倒排召回 $\mathcal{C}_t$。两级终点头同样直接使用 $d = 512$ 的 $X_i$，不再额外压缩。起点复用 PreProj 预投影缓存，终点将期望吞吐搜索扩展至 Top-4 块。
+
+Step 1. Start Head（富特征、竞争间隔与贝叶斯触发）。
+
+候选 $l$ 的特征补入前驱向量 $X_{l-1}$（$l = 0$ 时取零向量），并把单尺度右窗换成 8 和 256 两种长度的右看窗口均值 $Y_l^{(8)}$ 和 $Y_l^{(256)}$。两者复用同一份前缀和 $P$，用 $e_l^{(w)} = \min(l+w,t)$ 截断窗口，再由 $Y_l^{(w)} = (P_{e_l^{(w)}} - P_l)/(e_l^{(w)} - l)$ 在 $O(1)$ 内算出各自的均值。起点头输入共 $5d + 1$ 维，保持查询、左侧重合特征、候选特征的顺序。
+
+$$
+c_l = [X_l;\ X_{l-1};\ Y_l^{(8)};\ Y_l^{(256)}], \qquad
+v_l = [q;\ \text{ov}_l;\ c_l], \qquad s_l = \mathrm{GatedMLP}_{\text{start}}(v_l) \nonumber
+$$
+
+V4 直接复用 V3 的 PreProj 会话。候选维数扩为 $4d$，RMS 缩放中的输入维数改为 $D = 5d + 1$，其余预投影拆分不变。当 $l \le t - 256$ 时两种右窗都已满，缓存 $c_l W_c^\top$ 和 $\lVert c_l\rVert_2^2$，之后只补算长窗尚未填满的候选。
+
+NO_COPY 头的输入共 6 路，分别是查询 $q$、合法候选分数的最大值 $s_{\max}$、均值 $\bar{s}$、最大值与均值之差 $s_{\max} - \bar{s}$、前两名分差 $\text{gap}$，以及是否存在第二个合法候选的标志 $\text{has\_second}$。有至少两个合法候选时，$\text{has\_second} = 1$，$\text{gap} = s_{\max} - s_{(2)}$，其中 $s_{(2)}$ 是第二高分。否则两项都设为 0，因此能区分单候选和前两名打平。没有合法候选时，最大值和均值也设为 0。
+
+$$
+s_{\text{NO\_COPY}} = \mathrm{GatedMLP}_{\text{no\_copy}}\big([q;\ s_{\max};\ \bar{s};\ s_{\max} - \bar{s};\ \text{gap};\ \text{has\_second}]\big) \nonumber
+$$
+
+有候选时，用所有候选的总复制概率 $P_{\text{copy}}$ 判断是否复制。默认按两类误判代价相同的贝叶斯规则决策：当 $P_{\text{copy}} \ge 0.5$，也就是所有候选的概率之和不小于 NO_COPY 的概率时，从最高分候选 $l^*$ 开始复制。未达到阈值或没有合法候选时，只生成 1 个 token。
+
+$$
+P_{\text{copy}} = \sum_{l \in \mathcal{C}_t} P(l) = 1 - P(\text{NO\_COPY}) = \sigma\big(\operatorname{logsumexp}_{l \in \mathcal{C}_t} s_l - s_{\text{NO\_COPY}}\big) \nonumber
+$$
+
+Step 2. End Head（Top-4 块期望吞吐最大化决策）。
+
+推理时取块概率最高的最多 4 个合法块 $\mathcal{B}_{\text{top4}}$，在各候选块内计算块内 softmax，并沿用 V3 的生存概率 $S(b,o)$、期望推进量 $E(b,o)$ 和默认成本比 $\lambda = 0.005$。块概率在所有合法块上归一化，不在 Top-4 内重新归一化，因此未入选块的概率仍参与后续块生存概率 $A_b$ 和前面各块的近似贡献 $E_{<b}$。在所有候选块的合法末词中取全局最优位置。
+
+$$
+(\hat{b},\hat{o}) = \underset{\substack{b\in\mathcal{B}_{\text{top4}},\ o\in\mathcal{I}_b \\
+  p_{b,o}\ge l+\text{min\_copy}-1}}{\arg\max}\ \frac{E(b,o)}{1+\lambda(p_{b,o}-l+1)}, \qquad
+r = 32\hat{b}+\hat{o}+1 \nonumber
+$$
+
+Training Loss 设计（多正例边缘似然与联合负对数似然）。
+
+起点用多正例边缘似然替代匹配长度加权软标签。对正样本，沿用 V3 中受可见源长度和真实复制长度限制的向右匹配长度 $m_t(l)$，取所有达到真实复制长度 $r^* - l^*$ 的候选作为等价真源，即 $\mathcal{M}_t = \{l \in \mathcal{C}_t : m_t(l) = r^* - l^*\}$。训练最大化这些真源的起点概率之和，不要求它们彼此竞争。若某个正样本没有匹配候选，跳过该行的起点损失，但仍保留终点监督。负样本仍只监督 NO_COPY。
+
+终点与 V3 一样只用联合 NLL。仅对正样本，给定真实起点计算块级 Cross Entropy，再给定真实终点块计算块内 Cross Entropy（teacher forcing）。两项损失用来估计块概率和块内条件概率，Top-4 搜索和成本比只用于推理。
+
+$$
+\begin{aligned}
+\mathcal{L}_{\text{start}} &=
+\begin{cases}
+-\ln \displaystyle\sum_{l \in \mathcal{M}_t} P^{\text{start}}(l), & \text{copy},\ \mathcal{M}_t \ne \varnothing, \\
+0, & \text{copy},\ \mathcal{M}_t = \varnothing, \\
+-\ln P^{\text{start}}(\text{NO\_COPY}), & \text{非 copy},
+\end{cases} \\
+\mathcal{L} &= \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}})
+\end{aligned} \nonumber
+$$
+
+旧版 V4 实测效果：留出集起终点联合命中从 66.6% 提升至 85.4%，极长起点 94.0%，真起点终点 91.1%。SWE-chat 关 CoT 30 题达 317.0s / 32.6 tok/s，快于 AR 的 441.7s / 19.8 tok/s、CopyGen 的 345.5s / 28.0 tok/s 与 V3 的 394.2s / 23.5 tok/s。这些数据不代表本次重构后的 V4。

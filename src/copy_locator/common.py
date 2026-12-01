@@ -1,6 +1,5 @@
 from bisect import bisect_right
 from collections import defaultdict, deque
-from heapq import nlargest
 
 import torch
 from torch import nn
@@ -11,7 +10,6 @@ from infer.norm import RMSNorm
 HIDDEN_LAYERS = (3, 19, 47, 63)
 BLOCK_SIZE = 32
 MIN_COPY = 5
-MAX_CANDIDATES = 32
 
 class GatedMLP(nn.Module):
   def __init__(self, in_dim, hidden_dim, out_dim=1):
@@ -87,9 +85,8 @@ def _prompt_overlaps(ids):
   return {len(rev) - i: size for i, size in enumerate(z) if size}
 
 class StartIndex:
-  def __init__(self, prompt_ids, min_copy=MIN_COPY, max_cands=MAX_CANDIDATES):
+  def __init__(self, prompt_ids, min_copy=MIN_COPY):
     self.min_copy = min_copy
-    self.max_cands = max_cands
     self.positions = defaultdict(list)
     for pos, token in enumerate(prompt_ids):
       self.positions[token].append(pos)
@@ -113,10 +110,7 @@ class StartIndex:
   def candidates(self, next_id):
     positions = self.positions.get(next_id, ())
     count = bisect_right(positions, self.visible - self.min_copy)
-    pairs = [(pos, self.suffixes.get(pos, 0)) for pos in positions[:count]]
-    if self.max_cands is None:
-      return pairs
-    return nlargest(self.max_cands, pairs, key=lambda p: (p[1], p[0]))
+    return [(pos, self.suffixes.get(pos, 0)) for pos in positions[:count]]
 
 def feature_prefix(x):
   dtype = torch.float64 if x.dtype == torch.float64 else torch.float32
@@ -288,8 +282,14 @@ class TwoStageEndHead(nn.Module):
     valid = inside & (positions >= left[:, None] + self.min_copy - 1)
     return scores.masked_fill(~valid, -torch.inf)
 
-  def predict(self, x, h, visible, left, summaries, *, top_blocks=1):
+  def predict(
+    self, x, h, visible, left, summaries, *, top_blocks=1, end_cost_ratio=None,
+  ):
     scores, prefix = self.end_blocks(x, h, visible, left, *summaries)
+    if end_cost_ratio is not None:
+      return self._predict_throughput(
+        h, visible, left, scores, prefix, top_blocks, end_cost_ratio,
+      )
     if top_blocks == 1:
       blocks = scores.argmax(1)
       tokens = self.end_tokens(h, visible, left, blocks, prefix).argmax(1)
@@ -314,8 +314,60 @@ class TwoStageEndHead(nn.Module):
     block = blocks.gather(1, (best // BLOCK_SIZE)[:, None]).squeeze(1)
     return block * BLOCK_SIZE + best % BLOCK_SIZE + 1
 
+  def _predict_throughput(
+    self, h, visible, left, scores, prefix, top_blocks, end_cost_ratio,
+  ):
+    dtype = torch.promote_types(scores.dtype, torch.float32)
+    block_p = scores.softmax(1, dtype=dtype)
+    block_surv = block_p.flip(1).cumsum(1).flip(1)
+    after_block = F.pad(block_surv[:, 1:], (0, 1))
+    starts = torch.arange(scores.size(1), device=h.device) * BLOCK_SIZE
+    lo = left[:, None].maximum(starts)
+    hi = visible[:, None].minimum(starts + BLOCK_SIZE)
+    counts = (hi - lo).clamp_min(0)
+    # Approximate each earlier block's own endpoints as uniform in its span.
+    delta = counts * after_block + (counts + 1) * 0.5 * block_p
+    before_exp = F.pad(delta.cumsum(1)[:, :-1], (1, 0))
+
+    k = min(top_blocks, scores.size(1))
+    if k == 1:
+      blocks = scores.argmax(1, keepdim=True)
+    else:
+      blocks = scores.topk(k, dim=1).indices
+    legal = scores.gather(1, blocks).isfinite().flatten()[:, None]
+    flat_blocks = blocks.flatten()
+
+    def repeat(tensor):
+      return tensor if k == 1 else tensor.repeat_interleave(k, dim=0)
+
+    cand_visible, cand_left = repeat(visible), repeat(left)
+    tokens = self.end_tokens(
+      h, cand_visible, cand_left, flat_blocks, tuple(map(repeat, prefix)),
+    )
+    # Top-k can include all-masked rows if there are fewer legal blocks.
+    tok_p = tokens.masked_fill(~legal, 0).softmax(1, dtype=dtype)
+    in_surv = tok_p.flip(1).cumsum(1).flip(1)
+
+    def select(values):
+      return values.gather(1, blocks).reshape(-1, 1)
+
+    positions = flat_blocks[:, None] * BLOCK_SIZE + self.offsets
+    lengths = positions - cand_left[:, None] + 1
+    inside = (lengths > 0) & (positions < cand_visible[:, None])
+    survival = select(after_block) + select(block_p) * in_surv
+    survival = survival.masked_fill(~inside, 0)
+    exp_acc = 1 + select(before_exp) + survival.cumsum(1)
+    cost = 1 + end_cost_ratio * lengths.clamp_min(1).to(dtype)
+    utility = exp_acc / cost
+    valid = legal & inside & (lengths >= self.min_copy)
+    best = utility.masked_fill(~valid, -torch.inf)
+    best = best.reshape(len(left), k * BLOCK_SIZE).argmax(1, keepdim=True)
+    ends = positions.reshape(len(left), k * BLOCK_SIZE).gather(1, best)
+    return ends.squeeze(1) + 1
+
 class TwoStageLocator(FeatureEncoder):
   top_end_blocks = 1
+  end_cost_ratio = None
 
   def __init__(self, d_model, d, d_span, min_copy):
     super().__init__(d_model, d)
@@ -329,5 +381,6 @@ class TwoStageLocator(FeatureEncoder):
       summaries = summarize_blocks(h)
     return self.end_head.predict(
       x, h, visible, left, summaries, top_blocks=self.top_end_blocks,
+      end_cost_ratio=self.end_cost_ratio,
     )
 

@@ -13,7 +13,7 @@ DOMAINS = ("code", "contract", "literature", "random_sequence")
 sys.path.insert(0, str(ROOT / "src"))
 
 from copygen import CopyGenHeads, generate_copygen
-from copy_locator import VERSIONS, create_locator, generate_copy_locator
+from copy_locator import VERSION_CHOICES, create_locator, generate_copy_locator
 from infer.cache import Cache
 from infer.load import load_model
 from infer.qwen import LLM
@@ -63,7 +63,9 @@ def main():
   )
   parser.add_argument("--copygen", type=Path)
   parser.add_argument("--locator", type=Path, required=True)
-  parser.add_argument("--locator-version", choices=VERSIONS, default="v2")
+  parser.add_argument(
+    "--locator-version", choices=VERSION_CHOICES, default="v2",
+  )
   parser.add_argument("--limit", type=int, default=8)
   parser.add_argument("--seed", type=int, default=42)
   parser.add_argument("--max-new-tokens", type=int, default=1024)
@@ -72,8 +74,6 @@ def main():
   parser.add_argument("--top-p", type=float, default=1.0)
   parser.add_argument("--trigger-threshold", type=float, default=0.5)
   parser.add_argument("--min-start-prob", type=float)
-  parser.add_argument("--hot-threshold", type=float)
-  parser.add_argument("--cold-threshold", type=float)
   parser.add_argument(
     "--cot", action=argparse.BooleanOptionalAction, default=None,
   )
@@ -83,17 +83,6 @@ def main():
   parser.add_argument("--chunked-gdn", action="store_true")
   parser.add_argument("--out", type=Path, required=True)
   args = parser.parse_args()
-  if args.locator_version == "v4":
-    if args.min_start_prob is not None:
-      parser.error("v4 uses --hot-threshold and --cold-threshold")
-    thresholds = ("hot_threshold", "cold_threshold")
-  else:
-    if args.hot_threshold is not None or args.cold_threshold is not None:
-      parser.error("--hot-threshold and --cold-threshold require v4")
-    thresholds = ("min_start_prob",)
-  locator_kwargs = {
-    k: getattr(args, k) for k in thresholds if getattr(args, k) is not None
-  }
 
   from transformers import AutoTokenizer
 
@@ -158,8 +147,8 @@ def main():
         kwargs = (
           {"cot_end_ids": cot_end_ids if cot else ()} if plugin_args else {}
         )
-        if mode == "locator":
-          kwargs.update(locator_kwargs)
+        if mode == "locator" and args.min_start_prob is not None:
+          kwargs["min_start_prob"] = args.min_start_prob
         elif mode == "copygen":
           kwargs["trigger_threshold"] = args.trigger_threshold
         generator = (

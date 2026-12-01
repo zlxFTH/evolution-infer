@@ -13,6 +13,7 @@ class DecodeStats:
   accepted_tokens: int = 0
   prefill_seconds: float = 0.0
   accepted_spans: list[tuple[int, int]] | None = None
+  rollbacks: int = 0  # Actual cache restores; tree verification is read-only.
 
 def _build_prefix_tree(
   cands: list[list[int]],
@@ -121,6 +122,8 @@ def generate_with_copy(
           emitted, logits, hidden = draft, trial_logits, trial_hidden
         else:
           cache.restore(snapshot)
+          if stats is not None:
+            stats.rollbacks += 1
           emitted = draft[:accepted] + [bonus]
           logits, hidden = forward(emitted)
     else:

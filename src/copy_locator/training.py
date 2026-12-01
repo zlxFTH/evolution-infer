@@ -24,10 +24,8 @@ def _match_length(tokens, t, pos, limit):
     length += 1
   return length
 
-def candidate_batch(
-  x, tokens, prompt_len, anchors, min_copy, max_cands, *, dense=False,
-):
-  index = StartIndex(tokens[:prompt_len], min_copy, max_cands)
+def candidate_batch(x, tokens, prompt_len, anchors, min_copy, *, dense=False):
+  index = StartIndex(tokens[:prompt_len], min_copy)
   rows = [None] * len(anchors)
   for i in sorted(range(len(anchors)), key=lambda i: anchors[i][0]):
     t, left, right = anchors[i]
@@ -55,26 +53,13 @@ def ce(logits, targets):
     logits, targets, reduction="sum", ignore_index=IGNORE_TARGET,
   )
 
-def two_stage_end_losses(locator, x, batch, *, penalize_overrun=False):
+def two_stage_end_losses(locator, x, batch):
   visible, left, right = batch.ends()
-  losses = {k: x.new_zeros(()) for k in ("end_block", "end_tok")}
-  if penalize_overrun:
-    losses["end_overrun"] = x.new_zeros(())
   if not len(left):
-    return losses
+    return {k: x.new_zeros(()) for k in ("end_block", "end_tok")}
   block, offset = (right - 1) // BLOCK_SIZE, (right - 1) % BLOCK_SIZE
   head = locator.end_head
   h = head.span_features(x)
   scores, prefix = head.end_blocks(x, h, visible, left, *summarize_blocks(h))
   tokens = head.end_tokens(h, visible, left, block, prefix)
-  losses.update(end_block=ce(scores, block), end_tok=ce(tokens, offset))
-  if penalize_overrun:
-    # P(end > right) = P(later block) + P(gold block) P(later offset).
-    block_p, token_p = scores.softmax(1), tokens.softmax(1)
-    blocks = torch.arange(scores.size(1), device=x.device)
-    offsets = torch.arange(BLOCK_SIZE, device=x.device)
-    later_blocks = (block_p * (blocks > block[:, None])).sum(1)
-    later_tokens = (token_p * (offsets > offset[:, None])).sum(1)
-    gold_block = block_p.gather(1, block[:, None]).squeeze(1)
-    losses["end_overrun"] = (later_blocks + gold_block * later_tokens).sum()
-  return losses
+  return {"end_block": ce(scores, block), "end_tok": ce(tokens, offset)}

@@ -4,13 +4,14 @@ from ..common import MIN_COPY, CandidateStart, FeatureEncoder, GatedMLP
 from .session import Session
 
 class CopyLocator(CandidateStart, FeatureEncoder):
-  def __init__(self, d_model=5120, d=512, d_span=256, min_copy=MIN_COPY):
+  def __init__(self, d_model=5120, d=512, d_span=None, min_copy=MIN_COPY):
+    # Accept d_span for the shared factory API without changing u's dimension.
     super().__init__(d_model, d)
     self.min_copy = min_copy
     self.mlp_start = GatedMLP(2 * d + 1, 512)
     self.mlp_no_copy = GatedMLP(d + 2, 256)
-    self.mlp_u = GatedMLP(2 * d, 512, d_span)
-    self.mlp_end = GatedMLP(d_span + 4 * d, 512)
+    self.mlp_u = GatedMLP(2 * d, 512, d)
+    self.mlp_end = GatedMLP(5 * d, 512)
 
   def new_session(
     self, prompt_ids, max_new_tokens, *, cot_end_ids=(), min_start_prob=None,

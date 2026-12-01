@@ -118,7 +118,11 @@ def _init(parse):
 
 def _convert(item):
   sid, p = item
-  return build(sid, _parse(p), _tok)
+  try:
+    return build(sid, _parse(p), _tok)
+  except (KeyError, ValueError, TypeError, json.JSONDecodeError) as exc:
+    print(f"skip {sid}: {exc}", flush=True)
+    return None
 
 def run(agent, parse, out_name, limit=0):
   items = agent_items(agent, limit)

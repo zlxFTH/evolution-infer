@@ -1,15 +1,12 @@
-from ..training import Anchors, IGNORE_TARGET, candidate_batch, ce
-from ..training import two_stage_end_losses
+from ..training import Anchors, candidate_batch, ce, two_stage_end_losses
 
 def loss(locator, x, tokens, prompt_len, anchors):
   batch = Anchors(x, anchors)
-  positions, overlaps, lengths = candidate_batch(
-    x, tokens, prompt_len, anchors, locator.min_copy, None,
+  positions, overlaps, _ = candidate_batch(
+    x, tokens, prompt_len, anchors, locator.min_copy,
   )
   logits = locator.start_logits(x, batch.visible, positions, overlaps)
-  matches = (lengths == (batch.right - batch.left)[:, None])
-  target = matches.long().argmax(1) + 1
-  target = target.masked_fill(~matches.any(1), IGNORE_TARGET)
+  target = (positions == batch.left[:, None]).long().argmax(1) + 1
   target = target.masked_fill(~batch.positive, 0)
   start = ce(logits, target)
   return {"start": start, **two_stage_end_losses(locator, x, batch)}

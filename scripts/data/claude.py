@@ -42,10 +42,11 @@ def parse_claude(p):
       if k in ("thinking", "text"):
         add_txt(m, "content" if k == "text" else k, b[k])
       elif k == "tool_use":
-        cid, name = b["id"], b["name"]
-        names[cid] = name
+        cid, name = b.get("id", ""), b.get("name", "")
+        if cid:
+          names[cid] = name
         m["tool_calls"].append({
-          "id": cid, "name": name, "arguments": b["input"],
+          "id": cid, "name": name, "arguments": b.get("input", {}),
         })
   for m in msgs:
     if m["role"] == "tool":

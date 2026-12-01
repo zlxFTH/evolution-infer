@@ -28,7 +28,8 @@ class PreProj:
     )
 
   def update(self, end):
-    ready = end - RIGHT_WINDOW + 1
+    right_window = getattr(self.session.model, "right_window", RIGHT_WINDOW)
+    ready = end - right_window + 1
     if ready <= self.ready:
       return
     positions = torch.arange(self.ready, ready, device=self.projections.device)

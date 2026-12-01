@@ -7,13 +7,17 @@ from tempfile import TemporaryDirectory
 
 import torch
 
-from copy_locator import HIDDEN_LAYERS, VERSIONS
+from copy_locator import HIDDEN_LAYERS, VERSION_CHOICES
 from infer.train_utils import ROOT, load_backbone
 
 DEFAULT_CACHE = ROOT / "tmp/copy_locator_hidden"
 
 def token_ids(row):
-  return row["prompt_ids"] + row["cot_ids"] + row["output_ids"]
+  turns = row["turns"] if "turns" in row else [row]
+  return [
+    token for turn in turns for key in ("prompt_ids", "cot_ids", "output_ids")
+    for token in turn[key]
+  ]
 
 def cache_paths(rows, model, cache):
   weights = [model / "config.json", *sorted(model.glob("*.safetensors"))]
@@ -71,7 +75,7 @@ if __name__ == "__main__":
   )
   parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
   parser.add_argument(
-    "--version", choices=VERSIONS, default="v2",
+    "--version", choices=VERSION_CHOICES, default="v2",
     help="Locator version; all versions share the backbone feature cache.",
   )
   args = parser.parse_args()
