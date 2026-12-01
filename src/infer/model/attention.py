@@ -5,10 +5,10 @@ from torch import nn
 import torch.nn.functional as F
 from torch.nn.attention.bias import causal_lower_right
 
-from .batch_cache import BatchContext, PagedCache
-from .cache import Cache
+from ..cache.batch_cache import BatchContext, PagedCache
+from ..cache.cache import Cache
+from ..cache.kv_store import store_kvcache
 from .constant import *
-from .kv_store import store_kvcache
 from .norm import RMSNorm
 from .rope import RoPE
 

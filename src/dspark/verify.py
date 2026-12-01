@@ -1,7 +1,7 @@
 import torch
 from torch import Tensor
 
-from infer.sampling import SamplingParams
+from infer.decode.sampling import SamplingParams
 
 def verify_draft(
   target_logits: Tensor, draft_tokens: list[int], sampling: SamplingParams,

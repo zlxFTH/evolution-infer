@@ -2,7 +2,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from infer.sampling import SamplingParams
+from infer.decode.sampling import SamplingParams
 
 from .backbone import ParallelBackbone
 from .config import DSparkConfig

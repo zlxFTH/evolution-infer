@@ -1,4 +1,4 @@
-from infer.spec_decode import generate_with_copy
+from infer.decode.spec_decode import generate_with_copy
 
 def generate_pld(
   model, cache, prompt_ids, max_new_tokens, eos_token_id=None,

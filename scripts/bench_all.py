@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 from copy_locator import create_locator, generate_copy_locator
 from copy_locator.common import StageTracker
 from copygen import CopyGenHeads, generate_copygen
-from infer.spec_decode import DecodeStats
+from infer.decode.spec_decode import DecodeStats
 from scripts.data.build_splits import MAX_TOKENS, TOKEN_KEYS
 from scripts.data.dp import mark_interval
 from scripts.eval_common import DOMAINS, parse_locator_pairs, read_rows
@@ -166,8 +166,8 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
   print_summary(totals)
 
 def load_qwen(path, chunked_gdn):
-  from infer.load import load_model
-  from infer.qwen import LLM
+  from infer.model.load import load_model
+  from infer.model.qwen import LLM
 
   dtype = torch.get_default_dtype()
   try:
@@ -204,7 +204,7 @@ def main():
   if not torch.cuda.is_available():
     parser.error("the 27B benchmark requires CUDA")
 
-  from infer.cache import Cache
+  from infer.cache.cache import Cache
   from transformers import AutoTokenizer
 
   tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)

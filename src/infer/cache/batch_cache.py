@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import torch
 
-from .constant import (
+from ..model.constant import (
   block, conv_shape, kv_shape, num_hidden_layers, recur_shape,
 )
 

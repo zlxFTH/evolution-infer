@@ -10,7 +10,7 @@ from torch import nn
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
-import infer.constant as constant
+import infer.model.constant as constant
 
 # Set the miniature model dimensions before importing the modules
 # that read them.
@@ -23,18 +23,18 @@ with patch.multiple(
   qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
 ):
-  import infer.qwen as qwen
+  import infer.model.qwen as qwen
   from copygen import MIN_COPY, MIN_MATCH, SuffixMatcher, generate_copygen
   from copygen import decoder as copygen_decoder
   from copygen.train import training_example
   from copy_locator import CopyLocator
   from copy_locator import decoder as locator_decoder
-  from infer.cache import Cache
-  from infer.sampling import SamplingParams
-  from infer.spec_decode import (
+  from infer.cache.cache import Cache
+  from infer.decode.sampling import SamplingParams
+  from infer.decode.spec_decode import (
     DecodeStats, _build_prefix_tree, generate_with_copy,
   )
-  from infer.tree import build_tree_mask, build_tree_conv_idx
+  from infer.decode.tree import build_tree_mask, build_tree_conv_idx
 
 def fp32_cache(max_len):
   # Production caches store KV and conv buffers in BF16. Use FP32 here to

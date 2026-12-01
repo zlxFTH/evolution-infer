@@ -5,7 +5,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from infer.norm import RMSNorm
+from infer.model.norm import RMSNorm
 
 HIDDEN_LAYERS = (3, 19, 47, 63)
 BLOCK_SIZE = 32

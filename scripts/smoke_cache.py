@@ -8,9 +8,9 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src")) # 0 的意思是插入在最前面避免重名
 
 from constant_random import *
-from infer.cache import Cache
-from infer.load import load_model
-from infer.qwen import LLM
+from infer.cache.cache import Cache
+from infer.model.load import load_model
+from infer.model.qwen import LLM
 
 assert case >= 10
 test_case = 10

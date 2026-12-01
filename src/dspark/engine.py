@@ -1,8 +1,8 @@
 import torch
 from torch import Tensor
 
-from infer.engine import EngineConfig, LLMEngine
-from infer.sequence import Sequence, SequenceStatus
+from infer.engine.engine import EngineConfig, LLMEngine
+from infer.engine.sequence import Sequence, SequenceStatus
 
 from .model import DSparkModel
 from .scheduler import ConfidenceScheduler

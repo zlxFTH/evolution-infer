@@ -2,7 +2,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from infer.constant import *
+from infer.model.constant import *
 
 def mlp(in_dim, mid_dim, out_dim, dropout):
   return nn.Sequential(

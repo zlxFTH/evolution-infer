@@ -15,8 +15,8 @@ from copy_locator import summarize_blocks, v3
 from copy_locator.common import MIN_COPY, StageTracker, StartIndex
 from copy_locator.common import right_window_mean
 from copy_locator.v3.session import RIGHT_WINDOW, Session
-from infer.sampling import SamplingParams
-from infer.spec_decode import DecodeStats, generate_with_copy
+from infer.decode.sampling import SamplingParams
+from infer.decode.spec_decode import DecodeStats, generate_with_copy
 
 DIMS = {"d_model": 32, "d": 16, "d_span": 8}
 

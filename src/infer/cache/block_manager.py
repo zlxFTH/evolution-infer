@@ -1,6 +1,6 @@
 from collections import deque
 
-from .sequence import Sequence
+from ..engine.sequence import Sequence
 
 class BlockManager:
   def __init__(self, num_blocks: int, block_size: int, max_num_seqs: int):

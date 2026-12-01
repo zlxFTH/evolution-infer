@@ -8,7 +8,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import infer.constant as constant
+import infer.model.constant as constant
 
 with patch.multiple(
   constant, hidden_size=32, intermediate_size=48, max_positions=128,

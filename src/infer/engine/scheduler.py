@@ -1,6 +1,6 @@
 from collections import deque
 
-from .block_manager import BlockManager
+from ..cache.block_manager import BlockManager
 from .sequence import Sequence, SequenceStatus
 
 class Scheduler:

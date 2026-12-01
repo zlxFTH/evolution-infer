@@ -1,6 +1,6 @@
 import torch
 
-from infer.spec_decode import generate_with_copy
+from infer.decode.spec_decode import generate_with_copy
 from .automaton import SuffixAutomaton
 
 def generate_sam(

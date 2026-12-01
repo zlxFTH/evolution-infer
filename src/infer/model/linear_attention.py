@@ -5,8 +5,8 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from .batch_cache import BatchContext, PagedCache
-from .cache import Cache
+from ..cache.batch_cache import BatchContext, PagedCache
+from ..cache.cache import Cache
 from .constant import *
 from .gdn import chunk_gated_delta
 from .norm import RMSNormGated

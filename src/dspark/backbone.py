@@ -2,7 +2,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from infer.norm import RMSNorm
+from infer.model.norm import RMSNorm
 
 from .config import DSparkConfig
 

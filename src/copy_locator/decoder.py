@@ -1,6 +1,6 @@
 import torch
 
-from infer.spec_decode import generate_with_copy
+from infer.decode.spec_decode import generate_with_copy
 from .common import HIDDEN_LAYERS
 
 @torch.inference_mode()

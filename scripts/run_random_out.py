@@ -7,8 +7,8 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src")) # 0 的意思是插入在最前面避免重名
 
 from constant_random import *
-from infer.load import load_model
-from infer.qwen import LLM
+from infer.model.load import load_model
+from infer.model.qwen import LLM
 
 def main():
   data_path = root / "data" / "random"

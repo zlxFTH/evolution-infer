@@ -8,7 +8,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src")]
 
-import infer.constant as constant
+import infer.model.constant as constant
 
 with patch.multiple(
   constant, hidden_size=32, intermediate_size=48, max_positions=128,
@@ -21,8 +21,8 @@ with patch.multiple(
 ):
   from infer import Cache, EngineConfig, LLM, LLMEngine, PagedCache
   from infer import SamplingParams, generate_with_copy
-  from infer.kv_store import store_kvcache
-  from infer.sequence import SequenceStatus
+  from infer.cache.kv_store import store_kvcache
+  from infer.engine.sequence import SequenceStatus
 
 class InferEngineTest(unittest.TestCase):
   prompts = [list(range(1, 14)), [6, 3], list(range(15, 22)), [8, 7, 5, 3]]

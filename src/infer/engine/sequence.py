@@ -1,7 +1,7 @@
 from enum import Enum, auto
 from itertools import count
 
-from .sampling import SamplingParams
+from ..decode.sampling import SamplingParams
 
 class SequenceStatus(Enum):
   WAITING = auto()

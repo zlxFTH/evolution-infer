@@ -14,11 +14,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from copygen import CopyGenHeads, generate_copygen
 from copy_locator import VERSION_CHOICES, create_locator, generate_copy_locator
-from infer.cache import Cache
-from infer.load import load_model
-from infer.qwen import LLM
-from infer.sampling import SamplingParams
-from infer.spec_decode import DecodeStats
+from infer.cache.cache import Cache
+from infer.decode.sampling import SamplingParams
+from infer.decode.spec_decode import DecodeStats
+from infer.model.load import load_model
+from infer.model.qwen import LLM
 from pld import generate_pld
 from sam_decoding import generate_sam
 

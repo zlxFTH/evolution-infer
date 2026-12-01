@@ -2,9 +2,9 @@ from dataclasses import dataclass
 
 import torch
 
-from .batch_cache import BatchContext, PagedCache
-from .block_manager import BlockManager
-from .sampling import SamplingParams
+from ..cache.batch_cache import BatchContext, PagedCache
+from ..cache.block_manager import BlockManager
+from ..decode.sampling import SamplingParams
 from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
 
