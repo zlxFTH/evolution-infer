@@ -21,8 +21,8 @@ class DecoderBlock(nn.Module):
       self.linear_attn = LinearAttention(id)
 
     self.mlp = MLP()
-    self.input_layernorm = RMSNorm()
-    self.post_attention_layernorm = RMSNorm()
+    self.input_layernorm = RMSNorm(hidden_size)
+    self.post_attention_layernorm = RMSNorm(hidden_size)
 
   def forward(
     self, positions: torch.Tensor, x: torch.Tensor,
@@ -58,7 +58,7 @@ class Model(nn.Module):
     self.layers = nn.ModuleList(
       [DecoderBlock(i) for i in range(num_hidden_layers)],
     )
-    self.norm = RMSNorm()
+    self.norm = RMSNorm(hidden_size)
 
   def forward(
     self, positions: torch.Tensor, input_ids: torch.Tensor,

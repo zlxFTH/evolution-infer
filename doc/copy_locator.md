@@ -1,6 +1,6 @@
 ## Copy Locator
 
-### V0. 最初构想
+### V0. 原始构想
 
 先找 $l$，再找 $r$，避免直接枚举 $O(T^2)$ 个 $[l, r)$ 区间，写成条件概率的形式是
 $$
@@ -26,7 +26,7 @@ $$
 
 Step 2. 
 
-给起点打分 Start Head：把最新一步的向量 $q = X_{t-1}$、候选起点的向量 $X_l$ 和 $\ln(1 + \text{overlap}_l)$ 拼起来打分，其中 $\text{overlap}_l$ 是从当前位置和候选起点各往左数时连续相同的 token 数，再用 $q$、候选分数的最大值和平均值给不复制选项 NO_COPY 打分， `;` 表示拼接
+给起点打分 Start Head：把最新一步的向量 $q = X_{t-1}$、候选起点的向量 $X_l$ 和 $\ln(1 + \text{overlap}_l)$ 拼起来打分，其中 $\text{overlap}_l$ 是从当前位置和候选起点各往左数时连续相同的 token 数，再用 $q$、候选分数的最大值和平均值给不复制选项 NO_COPY 打分， `;` 表示拼接。
 $$
 s_l = \mathrm{GatedMLP}_{\text{start}}\big([q;\ X_l;\ \ln(1 + \text{overlap}_l)]\big) \nonumber
 $$
@@ -35,14 +35,14 @@ $$
 s_{\text{no\_copy}} = \mathrm{GatedMLP}_{\text{no\_copy}}\Big([q;\ \max_l s_l;\ \operatorname*{mean}_l s_l]\Big) \nonumber
 $$
 
-把 $M$ 个候选起点和 NO_COPY 的分数一起过 softmax，如果没有候选、最高概率对应 NO_COPY，或最高概率低于触发阈值，就只生成一个 token，否则选概率最高的起点
+把 $M$ 个候选起点和 NO_COPY 的分数一起过 softmax，如果没有候选、最高概率对应 NO_COPY，或最高概率低于触发阈值，就只生成一个 token，否则选概率最高的起点。
 
 $$
 P = \mathrm{softmax}\big([s_{\text{no\_copy}},\ s_{l_1},\ s_{l_2},\ \dots,\ s_{l_M}]\big) \nonumber
 $$
 Step 3.
 
-给终点打分 End Head：选出起点 $l$ 后，先把 $q$ 和 $X_l$ 拼起来算出向量 $u$，再对每个长度至少为 min_copy 的可见区间 $[l, r)$，把 $u$、区间内向量的均值和逐维取最大值、区间首尾两个 token 的向量拼起来打分，取分数最高的终点 $r^*$，把 $[l, r^*)$ 里的 token 当作草稿交给主模型并行验证
+给终点打分 End Head：选出起点 $l$ 后，先把 $q$ 和 $X_l$ 拼起来算出向量 $u$，再对每个长度至少为 min_copy 的可见区间 $[l, r)$，把 $u$、区间内向量的均值和逐维取最大值、区间首尾两个 token 的向量拼起来打分，取分数最高的终点 $r^*$，把 $[l, r^*)$ 里的 token 当作草稿交给主模型并行验证。
 $$
 u = \mathrm{GatedMLP}_u([q;\ X_l]), \qquad \mu_{l,r} = \frac{1}{r-l}\sum_{i=l}^{r-1} X_i, \qquad m_{l,r} = \max_{l\le i<r} X_i \nonumber
 $$
@@ -53,34 +53,166 @@ $$
 
 Step 4.
 
-样本抽样：将每个极长复制区间末尾的 4 个位置（剩余长度 $< 5$）ban 掉，既不当正样本也不当负样本，从剩余生成位置中抽取
+样本抽样：将每个极长复制区间末尾的 4 个位置（剩余长度 $< 5$）ban 掉，既不当正样本也不当负样本，从剩余生成位置中抽取。
 
-- 正样本（45% = 35% + 10%）：把每个极长复制区间里剩余复制长度 $\ge 5$ 的位置都列为候选，总样本 35% 从极长复制区间开头前 5 个位置中抽取，10% 从剩余候选抽取，让模型学会在开头及时开始复制，也能在中断后接着复制
-- 极难负样本（35%）：只从每个极长复制区间复制结束后的第 1 个位置抽样，这些位置的左侧刚连续匹配了一长段，模型容易多抄，提高这类样本的比例，让模型学会在复制边界及时停下
-- 普通负样本（20%）：除去上述所有讨论过的位置，从剩余候选中抽样，让模型识别平时不该复制的语境
+- 正样本（45% = 35% + 10%）：把每个极长复制区间里剩余复制长度 $\ge 5$ 的位置都列为候选，总样本 35% 从极长复制区间开头前 5 个位置中抽取，10% 从剩余候选抽取，让模型学会在开头及时开始复制，也能在中断后接着复制。
+- 极难负样本（35%）：只从每个极长复制区间复制结束后的第 1 个位置抽样，这些位置的左侧刚连续匹配了一长段，模型容易多抄，提高这类样本的比例，让模型学会在复制边界及时停下。
+- 普通负样本（20%）：除去上述所有讨论过的位置，从剩余候选中抽样，让模型识别平时不该复制的语境。
 
 Training Loss 设计
 
-**联合损失**
+> Cross Entropy 用来衡量真实分布 $Q$ 与模型预测分布 $P$ 的差异，单选任务下真实分布 $Q$ 只在标准答案 $y^*$ 处取 1、其余选项均为 0，因此式子直接化简为 $-\ln P(y^*)$。
+> $$
+> H(Q, P) = -\sum_{c} Q(c) \ln P(c) \nonumber
+> $$
 
-- 起点头和终点头都用 Cross Entropy，所有抽样位置都计算起点损失 $\mathcal{L}_{\text{start}}$，正例的目标是对应的真实起点 $l^*$，负例的目标是 NO_COPY
-- 只在正例位置额外计算终点损失 $\mathcal{L}_{\text{end}}(r \mid l^*)$，训练时直接把真实起点 $l^*$ 输入终点头，避免起点预测错误干扰终点学习，负例不计算终点损失
+
+- 起点头和终点头都用 Cross Entropy，所有抽样位置都计算起点损失 $\mathcal{L}_{\text{start}}$，正样本的目标 $y^*$ 是对应的真实起点 $l^*$，负样本的目标 $y^*$ 是 NO_COPY。
+
+$$
+\mathcal{L}_{\text{start}} = -\ln P(y^*) = -\ln \frac{\exp(s_{y^*})}{\exp(s_{\text{no\_copy}}) + \sum_{l} \exp(s_l)} \nonumber
+$$
+
+- 只在正样本位置额外计算终点损失 $\mathcal{L}_{\text{end}}(r \mid l^*)$，训练时直接把真实起点 $l^*$ 输入终点头，避免起点预测错误干扰终点学习，负样本不计算终点损失。
+
+$$
+\mathcal{L}_{\text{end}}(r \mid l^*) = -\ln P(r^* \mid l^*) = -\ln \frac{\exp(e_{l^*, r^*})}{\sum_{r} \exp(e_{l^*, r})} \nonumber
+$$
+
 $$
 \mathcal{L} = \mathcal{L}_{\text{start}}(\text{NO\_COPY} \cup \{l\}) + \mathbb{I}[\text{copy}] \cdot \mathcal{L}_{\text{end}}(r \mid l^*) \nonumber
 $$
 
-### V1：起终点全做两级块定位（32-token 块 → 块内位置）
+### V1：l, r 分块定位
 
-- **设计思路**：为避免 $O(T)$ 逐位打分，起点 $l$ 和终点 $r$ 都采用「先选 32-token 块、再选块内位置」的两级定位，终点引入区间均值、逐通道最大值与边界特征来感知起点到终点之间的内容
-- **实测瓶颈**：无损性成立（code 8/8 EM），但草稿接受率仅 2.9%、纯解码 10.4 tok/s（慢于 AR 的 19.6 tok/s），复盘发现起点块命中率仅 1.5%（7/466），32-token 块均值抹平了首词与局部顺序
+V0 对于起终点的计算压到了两次 $O(T)$ 扫描，避开了 $O(T^2)$，但在长上下文下每步仍要对全部历史位置跑两遍 GatedMLP，推理开销过大。
 
-### V2：同首词 Top-32 候选 + 两级终点（本地 `main` 主线版本）
+思考一下人类在编写 word 文档时是怎么复制的：先找到大致页码大致段落再找精确位置。
 
-- **设计思路**：
-  - 起点不再按块选，先由主模型确定 `next_id`，对可见上文中**同首词**的位置建倒排，按「左重合长度 → 较近位置」取 Top-32 候选
-  - 融合冻结主模型第 3 / 19 / 47 / 63 层 hidden states 与 `prompt / cot / output` 段嵌入，用 $[q;\ X_l;\ \ln(1 + \text{overlap})]$ 经 SwiGLU 给候选和 `NO_COPY` 打分（概率 $< 0.6$ 不复制）
-  - 终点保留 32-token 块 + 块内末词两级定位，按锚点截断尾块防未来信息泄漏，配合分块 GDN 与四域 + CoT 混合续训
-- **实测效果与瓶颈**：四域关 CoT 32 题总接受率跃升至 91.4%、总耗时 159.1s（快于同条件 CopyGen 的 229.6s），但段首无左重合时 Top-32 偏向最近位置容易漏掉真源，且单点 $X_l$ 无法区分「开头相同、后文分叉」的候选
+于是我希望仿照这个思路在 V1 设计一种分块定位 $l, r$ 的方法：每 $32$ 个 token 分成一个块，先定位到 $l$ 所在块，再在这 $32$ 个 token 里面，选出 $l$。定位 $r$ 同理。
+
+下面只写与 V0 不同的改动。
+
+Step 1. Start Head
+
+将可见前缀 $[0, t)$ 按 32 个 token 切块，第 $b$ 块覆盖 $I_b = [32b,\ \min(32(b+1), t))$。推理时增量缓存每块中 $X_i$ 的和与逐维最大值，尾块在 $t$ 处截断以防未来信息泄漏。用块和除以可见 token 数得到均值 $\bar{X}_b$，逐维最大值记为 $M_b$。
+
+$$
+\bar{X}_b = \frac{1}{|I_b|}\sum_{i \in I_b} X_i, \qquad M_b = \max_{i \in I_b} X_i \nonumber
+$$
+
+第一级：记满足 $32b \le t - \text{min\_copy}$ 的可见块集合为 $\mathcal{B}_l$。若无合法块，则 NO_COPY 是唯一选项，概率为 1，此时只生成 1 个 token。否则令 $q = X_{t-1}$，给合法块打分，将非法块分数置为 $-\infty$，再仅用合法块分数的最大值和均值给 NO_COPY 打分。
+$$
+\begin{aligned}
+s^{\text{blk}}_b &= \mathrm{GatedMLP}_{\text{start\_blk}}\big([q;\ \bar{X}_b;\ M_b]\big), \qquad b \in \mathcal{B}_l, \\
+s_{\text{no\_copy}} &= \mathrm{GatedMLP}_{\text{no\_copy}}\Big([q;\ \max_{b \in \mathcal{B}_l} s^{\text{blk}}_b;\ \operatorname*{mean}_{b \in \mathcal{B}_l} s^{\text{blk}}_b]\Big).
+\end{aligned} \nonumber
+$$
+
+对 NO_COPY 和各块的分数一起做 softmax，记 $P^{\text{blk}}_b$ 为块 $b$ 对应的概率。若最高概率对应 NO_COPY，或最高概率低于触发阈值，就只生成 1 个 token，否则选出起点块 $b_l^*$。
+
+$$
+P^{\text{blk}} = \mathrm{softmax}\big([s_{\text{no\_copy}},\ s^{\text{blk}}_0,\ s^{\text{blk}}_1,\ \dots]\big), \qquad b_l^* = \underset{b \in \mathcal{B}_l}{\arg\max}\ P^{\text{blk}}_b \nonumber
+$$
+
+第二级：在选中的块 $b_l^*$ 内，逐个给满足 $32b_l^* + o \in I_{b_l^*}$ 且 $32b_l^* + o \le t - \text{min\_copy}$ 的偏移 $o \in \{0, \dots, 31\}$ 打分，取分数最高的位置为精确起点 $l^*$。
+$$
+\begin{aligned}
+s^{\text{tok}}_{b_l^*, o} &= \mathrm{GatedMLP}_{\text{start\_tok}}\big([q;\ X_{32b_l^* + o}]\big), \\
+o_l^* &= \underset{32b_l^* + o \in I_{b_l^*},\ 32b_l^* + o \le t - \text{min\_copy}}{\arg\max}\ s^{\text{tok}}_{b_l^*, o}, \qquad l^* = 32b_l^* + o_l^*.
+\end{aligned} \nonumber
+$$
+
+Step 2. End Head
+
+推理时取 $l = l^*$。起点所在块从 $l$ 开始，尾块在 $t$ 处截断，这两个块按截断后的区间重新统计，中间完整块直接读取缓存。右边界 $t$ 处约定 $X_t = x_{\text{eos}}$，其中 $x_{\text{eos}}$ 是可学习的 $d$ 维向量，不读取位置 $t$ 的 token。
+
+$$
+\begin{aligned}
+u &= \mathrm{GatedMLP}_u([q;\ X_l]) \in \mathbb{R}^{512}, \\
+[lo_b, hi_b) &= [\max(l, 32b),\ \min(t, 32(b+1))).
+\end{aligned} \nonumber
+$$
+
+第一级：记满足 $lo_b < hi_b$ 且 $hi_b \ge l + \text{min\_copy}$ 的合法块集合为 $\mathcal{B}_r$。对非空区间 $[a,c)$，记 $S_{a,c}$ 和 $M_{a,c}$ 为 $X_i$ 的区间和与逐维最大值，空区间的和为零、逐维最大值为 $-\infty$。对每个合法块，分别拼接块前区间 $[l, lo_b)$ 和块内区间 $[lo_b, hi_b)$ 的均值与逐维最大值，得到 $\text{before}_b$ 和 $\text{block}_b$，若 $lo_b = l$ 则用可学习向量 $\phi_{\text{same}}$ 代替 $\text{before}_b$。
+
+$$
+\begin{aligned}
+S_{a,c} &= \sum_{i=a}^{c-1} X_i, \qquad M_{a,c} = \max_{a \le i < c} X_i, \\
+\text{before}_b &=
+\begin{cases}
+\phi_{\text{same}}, & lo_b = l, \\
+[\tfrac{S_{l,lo_b}}{lo_b-l};\ M_{l,lo_b}], & lo_b > l,
+\end{cases} \\
+\text{block}_b &= [\tfrac{S_{lo_b,hi_b}}{hi_b-lo_b};\ M_{lo_b,hi_b}].
+\end{aligned} \nonumber
+$$
+
+将 $u$、这两组统计量和块的左右边界向量拼接打分，取分数最高的终点块 $b_r^*$。
+
+$$
+e^{\text{blk}}_b = \mathrm{GatedMLP}_{\text{r\_chunk}}\big([u;\ \text{before}_b;\ \text{block}_b;\ X_{lo_b};\ X_{hi_b}]\big), \qquad b_r^* = \underset{b \in \mathcal{B}_r}{\arg\max}\ e^{\text{blk}}_b \nonumber
+$$
+
+第二级：对选中块 $b = b_r^*$ 内的候选末词 $p = 32b + o$，将块前的前缀和、前缀最大值与块内累积到 $p$ 的和、逐维最大值合并，得到精确区间 $[l, p]$ 的均值与逐维最大值。
+
+$$
+\text{span}_{l,p} = \left[\frac{S_{l,lo_b} + S_{lo_b,p+1}}{p-l+1};\ \max\big(M_{l,lo_b},\ M_{lo_b,p+1}\big)\right] \nonumber
+$$
+
+将 $u$、$\text{span}_{l,p}$、$X_p$ 和 $X_{p+1}$ 拼接逐位打分，只比较满足 $lo_b \le p < hi_b$ 且 $l + \text{min\_copy} - 1 \le p < t$ 的候选。取分数最高的末词后一位作为右端点 $r^*$，将 $[l^*, r^*)$ 交给主模型并行验证。
+
+$$
+\begin{aligned}
+e^{\text{tok}}_{b_r^*, o} &= \mathrm{GatedMLP}_{\text{r\_tok}}\big([u;\ \text{span}_{l,p};\ X_p;\ X_{p+1}]\big), \\
+o_r^* &= \underset{lo_b \le p < hi_b,\ l + \text{min\_copy} - 1 \le p < t}{\arg\max}\ e^{\text{tok}}_{b_r^*, o}, \qquad r^* = 32b_r^* + o_r^* + 1.
+\end{aligned} \nonumber
+$$
+
+Training Loss 设计
+
+联合训练 4 项 Cross Entropy。所有抽样位置都计算起点块损失 $\mathcal{L}_{\text{start\_blk}}$，正样本目标为真实起点块 $b_l^*$，负样本目标为 NO_COPY。训练时 $l^*, r^*$ 表示真实边界，真实块和块内目标由以下公式得到。
+
+$$
+\begin{aligned}
+b_l^* &= \lfloor l^*/32 \rfloor, \qquad o_l^* = l^* \bmod 32, \\
+b_r^* &= \lfloor (r^*-1)/32 \rfloor, \qquad o_r^* = (r^*-1) \bmod 32.
+\end{aligned} \nonumber
+$$
+
+只在正样本位置额外计算块内起点、终点块和块内终点损失。训练时终点头输入真实起点 $l^*$，块内定位分别使用真实块 $b_l^*$ 和 $b_r^*$（teacher forcing），不依赖前一级的预测。记 $P^{\text{start\_tok}}$、$P^{\text{end\_blk}}$ 和 $P^{\text{end\_tok}}$ 分别为对应分数在各自合法候选上做 softmax 后得到的分布，$y_l^*$ 为起点块分类目标。
+
+$$
+\begin{aligned}
+\mathcal{L}_{\text{start\_blk}} &= -\ln P^{\text{blk}}(y_l^*), \\
+\mathcal{L}_{\text{start\_tok}} &= -\ln P^{\text{start\_tok}}(o_l^* \mid b_l^*), \\
+\mathcal{L}_{\text{end\_blk}} &= -\ln P^{\text{end\_blk}}(b_r^* \mid l^*), \\
+\mathcal{L}_{\text{end\_tok}} &= -\ln P^{\text{end\_tok}}(o_r^* \mid l^*, b_r^*).
+\end{aligned} \nonumber
+$$
+
+总损失只在正样本上计入后三项。
+
+$$
+\mathcal{L} = \mathcal{L}_{\text{start\_blk}} + \mathbb{I}[\text{copy}] \cdot \big(\mathcal{L}_{\text{start\_tok}} + \mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}}\big) \nonumber
+$$
+
+旧版 V1 实测瓶颈：无损性成立（code 8/8 EM），但草稿接受率仅 2.9%，纯解码速度为 10.4 tok/s，慢于 AR 的 19.6 tok/s。复盘发现起点块命中率仅 1.5%（7/466），32-token 块均值抹平了首词与局部顺序。
+
+### V2：单 r 分块
+
+V2 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样，以及 $d = 512$ 的两级终点头和两项终点损失均与 V1 完全相同，不再重复。起点头直接沿用 V0 的单级打分网络与公式，仅以下两点与 V0 不同。
+
+- 候选集合改为同首词倒排召回：先由主模型确定当前要生成的首词 $x_t$（next_id），再从可见前缀 $[0, t)$ 中召回所有满足 $x_l = x_t$ 且 $l \le t - \text{min\_copy}$ 的位置，组成 $\mathcal{C}_t$，不做 Top-32 截断。打分输入 $[q;\ X_l;\ \ln(1 + \text{overlap}_l)]$、NO_COPY 打分和 softmax 均与 V0 相同。
+- 起点训练目标改为稀疏候选匹配：负样本目标仍为 NO_COPY。正样本按位置从小到大，在 $\mathcal{C}_t$ 中取首个向右匹配长度等于真实复制长度的候选。匹配长度受可见前缀和真实复制长度限制，若无匹配则跳过起点损失。总损失由 3 项 Cross Entropy 组成。
+
+$$
+\mathcal{L} = \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}}) \nonumber
+$$
+
+旧版 V2 实测效果：采用 Top-32 截断和 256 维终点头的旧版，在四域关 CoT 的 32 题上总接受率为 91.4%、总耗时为 159.1s，快于同条件 CopyGen 的 229.6s。这些数据不代表重构后的 V2。
+
+当前瓶颈：首词频率高时，全量同首词召回会产生大量候选，逐个打分的成本随候选数增长。起点头又缺少右看特征，难以区分「开头相同、后文分叉」的候选。V3 为此引入右窗特征和预投影缓存。
 
 ### V3：全候选 + 右看 256-token 消歧 + 预投影（`v3_preproj`，四域专项最优）
 

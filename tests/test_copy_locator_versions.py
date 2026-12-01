@@ -91,7 +91,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
           rng = torch.Generator().manual_seed(1234)
           stats = DecodeStats(accepted_spans=[])
           cache = TinyCache()
-          kwargs = {"min_start_prob": 0.} if version in ("v2", "v3") else {}
+          kwargs = {"min_start_prob": 0.} if version == "v3" else {}
           with patch.object(locator.mlp_no_copy, "forward", no_copy):
             tokens = generate_copy_locator(
               model, cache, locator, prompt, len(target),
@@ -176,8 +176,18 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         expected = locator.encode_step(hidden, segments)
         torch.testing.assert_close(session.x, expected)
         h, summaries = session.end_features()
+        if version in ("v1", "v2"):
+          self.assertIsNone(locator.end_head.mlp_span)
+          self.assertIs(session.end_cache.features, session.x)
+          self.assertIs(locator.end_head.span_features(expected), expected)
+        elif version in ("v3", "v4"):
+          self.assertIsNotNone(locator.end_head.mlp_span)
+          self.assertIsNot(session.end_cache.features, session.x)
+          self.assertEqual(h.shape[-1], DIMS["d_span"])
         if h is not None:
-          torch.testing.assert_close(h, locator.end_head.mlp_span(expected))
+          torch.testing.assert_close(
+            h, locator.end_head.span_features(expected),
+          )
           torch.testing.assert_close(summaries, summarize_blocks(h))
 
   def test_v3_incremental_preprojection_matches_uncached(self):
@@ -276,6 +286,35 @@ class CopyLocatorVersionsTest(unittest.TestCase):
     expected = logits.logsumexp(1) - logits[:, 1:3].logsumexp(1)
     torch.testing.assert_close(losses["start"], expected.squeeze(0))
 
+  def test_v2_session_recalls_all_legal_same_token_starts(self):
+    locator = create_locator("v2", **DIMS).eval()
+    prompt = [1] * 48
+    session = locator.new_session(prompt, MIN_COPY)
+    session.commit(prompt, hidden_states(len(prompt)))
+    self.assertIsNone(session.max_cands)
+    self.assertGreater(len(session.candidates(1)), 32)
+    self.assertEqual(
+      session.candidates(1),
+      [(pos, pos) for pos in range(len(prompt) - MIN_COPY + 1)],
+    )
+
+  def test_v2_loss_keeps_older_full_match(self):
+    locator = create_locator("v2", **DIMS)
+    pattern = list(range(1, MIN_COPY + 1))
+    # The last token makes all left overlaps zero, so Top-32 drops position 0.
+    prompt = pattern + [1] * 48 + [MIN_COPY + 1]
+    t = len(prompt)
+    x = torch.randn(t, DIMS["d"])
+    session = locator.new_session(prompt, MIN_COPY)
+    positions, overlaps = torch.tensor(session.candidates(1)).T
+    logits = locator.start_logits(
+      x, torch.tensor([t]), positions[None], overlaps[None],
+    )
+    losses = get_loss_fn("v2")(
+      locator, x, prompt + pattern, t, [(t, 0, MIN_COPY)],
+    )
+    torch.testing.assert_close(losses["start"], -logits.log_softmax(1)[0, 1])
+
   def test_v2_default_and_legacy_state_dict(self):
     locator = create_locator(**DIMS)
     self.assertIsInstance(locator, CopyLocator)
@@ -288,9 +327,9 @@ class CopyLocatorVersionsTest(unittest.TestCase):
     torch.testing.assert_close(restored.state_dict(), locator.state_dict())
     logits = torch.tensor([0.45, 0.55]).log()
     overlaps = torch.tensor([0])
-    self.assertEqual(locator.choose_start(logits, overlaps), 0)
-    pick = locator.choose_start(logits, overlaps, min_start_prob=0.5)
-    self.assertEqual(pick, 1)
+    self.assertEqual(locator.choose_start(logits, overlaps), 1)
+    pick = locator.choose_start(logits, overlaps, min_start_prob=0.6)
+    self.assertEqual(pick, 0)
 
   def test_shared_feature_helpers(self):
     # Negative tail values must not be replaced by zeros when max pooling.

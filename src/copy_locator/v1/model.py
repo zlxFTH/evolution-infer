@@ -5,8 +5,9 @@ from ..common import choose_class, start_with_no_copy, summarize_blocks
 from .session import Session
 
 class CopyLocator(TwoStageLocator):
-  def __init__(self, d_model=5120, d=512, d_span=256, min_copy=MIN_COPY):
-    super().__init__(d_model, d, d_span, min_copy)
+  def __init__(self, d_model=5120, d=512, d_span=None, min_copy=MIN_COPY):
+    # Accept d_span for compatibility with shared constructor arguments.
+    super().__init__(d_model, d, None, min_copy)
     self.mlp_start_block = GatedMLP(3 * d, 512)
     self.mlp_no_copy = GatedMLP(d + 2, 256)
     self.mlp_start_tok = GatedMLP(2 * d, 512)
@@ -55,7 +56,7 @@ class CopyLocator(TwoStageLocator):
     valid = positions <= visible[:, None] - self.min_copy
     return scores.masked_fill(~valid, -torch.inf)
 
-  def locate(self, x, summaries, h, end_summaries, min_start_prob):
+  def locate(self, x, summaries, min_start_prob):
     visible = x.new_tensor([len(x)], dtype=torch.long)
     scores = self.start_blocks(x, visible, summaries)
     block = choose_class(scores[0], min_start_prob) - 1
@@ -63,5 +64,5 @@ class CopyLocator(TwoStageLocator):
       return None
     blocks = visible.new_full((1,), block)
     left = block * BLOCK_SIZE + self.start_tokens(x, visible, blocks).argmax(1)
-    end = self.predict_end(x, visible, left, h, end_summaries)
+    end = self.predict_end(x, visible, left, x, summaries)
     return left.item(), end.item()

@@ -189,12 +189,16 @@ class TwoStageEndHead(nn.Module):
     super().__init__()
     self.min_copy = min_copy
     self.register_buffer("offsets", torch.arange(BLOCK_SIZE), persistent=False)
-    self.mlp_span = GatedMLP(d, 512, d_span)
-    self.mlp_u = GatedMLP(2 * d, 512, d_span)
-    self.phi_same = nn.Parameter(torch.zeros(2 * d_span))
-    self.h_eos = nn.Parameter(torch.zeros(d_span))
-    self.mlp_r_chunk = GatedMLP(7 * d_span, 512)
-    self.mlp_r_tok = GatedMLP(5 * d_span, 512)
+    span_dim = d if d_span is None else d_span
+    self.mlp_span = None if d_span is None else GatedMLP(d, 512, span_dim)
+    self.mlp_u = GatedMLP(2 * d, 512, span_dim)
+    self.phi_same = nn.Parameter(torch.zeros(2 * span_dim))
+    self.h_eos = nn.Parameter(torch.zeros(span_dim))
+    self.mlp_r_chunk = GatedMLP(7 * span_dim, 512)
+    self.mlp_r_tok = GatedMLP(5 * span_dim, 512)
+
+  def span_features(self, x):
+    return x if self.mlp_span is None else self.mlp_span(x)
 
   def _slice(self, features, start, stop):
     positions = start[:, None] + self.offsets
@@ -320,7 +324,7 @@ class TwoStageLocator(FeatureEncoder):
 
   def predict_end(self, x, visible, left, h=None, summaries=None):
     if h is None:
-      h = self.end_head.mlp_span(x)
+      h = self.end_head.span_features(x)
     if summaries is None:
       summaries = summarize_blocks(h)
     return self.end_head.predict(

@@ -31,8 +31,11 @@ class Session:
     self.end_head = getattr(model, "end_head", None)
     self.end_cache = None
     if self.end_head is not None:
-      eos = self.end_head.h_eos
-      self.end_cache = BlockCache(eos.new_empty((len(self.x), eos.numel())))
+      if self.end_head.mlp_span is None:
+        self.end_cache = BlockCache(self.x)
+      else:
+        eos = self.end_head.h_eos
+        self.end_cache = BlockCache(eos.new_empty((len(self.x), eos.numel())))
 
   @torch.no_grad()
   def commit(self, ids, hidden, *, segments=None):
@@ -48,7 +51,8 @@ class Session:
     encoded = self.model.encode_step(hidden, seg_ids)
     self.x[start:end] = encoded
     if self.end_cache is not None:
-      self.end_cache.features[start:end] = self.end_head.mlp_span(encoded)
+      if self.end_head.mlp_span is not None:
+        self.end_cache.features[start:end] = self.end_head.mlp_span(encoded)
       self.end_cache.update(start, end)
     self.update(end, ids[n_prompt:])
     self.visible = end

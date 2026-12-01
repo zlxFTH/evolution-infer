@@ -64,7 +64,7 @@ def two_stage_end_losses(locator, x, batch, *, penalize_overrun=False):
     return losses
   block, offset = (right - 1) // BLOCK_SIZE, (right - 1) % BLOCK_SIZE
   head = locator.end_head
-  h = head.mlp_span(x)
+  h = head.span_features(x)
   scores, prefix = head.end_blocks(x, h, visible, left, *summarize_blocks(h))
   tokens = head.end_tokens(h, visible, left, block, prefix)
   losses.update(end_block=ce(scores, block), end_tok=ce(tokens, offset))
