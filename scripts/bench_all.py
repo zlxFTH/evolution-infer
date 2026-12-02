@@ -155,10 +155,21 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
       counts.update(raw)
       counts["rows"] += 1
 
-  run_mode("ar", generate_copygen, None)
-  run_mode(
-    "copygen", generate_copygen, load_plugin(CopyGenHeads(), args.copygen),
-  )
+  ar_cache = getattr(args, "ar_cache", None)
+  if ar_cache is not None and ar_cache.is_file():
+    cached = json.loads(ar_cache.read_text(encoding="utf-8"))
+    if all(tid in cached for tid, _, _ in samples):
+      ar_outputs.extend(cached[tid] for tid, _, _ in samples)
+  if not ar_outputs:
+    run_mode("ar", generate_copygen, None)
+    if ar_cache is not None:
+      ar_cache.parent.mkdir(parents=True, exist_ok=True)
+      payload = {tid: toks for (tid, _, _), toks in zip(samples, ar_outputs)}
+      ar_cache.write_text(json.dumps(payload), encoding="utf-8")
+  if args.copygen is not None:
+    run_mode(
+      "copygen", generate_copygen, load_plugin(CopyGenHeads(), args.copygen),
+    )
   for version, checkpoint in locators.items():
     run_mode(
       version, generate_copy_locator,
@@ -186,7 +197,8 @@ def main():
   parser.add_argument(
     "--data", type=Path, default=ROOT / "data/unified/test.jsonl",
   )
-  parser.add_argument("--copygen", type=Path, required=True)
+  parser.add_argument("--copygen", type=Path)
+  parser.add_argument("--ar-cache", type=Path)
   parser.add_argument(
     "--locators", nargs="+", metavar="VERSION=CHECKPOINT", required=True,
   )

@@ -36,24 +36,39 @@ def split_open(rows, rng):
   return pool[:c1], pool[c1:c2], pool[c2:]
 
 def sample_turn_prompt(messages, tok, rng, max_prompt_tokens):
-  candidates = [
-    idx for idx, msg in enumerate(messages)
-    if msg["role"] == "assistant" and idx > 0
-  ]
-  if not candidates and messages and messages[-1]["role"] != "assistant":
-    candidates = [len(messages)]
   valid = []
-  for idx in candidates:
+  total = 0
+  for idx, msg in enumerate(messages):
+    # The prompt ends before the assistant message at idx.
+    if idx > 0 and msg["role"] == "assistant":
+      valid.append(idx)
+    for field in ("content", "reasoning_content", "tool_calls"):
+      text = msg.get(field)
+      if not text:
+        continue
+      if not isinstance(text, str):
+        text = json.dumps(text, ensure_ascii=False)
+      total += len(tok.encode(text, add_special_tokens=False))
+    if total > max_prompt_tokens:
+      break
+  if (
+    not valid and messages and total <= max_prompt_tokens
+    and messages[-1]["role"] != "assistant"
+  ):
+    valid.append(len(messages))
+  if not valid:
+    return None
+  choice = rng.choice(valid)
+  for idx in reversed(valid[:valid.index(choice) + 1]):
     prompt = tok.apply_chat_template(
       messages[:idx], tokenize=False, preserve_thinking=True,
       reasoning_effort="medium", add_generation_prompt=True,
       enable_thinking=True,
     )
     ids = tok.encode(prompt, add_special_tokens=False)
-    if len(ids) > max_prompt_tokens:
-      break
-    valid.append((prompt, ids))
-  return rng.choice(valid) if valid else None
+    if len(ids) <= max_prompt_tokens:
+      return prompt, ids
+  return None
 
 def collect_jobs(pool, target, split, tok, rng, max_prompt_tokens):
   jobs = []
