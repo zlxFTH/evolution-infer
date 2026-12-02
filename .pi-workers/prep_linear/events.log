@@ -23,3 +23,16 @@
 01:25:47 [tool+] read scripts/train/dp.py
 01:25:47 [tool-] read ok (3ms)
 01:25:47 [turn] started
+01:26:04 [tool+] bash set -eu cache=$(mktemp -d) trap 'rm -rf "$cache"' EXIT PYTHO...
+01:26:04 [tool-] bash ok (193ms)
+01:26:04 [turn] started
+01:26:09 [tool+] bash git status --short; git diff HEAD -- scripts/train/prepare.p...
+01:26:09 [tool-] bash ok (84ms)
+01:26:09 [turn] started
+01:26:12 [tool+] bash git log -3 --oneline -- scripts/train/prepare.py; git show -...
+01:26:12 [tool-] bash ok (45ms)
+01:26:12 [turn] started
+01:26:15 [tool+] bash git show -1 --format=short -- scripts/train/prepare.py; git ...
+01:26:15 [tool-] bash ok (44ms)
+01:26:15 [turn] started
+01:26:21 [run] settled

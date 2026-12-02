@@ -8,3 +8,4 @@ model/*
 checkpoints/*
 !checkpoints/.gitkeep
 __pycache__/
+.pi-workers
