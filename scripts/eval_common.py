@@ -2,9 +2,13 @@ import json
 from pathlib import Path
 
 from copy_locator import VERSION_CHOICES
-from scripts.train.build_splits import CHAT_SOURCES, COPYGEN_DOMAINS
 
-DOMAINS = (*COPYGEN_DOMAINS, *CHAT_SOURCES)
+MAX_TOKENS = 16384
+TOKEN_KEYS = ("prompt_ids", "cot_ids", "output_ids")
+DOMAINS = (
+  "code", "contract", "literature", "random_sequence",
+  "claude", "codex", "wildchat", "open_perfectblend",
+)
 
 def read_rows(path):
   with path.open(encoding="utf-8") as stream:

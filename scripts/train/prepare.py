@@ -1,0 +1,189 @@
+import argparse
+import json
+import random
+import sys
+from itertools import zip_longest
+from pathlib import Path
+
+from transformers import AutoTokenizer
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dp import mark_interval
+
+ROOT = Path(__file__).resolve().parents[2]
+MODEL = str(ROOT / "model/qwen")
+SOURCES = (
+  ROOT / "data/copygen/copygen.jsonl",
+  ROOT / "data/swe_chat/claude.jsonl",
+  ROOT / "data/swe_chat/codex.jsonl",
+  ROOT / "data/wildchat/wildchat.jsonl",
+  ROOT / "data/open_perfectblend/open_perfectblend.jsonl",
+)
+
+def split_copygen(rows, rng):
+  tr_all = [r for r in rows if r["split"] == "train"]
+  te = [r for r in rows if r["split"] == "test"]
+  rng.shuffle(tr_all)
+  rng.shuffle(te)
+  cut = len(tr_all) * 3 // 5
+  return tr_all[:cut], tr_all[cut:], te
+
+def split_open(rows, rng):
+  pool = list(rows)
+  rng.shuffle(pool)
+  c1 = len(pool) * 3 // 10
+  c2 = len(pool) * 5 // 10
+  return pool[:c1], pool[c1:c2], pool[c2:]
+
+def _msg_chars(msg):
+  total = len(msg.get("content") or "")
+  total += len(msg.get("reasoning_content") or "")
+  for call in msg.get("tool_calls", ()):
+    total += len(str(call))
+  return total
+
+def sample_turn_prompt(messages, tok, rng, max_prompt_tokens):
+  char_limit = max_prompt_tokens * 6
+  prefix_chars = [0]
+  for msg in messages:
+    prefix_chars.append(prefix_chars[-1] + _msg_chars(msg))
+  candidates = [
+    idx for idx, msg in enumerate(messages)
+    if msg["role"] == "assistant" and idx > 0
+    and prefix_chars[idx] <= char_limit
+  ]
+  if not candidates and messages and messages[-1]["role"] != "assistant":
+    if prefix_chars[-1] <= char_limit:
+      candidates = [len(messages)]
+  rng.shuffle(candidates)
+  for idx in candidates:
+    prompt = tok.apply_chat_template(
+      messages[:idx], tokenize=False, preserve_thinking=True,
+      reasoning_effort="medium", add_generation_prompt=True,
+      enable_thinking=True,
+    )
+    if len(prompt) > char_limit:
+      continue
+    ids = tok.encode(prompt, add_special_tokens=False)
+    if len(ids) <= max_prompt_tokens:
+      return prompt, ids
+  return None
+
+def collect_jobs(pool, target, split, tok, rng, max_prompt_tokens):
+  jobs = []
+  for row in pool:
+    if len(jobs) >= target:
+      break
+    built = sample_turn_prompt(row["messages"], tok, rng, max_prompt_tokens)
+    if built is None:
+      continue
+    prompt, prompt_ids = built
+    jobs.append({
+      "split": split, "id": row["id"], "domain": row["domain"],
+      "prompt": prompt, "prompt_ids": prompt_ids,
+    })
+  return jobs
+
+def interleave(groups):
+  return [
+    item for row in zip_longest(*groups) for item in row if item is not None
+  ]
+
+def make_example(job, text, tok):
+  cot, end, out = text.partition("</think>")
+  if end:
+    cot_str = cot + end + "\n\n"
+    out_str = out.lstrip("\n")
+  else:
+    cot_str, out_str = "", text
+  cot_ids = tok.encode(cot_str, add_special_tokens=False) if cot_str else []
+  out_ids = tok.encode(out_str, add_special_tokens=False)
+  ex = {
+    "id": job["id"],
+    "domain": job["domain"],
+    "prompt": job["prompt"],
+    "cot": cot_str,
+    "output": out_str,
+    "prompt_ids": job["prompt_ids"],
+    "cot_ids": cot_ids,
+    "output_ids": out_ids,
+  }
+  mark_interval([ex])
+  ex["output_ids"] = ex["output_ids"] + [tok.eos_token_id]
+  return ex
+
+def main():
+  parser = argparse.ArgumentParser()
+  parser.add_argument("--out-dir", type=Path, default=ROOT / "data/dataset")
+  parser.add_argument("--n-train", type=int, default=120)
+  parser.add_argument("--n-valid", type=int, default=30)
+  parser.add_argument("--n-test", type=int, default=30)
+  parser.add_argument("--max-prompt-tokens", type=int, default=12288)
+  parser.add_argument("--max-gen-tokens", type=int, default=4096)
+  parser.add_argument("--seed", type=int, default=42)
+  args = parser.parse_args()
+
+  from vllm import LLM, SamplingParams
+
+  tok = AutoTokenizer.from_pretrained(MODEL)
+  rng = random.Random(args.seed)
+  by_dom = {}
+  for path in SOURCES:
+    if not path.is_file():
+      continue
+    with path.open(encoding="utf-8") as stream:
+      for line in stream:
+        if line.strip():
+          row = json.loads(line)
+          by_dom.setdefault(row["domain"], []).append(row)
+
+  tr_groups, va_groups, te_groups = [], [], []
+  for dom in sorted(by_dom):
+    rows = by_dom[dom]
+    splitter = split_copygen if "split" in rows[0] else split_open
+    tr_pool, va_pool, te_pool = splitter(rows, rng)
+    tr = collect_jobs(
+      tr_pool, args.n_train, "train", tok, rng, args.max_prompt_tokens,
+    )
+    va = collect_jobs(
+      va_pool, args.n_valid, "valid", tok, rng, args.max_prompt_tokens,
+    )
+    te = collect_jobs(
+      te_pool, args.n_test, "test", tok, rng, args.max_prompt_tokens,
+    )
+    print(
+      f"{dom}: train={len(tr)} valid={len(va)} test={len(te)}", flush=True,
+    )
+    tr_groups.append(tr)
+    va_groups.append(va)
+    te_groups.append(te)
+
+  jobs = (
+    interleave(tr_groups) + interleave(va_groups) + interleave(te_groups)
+  )
+  llm = LLM(
+    model=MODEL, dtype="bfloat16", max_model_len=16384,
+    max_num_seqs=64, max_num_batched_tokens=32768,
+    gpu_memory_utilization=0.95, enable_prefix_caching=True,
+    enable_chunked_prefill=True,
+    limit_mm_per_prompt={"image": 0, "video": 0},
+  )
+  sp = SamplingParams(temperature=0.0, max_tokens=args.max_gen_tokens)
+  outputs = llm.generate([j["prompt"] for j in jobs], sp)
+
+  args.out_dir.mkdir(parents=True, exist_ok=True)
+  writers = {
+    s: (args.out_dir / f"{s}.jsonl").open("w", encoding="utf-8")
+    for s in ("train", "valid", "test")
+  }
+  try:
+    for job, out in zip(jobs, outputs):
+      ex = make_example(job, out.outputs[0].text, tok)
+      print(json.dumps(ex, ensure_ascii=False), file=writers[job["split"]])
+  finally:
+    for stream in writers.values():
+      stream.close()
+  print(f"wrote {len(jobs)} rows to {args.out_dir}", flush=True)
+
+if __name__ == "__main__":
+  main()

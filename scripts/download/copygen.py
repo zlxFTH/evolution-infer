@@ -41,10 +41,10 @@ def main():
   with ThreadPoolExecutor(4) as pool:
     files = list(pool.map(download, jobs))
     lines = list(pool.map(digest_row, sorted(files)))
-  
+
   manifest = sha256("".join(lines).encode("utf-8")).hexdigest()
   assert manifest == MANIFEST_SHA256, "CopyGen 数据集下载检验失败。"
-  
+
   print("CopyGen 数据集下载成功。", flush=True)
 
 if __name__ == "__main__":

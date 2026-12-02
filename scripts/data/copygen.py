@@ -21,7 +21,7 @@ def main():
             row = json.loads(line)
             prompt = f"{row['context']}\n\n{row['instruction']}".strip()
             ex = {
-              "id": row["task_id"],
+              "id": f"{split}:{row['task_id']}",
               "domain": dom,
               "split": split,
               "messages": [{"role": "user", "content": prompt}],

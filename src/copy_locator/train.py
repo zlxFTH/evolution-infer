@@ -305,10 +305,10 @@ def main():
   rng = random.Random(42)
   if args.validation_data is None:
     rng.shuffle(rows)
-    val_size = min(args.val_size, len(rows) - 1)
+    val_size = min(max(args.val_size, 0), len(rows) - 1)
     val_rows, rows = rows[:val_size], rows[val_size:]
-  if not rows or not val_rows:
-    parser.error("training and validation sets must both be nonempty")
+  if not rows:
+    parser.error("training set must be nonempty")
   paths = cache_features(rows + val_rows, args.model, args.cache)
   d_model = load_hidden(paths[0])[0].size(-1)
   locator = create_locator(args.version, d_model=d_model).cuda()
@@ -398,15 +398,18 @@ def main():
     if buf:
       run_batch(buf)
     print(f"epoch {epoch + 1}/{args.epochs}", flush=True)
-    val_loss = validate(locator, validation, loss_fn, args.anchors)
-    if val_loss < best_val_loss:
-      best_val_loss, stale_epochs = val_loss, 0
-      save_checkpoint(locator, output)
+    if validation:
+      val_loss = validate(locator, validation, loss_fn, args.anchors)
+      if val_loss < best_val_loss:
+        best_val_loss, stale_epochs = val_loss, 0
+        save_checkpoint(locator, output)
+      else:
+        stale_epochs += 1
+        if stale_epochs >= args.patience:
+          print(f"early stop: best val_loss={best_val_loss:.6f}", flush=True)
+          break
     else:
-      stale_epochs += 1
-      if stale_epochs >= args.patience:
-        print(f"early stop: best val_loss={best_val_loss:.6f}", flush=True)
-        break
+      save_checkpoint(locator, output)
 
 if __name__ == "__main__":
   main()

@@ -10,12 +10,17 @@ DATA_DIR = ROOT / "data/wildchat"
 SHARDS = 14
 
 def clean_conv(conv):
-  msgs = []
+  msgs, has_user = [], False
   for msg in conv:
     role, content = msg["role"], msg["content"]
-    if role in ("user", "assistant") and content.strip():
-      msgs.append({"role": role, "content": content})
-  return msgs
+    if not content or not content.strip():
+      continue
+    if role == "user":
+      has_user = True
+    elif role != "assistant" or not has_user:
+      continue
+    msgs.append({"role": role, "content": content})
+  return msgs if has_user else []
 
 def main():
   parser = argparse.ArgumentParser()
