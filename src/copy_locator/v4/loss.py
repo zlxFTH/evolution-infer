@@ -2,11 +2,13 @@ import torch
 
 from ..training import Anchors, candidate_batch, two_stage_end_losses
 
-def loss(locator, x, tokens, prompt_len, anchors):
+def loss(locator, x, tokens, prompt_len, anchors, *, candidates=None):
   batch = Anchors(x, anchors)
-  positions, overlaps, lengths = candidate_batch(
-    x, tokens, prompt_len, anchors, locator.min_copy,
-  )
+  if candidates is None:
+    candidates = candidate_batch(
+      x, tokens, prompt_len, anchors, locator.min_copy,
+    )
+  positions, overlaps, lengths = candidates
   logits = locator.start_logits(x, batch.visible, positions, overlaps)
   matches = lengths == (batch.right - batch.left)[:, None]
   copy = batch.positive[:, None]

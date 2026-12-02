@@ -1,6 +1,7 @@
 .DS_Store
 .venv
-data/*
+/data/
+/download/
 /tmp/
 model/*
 !model/.gitkeep

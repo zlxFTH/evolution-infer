@@ -39,5 +39,5 @@ class CopyLocator(CandidateStart, FeatureEncoder):
     scores = self.mlp_end(features).squeeze(-1)
     return scores.masked_fill(~(inside & (counts >= self.min_copy)), -torch.inf)
 
-  def predict_end(self, x, visible, left, _h=None, _summaries=None):
+  def predict_end(self, x, visible, left, _h=None, _summaries=None, *, q=None):
     return self.end_logits(x, visible, left).argmax(1) + 1

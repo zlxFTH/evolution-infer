@@ -37,7 +37,7 @@ class PreProjectedMLP(GatedMLP):
     return self.down(F.silu(gate) * up)
 
 class CopyLocator(CandidateStart, TwoStageLocator):
-  end_cost_ratio = 0.005
+  end_cost_ratio = 0.0023
 
   def __init__(
     self, d_model=5120, d=512, d_span=None, min_copy=MIN_COPY,
@@ -64,8 +64,9 @@ class CopyLocator(CandidateStart, TwoStageLocator):
 
   def start_logits(
     self, x, visible, positions, overlaps, *, prefix=None, projected=None,
+    q=None,
   ):
-    q = x[visible - 1]
+    q = x[visible - 1] if q is None else q
     valid = (positions >= 0) & (positions <= visible[:, None] - self.min_copy)
     suffix = overlaps.to(x.dtype).log1p()[..., None]
     if projected is None:

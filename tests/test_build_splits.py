@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.data.build_splits import MAX_TOKENS, SPLITS, build_splits
-from scripts.data.build_splits import normalize
+from scripts.train.build_splits import MAX_TOKENS, SPLITS, build_splits
+from scripts.train.build_splits import normalize
 
 def turn(token=2, n=1):
   return dict(prompt_ids=[1] * n, cot_ids=[], output_ids=[token])

@@ -1,7 +1,9 @@
 import sys
 import unittest
+from copy import deepcopy
 from pathlib import Path
-from unittest.mock import patch
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
 import torch
 from torch import nn
@@ -11,10 +13,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from copy_locator import BLOCK_SIZE, HIDDEN_LAYERS, VERSIONS, CopyLocator
 from copy_locator import create_locator, generate_copy_locator, get_loss_fn
-from copy_locator import summarize_blocks, v3
-from copy_locator.common import MIN_COPY, StageTracker, StartIndex
-from copy_locator.common import right_window_mean
+from copy_locator import summarize_blocks, train, v3
+from copy_locator.common import MIN_COPY, FeatureEncoder, StageTracker
+from copy_locator.common import StartIndex, right_window_mean
 from copy_locator.v3.session import RIGHT_WINDOW, Session
+from copy_locator.v5.session import Session as V5Session
 from infer.decode.sampling import SamplingParams
 from infer.decode.spec_decode import DecodeStats, generate_with_copy
 
@@ -126,25 +129,42 @@ class CopyLocatorVersionsTest(unittest.TestCase):
       "v3_128": ("start", "end_block", "end_tok"),
       "v3_256": ("start", "end_block", "end_tok"),
       "v4": ("start", "end_block", "end_tok"),
+      "v5": ("start", "end_block", "end_tok"),
     }
     for version in VERSIONS:
       with self.subTest(version=version):
         locator = create_locator(version, **DIMS)
         x = locator(hidden, segments)
         loss_fn = get_loss_fn(version)
-        losses = loss_fn(locator, x, tokens, prompt_len, anchors)
+        kwargs, negative_kwargs = {}, {}
+        if version == "v5":
+          idx = [t - 1 for t, _, _ in anchors]
+          q = locator.encode_query([h[idx] for h in hidden], segments[idx])
+          kwargs, negative_kwargs = {"q": q}, {"q": q[1:2]}
+        losses = loss_fn(locator, x, tokens, prompt_len, anchors, **kwargs)
         self.assertCountEqual(losses, components[version])
         for loss in losses.values():
           self.assertTrue(loss.isfinite())
           self.assertGreater(loss.item(), 0.)
+        if version == "v5":
+          (grad,) = torch.autograd.grad(losses["start"], q, retain_graph=True)
+          self.assertGreater(grad.abs().sum().item(), 0.)
+          end_loss = losses["end_block"] + losses["end_tok"]
+          (grad,) = torch.autograd.grad(end_loss, q, retain_graph=True)
+          self.assertGreater(grad[[0, 2]].abs().sum().item(), 0.)
+          torch.testing.assert_close(grad[[1, 3]], torch.zeros_like(grad[:2]))
         sum(losses.values()).backward()
         for p in locator.parameters():
           self.assertIsNotNone(p.grad)
           self.assertTrue(p.grad.isfinite().all())
         for name, p in locator.named_parameters():
-          if name.endswith("down.weight") or name.startswith("projs."):
+          if name.endswith("down.weight") or name.startswith(
+            ("projs.", "query_encoder.projs."),
+          ):
             self.assertGreater(p.grad.abs().sum().item(), 0., name)
-        negatives = loss_fn(locator, x, tokens, prompt_len, [(82, -1, -1)])
+        negatives = loss_fn(
+          locator, x, tokens, prompt_len, [(82, -1, -1)], **negative_kwargs,
+        )
         for key, value in negatives.items():
           self.assertTrue(value.isfinite())
           if key.startswith("end") or key == "start_tok":
@@ -180,10 +200,15 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         for end in (len(prompt), len(prompt) + 2, len(tokens)):
           start = session.visible
           session.commit(tokens[start:end], [h[start:end] for h in hidden])
+          if version == "v5":
+            q = locator.encode_query(
+              [h[end - 1 : end] for h in hidden], segments[end - 1 : end],
+            )
+            torch.testing.assert_close(session.last_q, q)
         expected = locator.encode_step(hidden, segments)
         torch.testing.assert_close(session.x, expected)
         h, summaries = session.end_features()
-        if version in ("v1", "v2", "v3_128", "v3_256", "v4"):
+        if version != "v0":
           self.assertIsNone(locator.end_head.mlp_span)
           self.assertIs(session.end_cache.features, session.x)
           self.assertIs(locator.end_head.span_features(expected), expected)
@@ -203,8 +228,9 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         self.assertIs(get_loss_fn(version), v3.loss_fn)
 
   @torch.no_grad()
-  def test_v3_and_v4_incremental_preprojection_matches_uncached(self):
-    for version, window in (("v3_128", 128), ("v3_256", 256), ("v4", 256)):
+  def test_incremental_preprojection_matches_uncached(self):
+    versions = (("v3_128", 128), ("v3_256", 256), ("v4", 256), ("v5", 256))
+    for version, window in versions:
       with self.subTest(version=version):
         locator = create_locator(version, **DIMS).eval()
         self.assertEqual(locator.right_window, window)
@@ -215,7 +241,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         session = locator.new_session(
           tokens[:prompt_len], len(tokens) - prompt_len,
         )
-        self.assertIs(type(session), Session)
+        self.assertIs(type(session), V5Session if version == "v5" else Session)
         for end in (prompt_len, window - 1, window, window + 24, len(tokens)):
           with self.subTest(visible=end):
             start = session.visible
@@ -244,8 +270,9 @@ class CopyLocatorVersionsTest(unittest.TestCase):
             expected = torch.cat((x[positions], right), dim=1)
             torch.testing.assert_close(features, expected)
             args = (x, torch.tensor([end]), positions[None], overlaps[None])
-            fresh = locator.start_logits(*args)
-            result = locator.start_logits(*args, **cached)
+            kwargs = {"q": session.last_q} if version == "v5" else {}
+            fresh = locator.start_logits(*args, **kwargs)
+            result = locator.start_logits(*args, **cached, **kwargs)
             # Preprojection changes the order of floating-point operations.
             torch.testing.assert_close(fresh, result, rtol=1e-5, atol=1e-6)
 
@@ -293,6 +320,123 @@ class CopyLocatorVersionsTest(unittest.TestCase):
     self.assertIsNone(locator.end_head.mlp_span)
     self.assertEqual(locator.end_head.h_eos.shape, (d,))
 
+  def test_v5_only_adds_an_independent_query_encoder(self):
+    baseline = create_locator("v4", **DIMS)
+    torch.manual_seed(7)
+    locator = create_locator("v5", **DIMS)
+    self.assertIsInstance(locator, type(baseline))
+    self.assertIsInstance(locator.query_encoder, FeatureEncoder)
+    query = dict(locator.query_encoder.named_parameters())
+    key = dict(locator.named_parameters())
+    self.assertEqual(set(key) - set(dict(baseline.named_parameters())), {
+      f"query_encoder.{name}" for name in query
+    })
+    for name, param in query.items():
+      self.assertNotEqual(param.data_ptr(), key[name].data_ptr(), name)
+    for name, param in baseline.named_parameters():
+      torch.testing.assert_close(key[name], param, rtol=0., atol=0.)
+
+  def test_v5_commit_encodes_only_the_last_query_and_preserves_keys(self):
+    locator = create_locator("v5", **DIMS).eval()
+    prompt = list(range(1, MIN_COPY + 1))
+    session = locator.new_session(prompt, 2)
+    self.assertIsNone(session.last_q)
+    session.commit(prompt, hidden_states(len(prompt)))
+    prev_q = session.last_q
+    hidden = hidden_states(2)
+    ids, segments = [8, 9], [1, 2]
+    encode = locator.encode_query
+    with patch.object(locator, "encode_query", wraps=encode) as query:
+      session.commit(ids, hidden, segments=segments)
+      session.commit([], ())
+    query.assert_called_once()
+    q_hidden, seg_ids = query.call_args.args
+    torch.testing.assert_close(q_hidden, [h[-1:] for h in hidden])
+    torch.testing.assert_close(seg_ids, torch.tensor(segments[-1:]))
+    torch.testing.assert_close(session.last_q, encode(q_hidden, seg_ids))
+    expected = locator.encode_step(hidden, torch.tensor(segments))
+    torch.testing.assert_close(session.x[-2:], expected)
+    self.assertFalse(torch.allclose(session.last_q, prev_q))
+    self.assertFalse(torch.allclose(session.last_q, session.x[-1:]))
+
+  def test_v5_session_passes_query_to_start_and_end(self):
+    locator = create_locator("v5", **DIMS).eval()
+    prompt = list(range(MIN_COPY))
+    session = locator.new_session(prompt, 0)
+    session.commit(prompt, hidden_states(len(prompt)))
+    head = locator.end_head
+    logits = torch.tensor([[0., 1.]])
+    with (
+      patch.object(locator, "start_logits", return_value=logits) as start,
+      patch.object(head, "end_blocks", wraps=head.end_blocks) as end,
+    ):
+      self.assertEqual(session.locate(0), (0, MIN_COPY))
+    self.assertIs(start.call_args.kwargs["q"], session.last_q)
+    self.assertIs(end.call_args.kwargs["q"], session.last_q)
+
+  def test_v5_query_gradients_match_across_microbatches(self):
+    locator = create_locator("v5", **DIMS)
+    split = deepcopy(locator)
+    tokens = [i % 7 for i in range(96)]
+    prompt_len = 70
+    anchors = [(85, 8, 15), (82, -1, -1), (70, 28, 40)]
+    hidden = hidden_states(len(tokens) - 1)
+    n_output = len(tokens) - 1 - prompt_len
+    segments = torch.tensor([0] * prompt_len + [2] * n_output)
+    idx = [t - 1 for t, _, _ in anchors]
+
+    def run(model, batch_size):
+      q = model.encode_query([h[idx] for h in hidden], segments[idx])
+      return train.backward_row(
+        model, model(hidden, segments), tokens, prompt_len, anchors,
+        get_loss_fn("v5"), len(anchors), 2, batch_size, q=q,
+      )
+
+    torch.testing.assert_close(dict(run(locator, 3)), dict(run(split, 1)))
+    for a, b in zip(locator.parameters(), split.parameters()):
+      torch.testing.assert_close(a.grad, b.grad, atol=1e-6, rtol=1e-4)
+
+  def test_v5_validation_aligns_queries_with_unsorted_anchors(self):
+    locator = create_locator("v5", **DIMS)
+    pattern = list(range(1, MIN_COPY + 1))
+    prompt, output = pattern * 2, pattern + [98, 99]
+    row = dict(prompt_ids=prompt, cot_ids=[], output_ids=output)
+    p = len(prompt)
+    tokens, segments = prompt + output, [0] * p + [2] * (len(output) - 1)
+    anchors = [(p + 5, -1, -1), (p, 0, 5), (p + 6, -1, -1), (p, 5, 10)]
+    hidden = hidden_states(len(segments))
+    idx = [t - 1 for t, _, _ in anchors]
+    q = locator.encode_query(
+      [h[idx] for h in hidden], torch.tensor(segments)[idx],
+    )
+    loss_fn = Mock(wraps=get_loss_fn("v5"))
+    proposed = []
+
+    def propose(session, history, hidden, next_id, budget):
+      proposed.append(session.last_q)
+      return []
+
+    with (
+      TemporaryDirectory() as tmp,
+      patch.object(train, "sample_anchors", return_value=(
+        tokens, segments, anchors,
+      )),
+      patch.object(train, "microbatch_size", return_value=2),
+      patch.object(V5Session, "propose", propose),
+      patch.object(locator, "predict_end", wraps=locator.predict_end) as end,
+    ):
+      path = Path(tmp) / "hidden.pt"
+      torch.save(hidden, path)
+      counts = train.evaluation_counts(locator, [(row, path)], loss_fn)
+    self.assertEqual(counts["data"]["anchors"], len(anchors))
+    torch.testing.assert_close(torch.cat(proposed), q[[1, 3, 0, 2]])
+    torch.testing.assert_close(
+      [call.kwargs["q"] for call in end.call_args_list], [q[1:2], q[3:4]],
+    )
+    torch.testing.assert_close(
+      [call.kwargs["q"] for call in loss_fn.call_args_list], [q[:2], q[2:]],
+    )
+
   def test_legacy_greedy_and_joint_end_search(self):
     locator = create_locator("v2", **DIMS)
     head = locator.end_head
@@ -332,7 +476,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
       with self.subTest(version=version):
         locator = create_locator(version, **DIMS)
         head = locator.end_head
-        self.assertEqual(locator.end_cost_ratio, 0.005)
+        self.assertEqual(locator.end_cost_ratio, 0.0023)
         with (
           patch.object(head, "end_blocks", return_value=(blocks, ())),
           patch.object(head, "end_tokens", return_value=scores),
@@ -365,7 +509,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         locator = create_locator(version, **DIMS)
         head = locator.end_head
         self.assertEqual(locator.top_end_blocks, 1)
-        self.assertEqual(locator.end_cost_ratio, 0.005)
+        self.assertEqual(locator.end_cost_ratio, 0.0023)
         with (
           patch.object(head, "end_blocks", return_value=(block_scores, ())),
           patch.object(head, "end_tokens", side_effect=end_tokens) as tokens,

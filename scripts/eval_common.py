@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from copy_locator import VERSION_CHOICES
-from scripts.data.build_splits import CHAT_SOURCES, COPYGEN_DOMAINS
+from scripts.train.build_splits import CHAT_SOURCES, COPYGEN_DOMAINS
 
 DOMAINS = (*COPYGEN_DOMAINS, *CHAT_SOURCES)
 

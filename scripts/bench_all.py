@@ -15,8 +15,8 @@ from copy_locator import create_locator, generate_copy_locator
 from copy_locator.common import StageTracker
 from copygen import CopyGenHeads, generate_copygen
 from infer.decode.spec_decode import DecodeStats
-from scripts.data.build_splits import MAX_TOKENS, TOKEN_KEYS
-from scripts.data.dp import mark_interval
+from scripts.train.build_splits import MAX_TOKENS, TOKEN_KEYS
+from scripts.train.dp import mark_interval
 from scripts.eval_common import DOMAINS, parse_locator_pairs, read_rows
 
 def extract_eval_prompt(row):

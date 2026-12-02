@@ -150,8 +150,8 @@ class CandidateStart:
       min_start_prob = self.start_threshold
     return choose_class(logits, min_start_prob)
 
-  def start_logits(self, x, visible, positions, overlaps):
-    q = x[visible - 1]
+  def start_logits(self, x, visible, positions, overlaps, *, q=None):
+    q = x[visible - 1] if q is None else q
     valid = (positions >= 0) & (positions <= visible[:, None] - self.min_copy)
     values = x[positions.clamp_min(0).minimum(visible[:, None] - 1)]
     suffix = overlaps.to(x.dtype).log1p()[..., None]
@@ -161,21 +161,24 @@ class CandidateStart:
 
   @torch.no_grad()
   def locate(
-    self, x, candidates, h=None, summaries=None, *, start_kwargs=None,
+    self, x, candidates, h=None, summaries=None, *, start_kwargs=None, q=None,
     **thresholds,
   ):
     if not candidates:
       return None
     visible = x.new_tensor([len(x)], dtype=torch.long)
     positions, overlaps = x.new_tensor(candidates, dtype=torch.long).T
+    start_kwargs = start_kwargs or {}
+    if q is not None:
+      start_kwargs = {**start_kwargs, "q": q}
     logits = self.start_logits(
-      x, visible, positions[None], overlaps[None], **(start_kwargs or {}),
+      x, visible, positions[None], overlaps[None], **start_kwargs,
     )
     pick = self.choose_start(logits[0], overlaps, **thresholds)
     if not pick:
       return None
     left = positions[pick - 1 : pick]
-    end = self.predict_end(x, visible, left, h, summaries)
+    end = self.predict_end(x, visible, left, h, summaries, q=q)
     return candidates[pick - 1][0], end.item()
 
 class TwoStageEndHead(nn.Module):
@@ -210,8 +213,9 @@ class TwoStageEndHead(nn.Module):
     indices = indices[:, None, None].expand(-1, 1, values.shape[-1])
     return blocks.scatter(1, indices, values[:, None])
 
-  def end_blocks(self, x, h, visible, left, h_sums, h_maxes):
-    u = self.mlp_u(torch.cat((x[visible - 1], x[left]), dim=-1))
+  def end_blocks(self, x, h, visible, left, h_sums, h_maxes, *, q=None):
+    query = x[visible - 1] if q is None else q
+    u = self.mlp_u(torch.cat((query, x[left]), dim=-1))
     starts = torch.arange(len(h_sums), device=x.device) * BLOCK_SIZE
     lo = torch.maximum(left[:, None], starts)
     hi = torch.minimum(visible[:, None], starts + BLOCK_SIZE)
@@ -284,8 +288,9 @@ class TwoStageEndHead(nn.Module):
 
   def predict(
     self, x, h, visible, left, summaries, *, top_blocks=1, end_cost_ratio=None,
+    q=None,
   ):
-    scores, prefix = self.end_blocks(x, h, visible, left, *summaries)
+    scores, prefix = self.end_blocks(x, h, visible, left, *summaries, q=q)
     if end_cost_ratio is not None:
       return self._predict_throughput(
         h, visible, left, scores, prefix, top_blocks, end_cost_ratio,
@@ -374,13 +379,13 @@ class TwoStageLocator(FeatureEncoder):
     self.min_copy = min_copy
     self.end_head = TwoStageEndHead(d, d_span, min_copy)
 
-  def predict_end(self, x, visible, left, h=None, summaries=None):
+  def predict_end(self, x, visible, left, h=None, summaries=None, *, q=None):
     if h is None:
       h = self.end_head.span_features(x)
     if summaries is None:
       summaries = summarize_blocks(h)
     return self.end_head.predict(
       x, h, visible, left, summaries, top_blocks=self.top_end_blocks,
-      end_cost_ratio=self.end_cost_ratio,
+      end_cost_ratio=self.end_cost_ratio, q=q,
     )
 

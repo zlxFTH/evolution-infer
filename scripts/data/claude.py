@@ -30,7 +30,6 @@ def parse_claude(p):
     if role == "user":
       msgs.extend(user_msgs(blocks))
       continue
-    # 同一条助手消息可能分多次记录。
     mid = msg.get("id")
     m = by_id.get(mid)
     if m is None:
@@ -54,4 +53,4 @@ def parse_claude(p):
   return msgs
 
 if __name__ == "__main__":
-  run("Claude Code", parse_claude, "claude_code.jsonl")
+  run("Claude Code", parse_claude, "claude.jsonl", "claude")

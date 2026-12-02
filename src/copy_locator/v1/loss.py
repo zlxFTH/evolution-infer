@@ -1,7 +1,7 @@
 from ..common import BLOCK_SIZE
 from ..training import Anchors, ce, two_stage_end_losses
 
-def loss(locator, x, tokens, prompt_len, anchors):
+def loss(locator, x, tokens, prompt_len, anchors, *, candidates=None):
   batch = Anchors(x, anchors)
   targets = (batch.left // BLOCK_SIZE + 1).masked_fill(~batch.positive, 0)
   block_loss = ce(locator.start_blocks(x, batch.visible), targets)

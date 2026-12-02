@@ -19,7 +19,7 @@ from copy_locator.cache import token_ids
 from copy_locator.train import sample_anchors
 from scripts import bench_all
 from scripts.bench_all import extract_eval_prompt, sample_rows
-from scripts.data.build_splits import MAX_TOKENS
+from scripts.train.build_splits import MAX_TOKENS
 from scripts.eval_common import DOMAINS
 from scripts.eval_locator import evaluate_locator
 

@@ -54,4 +54,4 @@ def parse_codex(p):
   return msgs
 
 if __name__ == "__main__":
-  run("Codex", parse_codex, "codex.jsonl")
+  run("Codex", parse_codex, "codex.jsonl", "codex")
