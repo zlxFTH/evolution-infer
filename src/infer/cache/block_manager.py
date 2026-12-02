@@ -1,0 +1,37 @@
+from collections import deque
+
+from ..engine.sequence import Sequence
+
+class BlockManager:
+  def __init__(self, num_blocks: int, block_size: int, max_num_seqs: int):
+    self.block_size = block_size
+    self.free_block_ids: deque[int] = deque(range(num_blocks))
+    self.free_gdn_slots: deque[int] = deque(range(max_num_seqs))
+
+  def can_allocate(self, seq: Sequence) -> bool:
+    return (
+      bool(self.free_gdn_slots)
+      and len(self.free_block_ids) >= seq.num_blocks(self.block_size)
+    )
+
+  def allocate(self, seq: Sequence):
+    seq.gdn_slot = self.free_gdn_slots.popleft()
+    self.may_append(seq, 0)
+
+  def _blocks_to_append(self, seq: Sequence, num_tokens: int) -> int:
+    end = seq.num_tokens + num_tokens
+    return (end + self.block_size - 1) // self.block_size - len(seq.block_table)
+
+  def can_append(self, seq: Sequence, num_tokens: int = 1) -> bool:
+    return len(self.free_block_ids) >= self._blocks_to_append(seq, num_tokens)
+
+  def may_append(self, seq: Sequence, num_tokens: int = 1):
+    for _ in range(self._blocks_to_append(seq, num_tokens)):
+      seq.block_table.append(self.free_block_ids.popleft())
+
+  def deallocate(self, seq: Sequence):
+    self.free_block_ids.extend(seq.block_table)
+    self.free_gdn_slots.append(seq.gdn_slot)
+    seq.block_table.clear()
+    seq.gdn_slot = -1
+    seq.num_cached_tokens = 0

@@ -7,10 +7,10 @@ import time
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src")) # 0 的意思是插入在最前面避免重名
 
-from qwen import LLM
-from load import load_model
-from cache import Cache
 from constant_random import *
+from infer.cache.cache import Cache
+from infer.model.load import load_model
+from infer.model.qwen import LLM
 
 assert case >= 10
 test_case = 10
@@ -28,7 +28,10 @@ def check_correct(inputs, outputs_cache_off, outputs_cache_on):
 
     same = True
     for j in range(seq_len):
-      assert inputs[i]["id"] == outputs_cache_off[i][j]["id"] == outputs_cache_on[i][j]["id"] 
+      assert (
+        inputs[i]["id"] == outputs_cache_off[i][j]["id"]
+        == outputs_cache_on[i][j]["id"]
+      )
 
       out_off = outputs_cache_off[i][j]["logits"]
       out_on  = outputs_cache_on[i][j]["logits"]
@@ -55,13 +58,15 @@ def main():
   data_path  = root / "data" / "random"
   model_path = root / "model" / "qwen"
 
-  inputs = torch.load(data_path / "inputs.pt", map_location="cpu", weights_only=True)
+  inputs = torch.load(
+    data_path / "inputs.pt", map_location="cpu", weights_only=True,
+  )
 
   torch.set_default_dtype(torch.bfloat16)
   with torch.device("cuda"): # 用 with 临时切换到 gpu
     model = LLM()
   load_model(model, model_path)
-  
+
   with torch.inference_mode():
     def bench(mode: str, cache: Cache | None):
       torch.cuda.synchronize()
@@ -87,7 +92,9 @@ def main():
 
           next_id = logits[-1].argmax().unsqueeze(0)
           if cache is None:
-            positions = torch.cat((positions, positions.new_tensor([seq_len + j])))
+            positions = torch.cat((
+              positions, positions.new_tensor([seq_len + j]),
+            ))
             input_ids = torch.cat((input_ids, next_id))
           else:
             positions = positions.new_tensor([cache.seq_len])
@@ -101,7 +108,8 @@ def main():
       end = time.perf_counter()
       return outputs, end - beg
 
-    cache = Cache()
+    max_len = max(inputs[i]["token"].shape[0] for i in range(test_case)) * 2
+    cache = Cache(max_len)
     outputs_cache_off, t_off = bench("Cache Off", None)
     outputs_cache_on , t_on  = bench("Cache On", cache)
     check_correct(inputs, outputs_cache_off, outputs_cache_on)

@@ -1,34 +1,66 @@
 from collections import defaultdict
-from collections.abc import Sequence
 
 MIN_MATCH = 5
-MIN_COPY = 5
-
+MIN_COPY = 1
+MAX_CANDIDATES = 8
 
 class SuffixMatcher:
-  def __init__(self, ctx_ids: Sequence[int]):
-    self.ends = defaultdict(list)
-    for end, token in enumerate(ctx_ids, start=1):
-      self.ends[token].append(end)
-    self.lengths = {}
+  """在按段连续追加的可见上文中匹配后缀。
 
-  def append(self, token: int):
-    # 只有以新 token 结尾的匹配才可能延长上一步的后缀。
-    self.lengths = {end: 1 + self.lengths.get(end - 1, 0) for end in self.ends.get(token, ())}
+  ends 存储右开端点。
+  """
 
-  def best(self, min_match: int = MIN_MATCH) -> tuple[int, int | None]:
-    length, end = max(((length, end) for end, length in self.lengths.items()), default=(0, 0))
-    return (length, end) if length >= min_match else (0, None)
+  def __init__(self, ctx_ids=(), seg=0):
+    self.tokens: list[int] = []
+    self.segs: list[int] = []
+    self.ends: defaultdict[int, list[int]] = defaultdict(list)
+    self.seg_ends: list[int] = []
+    self.lengths: dict[int, int] = {}
+    self.longest = 0
+    self.cur_seg: int | None = None
+    self.add_segment(ctx_ids, seg)
 
+  def _start_segment(self, seg: int):
+    if seg != self.cur_seg:
+      self.cur_seg = seg
+      self.seg_ends.append(len(self.tokens))
+      self.lengths = {}
+      self.longest = 0
 
-def match(
-  ctx_ids: Sequence[int],
-  gen_ids: Sequence[int],
-  min_match: int = 2,
-) -> tuple[int, int | None]:
-  # 返回后缀最长匹配的长度和拷贝起点，长度相等取最靠后的匹配。
-  assert min_match >= 1
-  matcher = SuffixMatcher(ctx_ids)
-  for token in gen_ids:
-    matcher.append(token)
-  return matcher.best(min_match)
+  def _index(self, tok: int):
+    self.tokens.append(tok)
+    # A stage ID can recur in later turns; each run has its own end.
+    self.segs.append(len(self.seg_ends) - 1)
+    end = len(self.tokens)
+    self.ends[tok].append(end)
+    self.seg_ends[-1] = end
+
+  def add_segment(self, ctx_ids, seg: int):
+    for tok in ctx_ids:
+      self._start_segment(seg)
+      self._index(tok)
+
+  def append(self, tok: int, seg: int = 2):
+    self._start_segment(seg)
+    self.lengths = {
+      end: 1 + (
+        self.lengths.get(end - 1, 0)
+        if end >= 2 and self.segs[end - 1] == self.segs[end - 2] else 0
+      )
+      for end in self.ends.get(tok, ())
+    }
+    self.longest = max(self.lengths.values(), default=0)
+    self._index(tok)
+
+  def candidates(self, max_cands=MAX_CANDIDATES):
+    return sorted(
+      end for end, length in self.lengths.items()
+      if length == self.longest and end < self.seg_ends[self.segs[end - 1]]
+    )[:max_cands]
+
+  def fallback(self, tok: int, max_cands=MAX_CANDIDATES):
+    return [end - 1 for end in self.ends.get(tok, ())][:max_cands]
+
+  def slice_draft(self, start: int, max_len: int):
+    seg_end = self.seg_ends[self.segs[start]]
+    return self.tokens[start : min(start + max_len, seg_end)]

@@ -8,7 +8,9 @@ def main():
   model_path = root / "model" / "qwen"
   data_dir = root / "data" / "random"
 
-  inputs = torch.load(data_dir / "inputs.pt", map_location="cpu", weights_only=True)
+  inputs = torch.load(
+    data_dir / "inputs.pt", map_location="cpu", weights_only=True,
+  )
 
   model = Qwen3_5ForConditionalGeneration.from_pretrained(
     str(model_path),

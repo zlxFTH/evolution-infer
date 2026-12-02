@@ -1,462 +1,350 @@
-# Copy Locator 设计说明
+## Copy Locator
 
-> 对齐数据格式：`doc/1.md`（上下文按 `prompt -> cot -> output` 拼接，单调队列 DP 切分极长不交三元组 $(i, l, r)$，强制最小复制长度 $r - l \ge k$，默认 $k = 5$）
+### V0. 原始构想
 
-## 核心思路
+先找 $l$，再找 $r$，避免直接枚举 $O(T^2)$ 个 $[l, r)$ 区间，写成条件概率的形式是
+$$
+P(l, r \mid x_{\le t}) = P(l \mid x_{\le t}) \cdot P(r \mid l, x_{\le t}) \nonumber
+$$
+Step 1. 
 
-当前上下文共有 $T$ 个 token，大模型刚算完 $T - 1$，其 `lm_head` 已免费给出位置 $T$ 的目标采样分布，可直接按当前解码策略（温度采样或贪心解码）采样确定位置 $T$ 的首词 $t_0$。
-
-Copy Locator 在这一刻介入判断：接下来从位置 $T$ 开始，能否直接从 $[0, T)$ 中整段复制某个区间 $[l, r)$（下文为了方便，改为左闭右闭区间，$[l, e = r - 1]$），满足 $0 \le l \le T - k$ 且 $l + k - 1 \le e \le T - 1$。
-
-【这段看不懂】
-
-为兼顾起点冷启动消歧精度与任意长度终点定位效率，整体采用 **“同首词候选池 + 正逆向解耦特征选起点 $l$ $\to$ 按 $32$ 词分块两级纯净区间定终点 $e$”** 的三步架构：
-
-```text
-27B 四层隐状态 (Layer 3, 19, 47, 63) + 由 logits_{T-1} 采样确定的首词 t_0
-        │
-        ▼
-  正向词特征 X [T, 512] ──┬──► 逆向 RoPE 前缀和 F [T+1, 256] ──► 右看窗口特征 Y_l (W = 256, O(1) 区间差)
-                          │
-                          ├──► ① 选精确起点 l 或 NO_COPY：StartIndex 筛 tokens[l] == t_0 候选池，
-                          │      拼接 [q, X_l, Y_l, ln(1 + ov)] 经 GatedMLP 打分 (正逆向严格分离)
-                          ▼
-                 区间词特征 H [T, 256] (前缀和 + 前缀最大值聚合纯净区间 [l .. e])
-                          │
-                          ├──► ② 选终点块 m_r：看 [前置必经段 + 候选块纯净切片 + 块边界]  (原生支持 m_r = m_l 同块)
-                          └──► ③ 块 m_r 内选 e：看 [纯净区间 [l, e] + 停手边界 (H_e, H_{e+1})] ──► 输出 [l, e + 1)
-```
-
-四个核心设计原则：
-
-1. **统一用门控非线性块 $\mathrm{GatedMLP}$（`RMSNorm + SwiGLU`），彻底去掉裸点乘**：不再对未对齐的查询与候选直接做 $q \odot k$ 或内积，而是拼接异构特征 $z$ 后经 `RMSNorm` 送入与 `src/qwen.py` 同构的 `SwiGLU` 门控网络（$W_{\text{gate}}$ 与 $W_{\text{up}}$ 先将不同来源特征独立投影到对齐子空间再做门控相乘，在找起点 $l$ 时充当跨空间特征匹配器，在定终点 $e$ 时充当“当前任务意图开关 $\times$ 区间断点检测器”）：
-2. **起点表征正逆向严格分离（正向 $X_l$ 看左上下文，逆向 $Y_l$ 看右窗口 $W = 256$）**：因果底座在位置 $l$ 的正向隐状态 $X_l$ 只能看见 $\le l$ 的历史，遇到多处共享长公共前缀、在后续位置才分叉的相似段落时会失明。为此引入无衰减 RoPE 前缀和构造右看窗口特征 $Y_l$（覆盖 $[l,\, \min(l + W, T))$，$W = 256$），且**绝不与 $X_l$ 相加混用**，而是独立拼接为 $[q,\, X_l,\, Y_l,\, \ln(1 + \text{ov}_l)]$，分别对齐“左侧来龙去脉”与“右侧即将吐出的词序”。
-3. **定终点只看 $[l, e]$ 的纯净区间内容与停手边界，与长度/距离完全解耦**：一旦定下 $l$，在何处停止复制只取决于“$[l, e]$ 里抄了什么、内部有没有跨过断点、以及紧挨着的下一词 $e + 1$ 是不是转义/待改边界”，与复制长度是 $5$ 个词还是 $2500$ 个词无关，不引入距离偏置或标量长度回归（也不向终点分支注入固定窗口的 $Y_l$，防止 $e - l < W$ 时混入 $> e$ 的区间外噪声）。
-4. **均值 + 通道极值组成纯净区间算子 $\phi(a, b)$，原生支持同块定位（$m_r = m_l$）**：只求均值会把长区间内单个换行/围栏断点稀释为 $1/L$；同时保留均值与通道级最大值，既刻画整体语义又 $100\%$ 保留内部任意断点信号，并在同块情形下严格截掉块内 $< l$ 的无关前缀。
-
-全模型统一使用的基础门控算子定义为：
-
-$$\mathrm{GatedMLP}(z) = W_{\text{down}}\Big(\mathrm{SiLU}\big(W_{\text{gate}}\,\mathrm{RMSNorm}(z)\big) \odot \big(W_{\text{up}}\,\mathrm{RMSNorm}(z)\big)\Big)$$
-
-【这段看不懂】
-
----
-
-
-
-
-
-从冻结的 `Qwen3.8-27B`（共 $64$ 层，hidden_state 维度 $d_{\text{model}} = 5120$）抽取第 $3, 19, 47, 63$ 层 hidden_state $h^{(n)}_j \in \mathbb{R}^{5120}$。
-
-对每个可见位置 $j \in \{0, \dots, T - 1\}$，四层特征经 Norm 后通过投影矩阵 $P_n \in \mathbb{R}^{512 \times 5120}$ 降维相加，叠加上下文阶段信息 $E_{\text{seg}}(s_j)$（$s_j \in \{0\text{: prompt},\, 1\text{: cot},\, 2\text{: output}\}$），再经 $\mathrm{RMSNorm}_x$ 得到正向词特征 $X_j$。
-
-同时，对当前生成位置 $T - 1$，生成一个查询特征 $q$。$q$ 不使用 $P_n$，而是用专门的查询投影矩阵 $Q_n \in \mathbb{R}^{512 \times 5120}$ 独立提取查询语义得到 $q$：
+从权重固定的主模型取第 3 / 19 / 47 / 63 层 hidden_state 在位置 $i$ 的向量 $h_i^{(k)}$，每层先做 RMSNorm，再用不带 bias 的矩阵 $W_k$ 压到 $d = 512$ 维后相加，再加上代表该 token 所属段 $a_i$（prompt / cot / output）的向量，然后做一次 RMSNorm 得到 $X_i$，推理时只用计算并缓存新位置。
 
 $$
-X_j = \mathrm{RMSNorm}_x\!\left(\sum_{n \in \{3, 19, 47, 63\}} P_n \, \mathrm{RMSNorm}_n\!\big(h^{(n)}_j\big) + E_{\text{seg}}(s_j)\right) \in \mathbb{R}^{512}, \qquad 0 \le j < T
+X_i = \mathrm{RMSNorm}_{\text{out}}\!\left(\sum_{k\in\{3,19,47,63\}} W_k\,\mathrm{RMSNorm}_k(h_i^{(k)}) + \mathrm{seg\_emb}(a_i)\right) \nonumber
+$$
+
+通用打分模块 GatedMLP：输入 $v$ 先做一次 RMSNorm，结果分别乘两个矩阵，一路再过 SiLU，另一路直接用，两路结果逐项相乘，最后再乘一个矩阵降到所需维数，三次矩阵乘法都不加 bias，$\odot$ 表示逐项相乘。
+
+$$
+\mathrm{SiLU}(x) = x \cdot \sigma(x) = \frac{x}{1 + e^{-x}} \nonumber
 $$
 
 $$
-q = \mathrm{RMSNorm}_q\!\left(\sum_{n \in \{3, 19, 47, 63\}} Q_n \, \mathrm{RMSNorm}_n\!\big(h^{(n)}_{T-1}\big) + E_{q,\text{seg}}(s_{T-1})\right) \in \mathbb{R}^{512}
+\mathrm{GatedMLP}(v) = W_{\text{down}}\Big(\mathrm{SiLU}(W_{\text{gate}}\,\mathrm{RMSNorm}(v)) \odot (W_{\text{up}}\,\mathrm{RMSNorm}(v))\Big) \nonumber
 $$
 
-- $X_l$ 专注于提供 $l$ 自己和左侧序列的语义信息。
-- $q$ 专注于提供当前位置的检索意图和接下来准备生成的内容规划。
+Step 2. 
 
-### 1.2 无衰减 RoPE 前缀和逆向注意力特征 $Y_l$（窗口 $W = 256$）
+给起点打分 Start Head：把最新一步的向量 $q = X_{t-1}$、候选起点的向量 $X_l$ 和 $\ln(1 + \text{overlap}_l)$ 拼起来打分，其中 $\text{overlap}_l$ 是从当前位置和候选起点各往左数时连续相同的 token 数，再用 $q$、候选分数的最大值和平均值给不复制选项 NO_COPY 打分， `;` 表示拼接。
+$$
+s_l = \mathrm{GatedMLP}_{\text{start}}\big([q;\ X_l;\ \ln(1 + \text{overlap}_l)]\big) \nonumber
+$$
 
-为使候选起点 $l$ 能够以严格 $O(1)$ 均摊开销“向右看清”后续生成的词序（类似保序多项式滚动哈希，同时彻底规避指数衰减系数 $\gamma^t$ 在 `float32` 前缀相减时的浮点下溢），采用**无衰减多频 RoPE 旋转前缀和**：
+$$
+s_{\text{no\_copy}} = \mathrm{GatedMLP}_{\text{no\_copy}}\Big([q;\ \max_l s_l;\ \operatorname*{mean}_l s_l]\Big) \nonumber
+$$
 
-**（1）线性投影与旋转编码**：将每个位置的正向特征投影为逆向值向量 $V_j = W_{\text{rev}}\, X_j \in \mathbb{R}^{d_r}$（取 $d_r = 256$，无偏置），将 $256$ 个通道两两配对为 $128$ 个二维旋转平面，频率设为 $\theta_c = 10000^{-2c / d_r}\ (c = 0, \dots, 127)$。记位置 $t \in \mathbb{Z}$ 处的正交旋转算子 $\mathrm{RoPE}(v,\, t) \in \mathbb{R}^{256}$ 为：
+把 $M$ 个候选起点和 NO_COPY 的分数一起过 softmax，如果没有候选、最高概率对应 NO_COPY，或最高概率低于触发阈值，就只生成一个 token，否则选概率最高的起点。
 
-$$\begin{bmatrix} \mathrm{RoPE}(v, t)_{2c} \\ \mathrm{RoPE}(v, t)_{2c+1} \end{bmatrix} = \begin{bmatrix} \cos(t\theta_c) & -\sin(t\theta_c) \\ \sin(t\theta_c) & \cos(t\theta_c) \end{bmatrix} \begin{bmatrix} v_{2c} \\ v_{2c+1} \end{bmatrix}$$
+$$
+P = \mathrm{softmax}\big([s_{\text{no\_copy}},\ s_{l_1},\ s_{l_2},\ \dots,\ s_{l_M}]\big) \nonumber
+$$
+Step 3.
 
-**（2）顺向维护 `float32` 前缀和表 $F$（每步增量 $O(1)$）**：
+给终点打分 End Head：选出起点 $l$ 后，先把 $q$ 和 $X_l$ 拼起来算出 $d$ 维向量 $u$（默认 $d = 512$），再对每个长度至少为 min_copy 的可见区间 $[l, r)$，把 $u$、区间内向量的均值和逐维取最大值、区间首尾两个 token 的向量拼起来打分，取分数最高的终点 $r^*$，把 $[l, r^*)$ 里的 token 当作草稿交给主模型并行验证。
+$$
+u = \mathrm{GatedMLP}_u([q;\ X_l]), \qquad \mu_{l,r} = \frac{1}{r-l}\sum_{i=l}^{r-1} X_i, \qquad m_{l,r} = \max_{l\le i<r} X_i \nonumber
+$$
 
-$$F(0) = 0 \in \mathbb{R}^{256}, \qquad F(t + 1) = F(t) + \mathrm{RoPE}(V_t,\, t), \qquad 0 \le t < T$$
+$$
+e_{l,r} = \mathrm{GatedMLP}_{\text{end}}([u;\ \mu_{l,r};\ m_{l,r};\ X_l;\ X_{r-1}]), \qquad r^* = \underset{l+\text{min\_copy}\le r\le t}{\arg\max}\ e_{l,r} \nonumber
+$$
 
-由于正交旋转模长恒为 $1$（$\|\mathrm{RoPE}(V_t, t)\|_2 = \|V_t\|_2$），即使到 $T = 16384$，前缀和幅值也仅为 $\sim \sqrt{T} \approx 128$，在 `float32` 下无任何下溢或灾难性抵消（实测 $T = 16384$ 处相对误差仅 $8.3 \times 10^{-7}$）。
+Step 4.
 
-**（3）候选点 $O(1)$ 区间作差与相位归零得到 $Y_l$**：对任意候选起点 $l < T$，取可见边界内右窗口终点 $b_l = \min(l + W,\, T)$（固定 **$W = 256$**），做一次前缀差并施加逆旋转 $-l$ 将相对位移 $j - l$ 归零：
+样本抽样：将每个极长复制区间末尾的 4 个位置（剩余长度 $< 5$）ban 掉，既不当正样本也不当负样本，从剩余生成位置中抽取。
 
-$$Y_l = \frac{1}{\sqrt{b_l - l}}\,\mathrm{RoPE}\!\Big(F(b_l) - F(l),\ -l\Big) = \frac{1}{\sqrt{b_l - l}}\sum_{j = l}^{b_l - 1} \mathrm{RoPE}\!\big(V_j,\ j - l\big) \in \mathbb{R}^{256}$$
+- 正样本（45% = 35% + 10%）：把每个极长复制区间里剩余复制长度 $\ge 5$ 的位置都列为候选，总样本 35% 从极长复制区间开头前 5 个位置中抽取，10% 从剩余候选抽取，让模型学会在开头及时开始复制，也能在中断后接着复制。
+- 极难负样本（35%）：只从每个极长复制区间复制结束后的第 1 个位置抽样，这些位置的左侧刚连续匹配了一长段，模型容易多抄，提高这类样本的比例，让模型学会在复制边界及时停下。
+- 普通负样本（20%）：除去上述所有讨论过的位置，从剩余候选中抽样，让模型识别平时不该复制的语境。
 
-> **为何根据隐藏层维度 $d = 512$ 选定 $W = 256$（$= d / 2$）**：
-> - **子空间容量与信噪比定律**：在隐藏层维度 $d = 512$、逆向窗口维度 $d_r = 256$ 下，查询向量 $q$ 与逆向特征 $Y_l$ 对齐的有效匹配子空间自由度上限为 $d_{\text{eff}} = d_r = 256$。无衰减叠加 $W$ 个词时，区分两处仅相差 $\Delta$ 个词的候选信噪比满足 $z \approx \sqrt{\Delta \cdot d_{\text{eff}} / W}$：$W = 256$ 保证每个窗口词分到约 $1.0$ 个有效自由度，既能跨过真实代码/文档 $50 \sim 150$ 词的公共样板头抓出约 1 行（$\Delta \ge 9$ 词，$z \ge 3\sigma$）的后续分叉，又不会像 $W = 512$（$0.5$ 维/词）那样发生严重零空间混叠与跨段串扰。
-> - **投机验证损益不对称性**：若两处候选连续 $\ge 256$ 个词完全相同、直到第 $256+$ 个词才分叉，即便挑中另一副本，底座并行验证也会单步无损收下全部 $256+$ 个相同前缀词并给出修正词，加速收益已完全吃满，无需牺牲近中距微改分辨力去盲目拉大窗口。
+Training Loss 设计
 
-### 1.3 区间专用词特征 $H$ 与纯净区间算子 $\phi(a, b)$
+> Cross Entropy 用来衡量真实分布 $Q$ 与模型预测分布 $P$ 的差异，单选任务下真实分布 $Q$ 只在标准答案 $y^*$ 处取 1、其余选项均为 0，因此式子直接化简为 $-\ln P(y^*)$。
+> $$
+> H(Q, P) = -\sum_{c} Q(c) \ln P(c) \nonumber
+> $$
 
-在定终点阶段，通过 $\mathrm{GatedMLP}_{\text{span}}$ 将每个词映射为专用于跨度表示的 $d_{\text{span}} = 256$ 维特征（各通道分别提取语义内容与换行、引号、括号闭合、代码缩进、转义符等边界信号）：
 
-$$H_j = \mathrm{GatedMLP}_{\text{span}}(X_j) \in \mathbb{R}^{256}, \qquad 0 \le j < T$$
+- 起点头和终点头都用 Cross Entropy，所有抽样位置都计算起点损失 $\mathcal{L}_{\text{start}}$，正样本的目标 $y^*$ 是对应的真实起点 $l^*$，负样本的目标 $y^*$ 是 NO_COPY。
 
-另设可学习的上下文末尾哨兵向量 $h_{\text{eos}} \in \mathbb{R}^{256}$，记扩展序列 $\tilde{H}_j = H_j\ (j < T)$，$\tilde{H}_T = h_{\text{eos}}$。
+$$
+\mathcal{L}_{\text{start}} = -\ln P(y^*) = -\ln \frac{\exp(s_{y^*})}{\exp(s_{\text{no\_copy}}) + \sum_{l} \exp(s_l)} \nonumber
+$$
 
-对任意闭区间 $[a, b]$（$0 \le a \le b < T$），定义其**纯净区间特征** $\phi(a, b) \in \mathbb{R}^{512}$ 为区间均值与通道级最大值的拼接：
+- 只在正样本位置额外计算终点损失 $\mathcal{L}_{\text{end}}(r \mid l^*)$，训练时直接把真实起点 $l^*$ 输入终点头，避免起点预测错误干扰终点学习，负样本不计算终点损失。
 
-$$\mu(a, b) = \frac{1}{b - a + 1}\sum_{j = a}^{b} H_j \in \mathbb{R}^{256}, \qquad \omega(a, b) = \max_{a \le j \le b} H_j \in \mathbb{R}^{256}, \qquad \phi(a, b) = \big[\mu(a, b),\, \omega(a, b)\big] \in \mathbb{R}^{512}$$
+$$
+\mathcal{L}_{\text{end}}(r \mid l^*) = -\ln P(r^* \mid l^*) = -\ln \frac{\exp(e_{l^*, r^*})}{\sum_{r} \exp(e_{l^*, r})} \nonumber
+$$
 
-$\mu(a, b)$ 与 $\omega(a, b)$ 严格只依赖 $[a, b]$ 内部 token，数值尺度与区间长度完全无关，且均可借助前缀和 `cumsum` 与前缀最大值 `cummax` 在 $O(1)$ 均摊时间内并行算出。
+$$
+\mathcal{L} = \mathcal{L}_{\text{start}}(\text{NO\_COPY} \cup \{l\}) + \mathbb{I}[\text{copy}] \cdot \mathcal{L}_{\text{end}}(r \mid l^*) \nonumber
+$$
 
----
+### V1：l, r 分块定位
 
-## 2. 三步定位流程
+V0 对于起终点的计算压到了两次 $O(T)$ 扫描，避开了 $O(T^2)$，但在长上下文下每步仍要对全部历史位置跑两遍 GatedMLP，推理开销过大。
 
-打分与分类全程在 `float32` 下计算。由最小复制长度 $r - l \ge k$（$k = 5$），合法起点与末尾词下标须满足：
+思考一下人类在编写 word 文档时是怎么复制的：先找到大致页码大致段落再找精确位置。
 
-$$0 \le l \le T - k, \qquad l + k - 1 \le e \le T - 1$$
+于是我希望仿照这个思路在 V1 设计一种分块定位 $l, r$ 的方法：每 $32$ 个 token 分成一个块，先定位到 $l$ 所在块，再在这 $32$ 个 token 里面，选出 $l$。定位 $r$ 同理。
 
-### ① 同首词候选池筛选精确起点 $l$ 或 $\text{NO\_COPY}$（$C + 1$ 分类，$C \le K$）
+下面只写与 V0 不同的改动。
 
-利用刚从底座目标分布采样确定的首词 $t_0 \sim p_{\text{target}}(\cdot \mid x_{<T})$，通过倒排索引 `StartIndex` 在可见历史中直接检出满足 $\text{tokens}[l] = t_0$ 且 $0 \le l \le T - k$ 的候选位置，计算每个候选左侧与当前位置 $T$ 左侧的最长公共后缀长度 $\text{ov}_l$，按 $(\text{ov}_l,\, l)$ 降序保留前 $C$ 个候选（上限 $K = 128$）：
+Step 1. Start Head
 
-$$\mathcal{C} = \big\{(l_1, \text{ov}_1),\, \dots,\, (l_C, \text{ov}_C)\big\}, \qquad 0 \le C \le K$$
+将可见前缀 $[0, t)$ 按 32 个 token 切块，第 $b$ 块覆盖 $I_b = [32b,\ \min(32(b+1), t))$。推理时增量缓存每块中 $X_i$ 的和与逐维最大值，尾块在 $t$ 处截断以防未来信息泄漏。用块和除以可见 token 数得到均值 $\bar{X}_b$，逐维最大值记为 $M_b$。
 
-若 $T < k$ 或 $C = 0$（上文从未出现合法同首词），零 GPU 开销直接返回 $\text{NO\_COPY}$。
+$$
+\bar{X}_b = \frac{1}{|I_b|}\sum_{i \in I_b} X_i, \qquad M_b = \max_{i \in I_b} X_i \nonumber
+$$
 
-当 $C \ge 1$ 时，对每个候选 $l_j$（$j = 1, \dots, C$）拼入查询向量 $q$、正向特征 $X_{l_j}$、逆向窗口特征 $Y_{l_j}$ 与对数左重合特征 $\ln(1 + \text{ov}_j)$（共 $512 + 512 + 256 + 1 = 1281$ 维）：
+第一级：记满足 $32b \le t - \text{min\_copy}$ 的可见块集合为 $\mathcal{B}_l$。若无合法块，则 NO_COPY 是唯一选项，概率为 1，此时只生成 1 个 token。否则令 $q = X_{t-1}$，给合法块打分，将非法块分数置为 $-\infty$，再仅用合法块分数的最大值和均值给 NO_COPY 打分。
+$$
+\begin{aligned}
+s^{\text{blk}}_b &= \mathrm{GatedMLP}_{\text{start\_blk}}\big([q;\ \bar{X}_b;\ M_b]\big), \qquad b \in \mathcal{B}_l, \\
+s_{\text{no\_copy}} &= \mathrm{GatedMLP}_{\text{no\_copy}}\Big([q;\ \max_{b \in \mathcal{B}_l} s^{\text{blk}}_b;\ \operatorname*{mean}_{b \in \mathcal{B}_l} s^{\text{blk}}_b]\Big).
+\end{aligned} \nonumber
+$$
 
-$$s_j = \mathrm{GatedMLP}_{\text{start}}\!\Big(\big[q,\, X_{l_j},\, Y_{l_j},\, \ln(1 + \text{ov}_j)\big]\Big) \in \mathbb{R}^1, \qquad j = 1, \dots, C$$
+对 NO_COPY 和各块的分数一起做 softmax，记 $P^{\text{blk}}_b$ 为块 $b$ 对应的概率。若最高概率对应 NO_COPY，或最高概率低于触发阈值，就只生成 1 个 token，否则选出起点块 $b_l^*$。
 
-取候选最高分 $s_{\max} = \max_{1 \le j \le C} s_j$ 与均分 $s_{\text{mean}} = \frac{1}{C}\sum_{j=1}^C s_j$，送入 $\mathrm{GatedMLP}_{\text{no}}$（输入 $512 + 2 = 514$ 维）计算不复制分数 $s_{\text{no}}$，拼成第 ① 步 logits：
+$$
+P^{\text{blk}} = \mathrm{softmax}\big([s_{\text{no\_copy}},\ s^{\text{blk}}_0,\ s^{\text{blk}}_1,\ \dots]\big), \qquad b_l^* = \underset{b \in \mathcal{B}_l}{\arg\max}\ P^{\text{blk}}_b \nonumber
+$$
 
-$$s_{\text{no}} = \mathrm{GatedMLP}_{\text{no}}\!\big([q,\, s_{\max},\, s_{\text{mean}}]\big), \qquad z^{(1)} = [s_{\text{no}},\, s_1,\, \dots,\, s_C] \in \mathbb{R}^{C+1}$$
+第二级：在选中的块 $b_l^*$ 内，逐个给满足 $32b_l^* + o \in I_{b_l^*}$ 且 $32b_l^* + o \le t - \text{min\_copy}$ 的偏移 $o \in \{0, \dots, 31\}$ 打分，取分数最高的位置为精确起点 $l^*$。
+$$
+\begin{aligned}
+s^{\text{tok}}_{b_l^*, o} &= \mathrm{GatedMLP}_{\text{start\_tok}}\big([q;\ X_{32b_l^* + o}]\big), \\
+o_l^* &= \underset{32b_l^* + o \in I_{b_l^*},\ 32b_l^* + o \le t - \text{min\_copy}}{\arg\max}\ s^{\text{tok}}_{b_l^*, o}, \qquad l^* = 32b_l^* + o_l^*.
+\end{aligned} \nonumber
+$$
 
-记类别概率 $p^{(1)} = \mathrm{softmax}\big(z^{(1)}\big)$，最优选 $\hat{c} = \arg\max z^{(1)}$：
-- 若 $\hat{c} = 0$ 或置信度 $p^{(1)}_{\hat{c}} < \tau_{\text{start}}$（默认 $\tau_{\text{start}} = 0.6$）：当前步不复制，返回 $\text{NO\_COPY}$；
-- 否则选中精确起点 $l = l_{\hat{c}}$。
+Step 2. End Head
 
-### ② 基于块间纯净区间特征，选终点块 $m_r$（$M$ 分类，支持同块）
+推理时取 $l = l^*$。起点所在块从 $l$ 开始，尾块在 $t$ 处截断，这两个块按截断后的区间重新统计，中间完整块直接读取缓存。右边界 $t$ 处约定 $X_t = x_{\text{eos}}$，其中 $x_{\text{eos}}$ 是可学习的 $d$ 维向量，不读取位置 $t$ 的 token。
 
-确定精确起点 $l$ 后（所在块 $m_l = \lfloor l / 32 \rfloor$，总块数 $M = \lceil T / 32 \rceil$），先将当前状态与起点正向特征融合为任务起点意图向量：
+$$
+\begin{aligned}
+u &= \mathrm{GatedMLP}_u([q;\ X_l]) \in \mathbb{R}^{512}, \\
+[lo_b, hi_b) &= [\max(l, 32b),\ \min(t, 32(b+1))).
+\end{aligned} \nonumber
+$$
 
-$$u = \mathrm{GatedMLP}_u\!\big([q,\, X_l]\big) \in \mathbb{R}^{256}$$
+第一级：记满足 $lo_b < hi_b$ 且 $hi_b \ge l + \text{min\_copy}$ 的合法块集合为 $\mathcal{B}_r$。对非空区间 $[a,c)$，记 $S_{a,c}$ 和 $M_{a,c}$ 为 $X_i$ 的区间和与逐维最大值，空区间的和为零、逐维最大值为 $-\infty$。对每个合法块，分别拼接块前区间 $[l, lo_b)$ 和块内区间 $[lo_b, hi_b)$ 的均值与逐维最大值，得到 $\text{before}_b$ 和 $\text{block}_b$，若 $lo_b = l$ 则用可学习向量 $\phi_{\text{same}}$ 代替 $\text{before}_b$。
 
-终点块最小合法块号为 $m_{\min} = \lfloor (l + k - 1) / 32 \rfloor$（当 $l \bmod 32 \le 32 - k$ 时 $m_{\min} = m_l$，即起点与终点可落在同一块内）。对任意候选块 $m \in \{m_l, \dots, M - 1\}$，其从 $l$ 起算的块内合法切片范围为：
+$$
+\begin{aligned}
+S_{a,c} &= \sum_{i=a}^{c-1} X_i, \qquad M_{a,c} = \max_{a \le i < c} X_i, \\
+\text{before}_b &=
+\begin{cases}
+\phi_{\text{same}}, & lo_b = l, \\
+[\tfrac{S_{l,lo_b}}{lo_b-l};\ M_{l,lo_b}], & lo_b > l,
+\end{cases} \\
+\text{block}_b &= [\tfrac{S_{lo_b,hi_b}}{hi_b-lo_b};\ M_{lo_b,hi_b}].
+\end{aligned} \nonumber
+$$
 
-$$a_m = \max(l,\, 32m), \qquad b_m = \min\big(32(m + 1),\, T\big) - 1$$
+将 $u$、这两组统计量和块的左右边界向量拼接打分，取分数最高的终点块 $b_r^*$。
 
-将从 $l$ 到块 $m$ 的纯净区间拆解为 **“前置必经段 + 候选块自身切片 + 块首尾边界”** 三部分：
+$$
+e^{\text{blk}}_b = \mathrm{GatedMLP}_{\text{r\_chunk}}\big([u;\ \text{before}_b;\ \text{block}_b;\ X_{lo_b};\ X_{hi_b}]\big), \qquad b_r^* = \underset{b \in \mathcal{B}_r}{\arg\max}\ e^{\text{blk}}_b \nonumber
+$$
 
-1. **前置必经段特征 $\phi_{\text{pre}}(m) \in \mathbb{R}^{512}$**：
-   - 当 $m = m_l$（**同块情形**）：前置为空，取可学习的同块标识向量 $\phi_{\text{same}} \in \mathbb{R}^{512}$；
-   - 当 $m > m_l$（**跨块情形**）：取 $\phi(l,\, 32m - 1)$。若真实终点落在块 $m$，前置区间 $[l,\, 32m - 1]$ 必须完整无断点；一旦更早的块已出现断点，$\omega(l,\, 32m - 1)$ 会直接否决后续所有块。
-2. **候选块纯净切片 $\phi_{\text{blk}}(m) = \phi(a_m,\, b_m) \in \mathbb{R}^{512}$**：同块时 $a_{m_l} = l$，只聚合 $[l,\, b_{m_l}]$，严格排除块内 $< l$ 的前缀噪声。
-3. **块首尾边界特征 $[H_{a_m},\, \tilde{H}_{b_m + 1}] \in \mathbb{R}^{512}$**：兼顾刚好停在块末 $b_m$、断点词落在下一块开头 $b_m + 1$ 的边界情况。
+第二级：对选中块 $b = b_r^*$ 内的候选末词 $p = 32b + o$，将块前的前缀和、前缀最大值与块内累积到 $p$ 的和、逐维最大值合并，得到精确区间 $[l, p]$ 的均值与逐维最大值。
 
-拼接成 $1792$ 维向量计算第 ② 步 logits（$m < m_{\min}$ 置为 $-\infty$）：
+$$
+\text{span}_{l,p} = \left[\frac{S_{l,lo_b} + S_{lo_b,p+1}}{p-l+1};\ \max\big(M_{l,lo_b},\ M_{lo_b,p+1}\big)\right] \nonumber
+$$
 
-$$z^{(2)}_m = \begin{cases} \mathrm{GatedMLP}_{r,\text{chunk}}\!\Big(\big[u,\, \phi_{\text{pre}}(m),\, \phi_{\text{blk}}(m),\, H_{a_m},\, \tilde{H}_{b_m + 1}\big]\Big), & m \ge m_{\min} \\ -\infty, & m < m_{\min} \end{cases}$$
+将 $u$、$\text{span}_{l,p}$、$X_p$ 和 $X_{p+1}$ 拼接逐位打分，只比较满足 $lo_b \le p < hi_b$ 且 $l + \text{min\_copy} - 1 \le p < t$ 的候选。取分数最高的末词后一位作为右端点 $r^*$，将 $[l^*, r^*)$ 交给主模型并行验证。
 
-选出终点块：
+$$
+\begin{aligned}
+e^{\text{tok}}_{b_r^*, o} &= \mathrm{GatedMLP}_{\text{r\_tok}}\big([u;\ \text{span}_{l,p};\ X_p;\ X_{p+1}]\big), \\
+o_r^* &= \underset{lo_b \le p < hi_b,\ l + \text{min\_copy} - 1 \le p < t}{\arg\max}\ e^{\text{tok}}_{b_r^*, o}, \qquad r^* = 32b_r^* + o_r^* + 1.
+\end{aligned} \nonumber
+$$
 
-$$m_r = \arg\max_{0 \le m < M} z^{(2)}_m$$
+Training Loss 设计
 
-### ③ 基于精确 $[l, e]$ 纯净区间特征，在块 $m_r$ 内选末尾词 $e$（$32$ 分类）
+联合训练 4 项 Cross Entropy。所有抽样位置都计算起点块损失 $\mathcal{L}_{\text{start\_blk}}$，正样本目标为真实起点块 $b_l^*$，负样本目标为 NO_COPY。训练时 $l^*, r^*$ 表示真实边界，真实块和块内目标由以下公式得到。
 
-选中终点块 $m_r$ 后，记块内起点 $a_r = \max(l,\, 32 m_r)$、终点 $b_r = \min(32(m_r + 1),\, T) - 1$。复用第 ② 步已算出的前置聚合量（$m_r > m_l$ 时为 $[l,\, 32 m_r - 1]$ 的和与最大值）与块内切片 $[a_r,\, b_r]$ 的前缀 `cumsum` / `cummax` 合并，即可并行得到块内每个位置 $e = 32 m_r + t \in [a_r,\, b_r]$ 的精确纯净区间特征 $\phi(l, e) \in \mathbb{R}^{512}$。
+$$
+\begin{aligned}
+b_l^* &= \lfloor l^*/32 \rfloor, \qquad o_l^* = l^* \bmod 32, \\
+b_r^* &= \lfloor (r^*-1)/32 \rfloor, \qquad o_r^* = (r^*-1) \bmod 32.
+\end{aligned} \nonumber
+$$
 
-再拼上停手交界处的两个词 $[H_e,\, \tilde{H}_{e + 1}]$（最后被复制的词 $H_e$ 与紧随其后第一个不复制的词 $\tilde{H}_{e + 1}$），共 $1280$ 维送入 $\mathrm{GatedMLP}_{r,\text{tok}}$：
+只在正样本位置额外计算块内起点、终点块和块内终点损失。训练时终点头输入真实起点 $l^*$，块内定位分别使用真实块 $b_l^*$ 和 $b_r^*$（teacher forcing），不依赖前一级的预测。记 $P^{\text{start\_tok}}$、$P^{\text{end\_blk}}$ 和 $P^{\text{end\_tok}}$ 分别为对应分数在各自合法候选上做 softmax 后得到的分布，$y_l^*$ 为起点块分类目标。
 
-$$z^{(3)}_t = \begin{cases} \mathrm{GatedMLP}_{r,\text{tok}}\!\Big(\big[u,\, \phi(l, e),\, H_e,\, \tilde{H}_{e + 1}\big]\Big), & l + k - 1 \le 32 m_r + t < T \\ -\infty, & \text{otherwise} \end{cases}$$
+$$
+\begin{aligned}
+\mathcal{L}_{\text{start\_blk}} &= -\ln P^{\text{blk}}(y_l^*), \\
+\mathcal{L}_{\text{start\_tok}} &= -\ln P^{\text{start\_tok}}(o_l^* \mid b_l^*), \\
+\mathcal{L}_{\text{end\_blk}} &= -\ln P^{\text{end\_blk}}(b_r^* \mid l^*), \\
+\mathcal{L}_{\text{end\_tok}} &= -\ln P^{\text{end\_tok}}(o_r^* \mid l^*, b_r^*).
+\end{aligned} \nonumber
+$$
 
-选出精确末尾词并输出左闭右开复制区间：
-
-$$e = 32 m_r + \arg\max_{0 \le t < 32} z^{(3)}_t \quad \Longrightarrow \quad [l,\, r) = [l,\, e + 1)$$
-
----
-
-## 3. PyTorch 核心结构参考
-
-整个定位器参数量约 $27.7\text{M}$（`bf16` 下约 $53\text{ MB}$；其中历史投影 $P_n$ 与专用查询投影 $Q_n$ 各占 $10.5\text{M}$，打分与区间特征头仅 $6.7\text{M}$），前向逻辑与上述公式一一对应：
-
-```python
-def apply_rope(x: torch.Tensor, pos: torch.Tensor, inv_freq: torch.Tensor):
-  angles = pos.unsqueeze(-1).float() * inv_freq  # [..., d_rev // 2]
-  cos, sin = angles.cos().to(x.dtype), angles.sin().to(x.dtype)
-  x0, x1 = x[..., 0::2], x[..., 1::2]
-  return torch.stack((x0 * cos - x1 * sin, x0 * sin + x1 * cos), dim=-1).flatten(-2)
-
-
-class GatedMLP(nn.Module):
-  def __init__(self, in_dim: int, hid_dim: int, out_dim: int = 1):
-    super().__init__()
-    self.norm = RMSNorm(in_dim)
-    self.gate = nn.Linear(in_dim, hid_dim, bias=False)
-    self.up   = nn.Linear(in_dim, hid_dim, bias=False)
-    self.down = nn.Linear(hid_dim, out_dim, bias=False)
-
-  def forward(self, x: torch.Tensor):
-    z = self.norm(x)
-    return self.down(F.silu(self.gate(z)) * self.up(z))
-
-
-class CopyLocator(nn.Module):
-  def __init__(
-    self, d_model: int = 5120, d: int = 512, d_rev: int = 256,
-    d_span: int = 256, rev_window: int = 256, min_copy: int = 5,
-  ):
-    super().__init__()
-    self.min_copy   = min_copy
-    self.rev_window = rev_window
-    self.proj_norms = nn.ModuleList([RMSNorm(d_model) for _ in range(4)])
-    self.projs      = nn.ModuleList([nn.Linear(d_model, d, bias=False) for _ in range(4)])   # P_n -> X_j
-    self.seg_emb    = nn.Embedding(3, d)  # 0: prompt, 1: cot, 2: output
-    self.out_norm   = RMSNorm(d)
-
-    self.q_projs    = nn.ModuleList([nn.Linear(d_model, d, bias=False) for _ in range(4)])   # Q_n -> q
-    self.q_seg_emb  = nn.Embedding(3, d)
-    self.q_norm     = RMSNorm(d)
-
-    inv_freq = 10000.0 ** (-torch.arange(0, d_rev, 2, dtype=torch.float32) / d_rev)
-    self.register_buffer("inv_freq", inv_freq, persistent=False)
-    self.w_rev       = nn.Linear(d, d_rev, bias=False)          # V_j = W_rev X_j [256]
-    self.mlp_start   = GatedMLP(2 * d + d_rev + 1, 512, 1)      # [q, X_l, Y_l, ln(1+ov)] -> 1281
-    self.mlp_no_copy = GatedMLP(d + 2, 256, 1)                  # [q, s_max, s_mean]      -> 514
-
-    self.mlp_span    = GatedMLP(d, 512, d_span)
-    self.mlp_u       = GatedMLP(2 * d, 512, d_span)             # [q, X_l]                -> 1024
-    self.phi_same    = nn.Parameter(torch.zeros(2 * d_span))
-    self.h_eos       = nn.Parameter(torch.zeros(d_span))
-
-    self.mlp_r_chunk = GatedMLP(7 * d_span, 512, 1)             # 256+512+512+256+256     = 1792
-    self.mlp_r_tok   = GatedMLP(5 * d_span, 512, 1)             # 256+512+256+256         = 1280
-
-  def encode_step(self, hs_4: list[torch.Tensor], seg_ids: torch.Tensor):
-    x = sum(proj(norm(h)) for norm, proj, h in zip(self.proj_norms, self.projs, hs_4))
-    return self.out_norm(x + self.seg_emb(seg_ids))  # [seq_len, 512]
-
-  def encode_query(self, hs_4_q: list[torch.Tensor], seg_ids_q: torch.Tensor):
-    q = sum(q_proj(norm(h)) for norm, q_proj, h in zip(self.proj_norms, self.q_projs, hs_4_q))
-    return self.q_norm(q + self.q_seg_emb(seg_ids_q))  # [..., 512]
-
-  def build_rev_prefix(self, X: torch.Tensor):
-    T = X.shape[0]
-    V = self.w_rev(X).float()
-    F_rev = torch.zeros(T + 1, V.shape[-1], dtype=torch.float32, device=X.device)
-    F_rev[1:] = apply_rope(V, torch.arange(T, device=X.device), self.inv_freq).cumsum(dim=0)
-    return F_rev  # [T + 1, 256]
-
-  def query_rev_window(self, F_rev: torch.Tensor, pos: torch.Tensor, visible: torch.Tensor):
-    b_pos = (pos + self.rev_window).minimum(visible)  # b_l = min(l + W, T)
-    scale = (b_pos - pos).clamp_min(1).float().rsqrt().unsqueeze(-1)
-    return apply_rope(F_rev[b_pos] - F_rev[pos], -pos, self.inv_freq) * scale  # Y_l: [..., 256]
-
-  @torch.no_grad()
-  def locate(
-    self, X: torch.Tensor, q: torch.Tensor, candidates: list[tuple[int, int]],
-    F_rev: torch.Tensor | None = None, H: torch.Tensor | None = None,
-    min_start_prob: float = 0.6,
-  ):
-    T, k = X.shape[0], self.min_copy
-    if T < k or not candidates:
-      return None
-    if F_rev is None:
-      F_rev = self.build_rev_prefix(X)
-
-    # ① 候选池打分选精确起点 l 或 NO_COPY
-    q = q.float()                                                                   # [512] 专用查询向量
-    pos = torch.tensor([p for p, _ in candidates], dtype=torch.long, device=X.device)
-    ov  = torch.tensor([o for _, o in candidates], dtype=torch.float32, device=X.device).log1p().unsqueeze(-1)
-    X_l = X[pos].float()                                                            # [C, 512] 正向特征
-    Y_l = self.query_rev_window(F_rev, pos, pos.new_full(pos.shape, T))             # [C, 256] 逆向特征 (W=256)
-
-    s_cand = self.mlp_start(torch.cat([q.expand_as(X_l), X_l, Y_l, ov], dim=-1)).squeeze(-1)
-    s_no   = self.mlp_no_copy(torch.cat([q, s_cand.max()[None], s_cand.mean()[None]]))
-    prob, pick = torch.cat([s_no, s_cand], dim=0).softmax(dim=0).max(dim=0)
-    if pick.item() == 0 or prob.item() < min_start_prob:
-      return None
-    l = int(pos[pick.item() - 1].item())
-
-    # ② 构造从 l 起算的块级纯净区间特征，选终点块 m_r（兼容 m_r == m_l 同块）
-    m_l, M = l // 32, (T + 31) // 32
-    H = (self.mlp_span(X) if H is None else H).float()                              # [T, 256]
-    H_ext = torch.cat([H, self.h_eos.float().unsqueeze(0)], dim=0)                  # [T + 1, 256]
-    u = self.mlp_u(torch.cat([q, X[l].float()]))                                    # [256]
-
-    n_cand = M - m_l
-    blk_sum, blk_cnt, blk_max, h_a, h_b1 = [], [], [], [], []
-    for m in range(m_l, M):
-      a_m, b_m = max(l, 32 * m), min(32 * (m + 1), T) - 1
-      seg = H[a_m : b_m + 1]
-      blk_sum.append(seg.sum(dim=0))
-      blk_cnt.append(b_m - a_m + 1)
-      blk_max.append(seg.max(dim=0).values)
-      h_a.append(H[a_m])
-      h_b1.append(H_ext[b_m + 1])
+总损失只在正样本上计入后三项。
 
-    blk_sum = torch.stack(blk_sum)
-    blk_cnt = torch.tensor(blk_cnt, dtype=torch.float32, device=X.device).unsqueeze(-1)
-    blk_max = torch.stack(blk_max)
-    phi_blk = torch.cat([blk_sum / blk_cnt, blk_max], dim=-1)                       # [n_cand, 512]
-
-    if n_cand > 1:
-      cum_sum = blk_sum[:-1].cumsum(dim=0)
-      cum_cnt = blk_cnt[:-1].cumsum(dim=0)
-      cum_max = blk_max[:-1].cummax(dim=0).values
-      phi_pre = torch.cat([self.phi_same.float().unsqueeze(0), torch.cat([cum_sum / cum_cnt, cum_max], dim=-1)], dim=0)
-    else:
-      phi_pre = self.phi_same.float().unsqueeze(0)
+$$
+\mathcal{L} = \mathcal{L}_{\text{start\_blk}} + \mathbb{I}[\text{copy}] \cdot \big(\mathcal{L}_{\text{start\_tok}} + \mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}}\big) \nonumber
+$$
 
-    feat_2 = torch.cat([u.expand(n_cand, -1), phi_pre, phi_blk, torch.stack(h_a), torch.stack(h_b1)], dim=-1)
-    m_seq = torch.arange(m_l, M, device=X.device)
-    logits_2_sub = self.mlp_r_chunk(feat_2).squeeze(-1).masked_fill(m_seq < (l + k - 1) // 32, float("-inf"))
-    idx_r = int(logits_2_sub.argmax().item())
-    m_r = m_l + idx_r
+旧版 V1 实测瓶颈：无损性成立（code 8/8 EM），但草稿接受率仅 2.9%，纯解码速度为 10.4 tok/s，慢于 AR 的 19.6 tok/s。复盘发现起点块命中率仅 1.5%（7/466），32-token 块均值抹平了首词与局部顺序。
 
-    # ③ 在终点块 m_r 内构造精确 [l, e] 纯净区间特征，选末尾词 e
-    a_r, b_r = max(l, 32 * m_r), min(32 * (m_r + 1), T) - 1
-    seg_r = H[a_r : b_r + 1]
-    L_r = seg_r.shape[0]
-    c_sum = seg_r.cumsum(dim=0)
-    c_cnt = torch.arange(1, L_r + 1, dtype=torch.float32, device=X.device).unsqueeze(-1)
-    c_max = seg_r.cummax(dim=0).values
+### V2：单 r 分块
 
-    if idx_r > 0:
-      mu_e = (cum_sum[idx_r - 1] + c_sum) / (cum_cnt[idx_r - 1] + c_cnt)
-      om_e = torch.maximum(cum_max[idx_r - 1], c_max)
-    else:
-      mu_e, om_e = c_sum / c_cnt, c_max
+V2 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样，以及 $d = 512$ 的两级终点头和两项终点损失均与 V1 完全相同。
 
-    e_pos = torch.arange(a_r, b_r + 1, device=X.device)
-    feat_3 = torch.cat([u.expand(L_r, -1), mu_e, om_e, H[e_pos], H_ext[e_pos + 1]], dim=-1)
-    logits_3_sub = self.mlp_r_tok(feat_3).squeeze(-1).masked_fill(e_pos < l + k - 1, float("-inf"))
-    e = a_r + int(logits_3_sub.argmax().item())
-    return l, e + 1
-```
+起点头直接沿用 V0 的单级打分网络、公式和 Cross Entropy 目标，正样本目标为真实起点 $l^*$，负样本目标为 NO_COPY。唯一区别是候选集合：以主模型给出的首词 $x_t$（next_id）为键，从可见前缀 $[0, t)$ 中倒排召回所有满足 $x_l = x_t$ 且 $l \le t - \text{min\_copy}$ 的位置，组成 $\mathcal{C}_t$，不做 Top-32 截断。
 
-> **推理增量缓存与复杂度**：在线解码提交新词时，$X_t$、逆向 RoPE 前缀和 `F_rev[t + 1]`、区间特征 $H_t$ 以及满 $32$ 词块的 `(blk_sum, blk_max)` 均按步 $O(1)$ 追加更新（$16\text{K}$ 上下文总缓存仅约 $28\text{ MB}$）。普通不复制步仅执行第 ① 步（GPU 复杂度 $O(K) = O(1)$，耗时约 `0.05 ms`）；仅在触发复制时才执行第 ②、③ 步（$O(T / 32) + O(32)$，耗时约 `0.1 ms`），整体开销不足单次 27B 自回归前向（`~50 ms`）的千分之三。
+总损失由 3 项 Cross Entropy 组成。
 
----
+$$
+\mathcal{L} = \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}}) \nonumber
+$$
 
-## 4. 训练方案
+旧版 V2 实测效果：采用 Top-32 截断和 256 维终点头的旧版，在四域关 CoT 的 32 题上总接受率为 91.4%、总耗时为 159.1s，快于同条件 CopyGen 的 229.6s。这些数据不代表重构后的 V2。
 
-训练时底座 `Qwen3.8-27B` 全程冻结，只更新 `CopyLocator` 参数。针对投机解码中 **“保守少猜零回滚，越界多猜必触发 48 层 GDN 状态回滚重放”** 的物理损益不对称性，设计起点长度加权软目标与终点非对称越界惩罚。
+当前瓶颈：首词频率高时，全量同首词召回会产生大量候选，逐个打分的成本随候选数增长。起点头又缺少右看特征，难以区分「开头相同、后文分叉」的候选。V3 为此引入右窗特征和预投影缓存。
 
-### 4.1 单个锚点的三项损失函数
+### V3：右看窗口消歧与预投影缓存（V3_128 / V3_256）
 
-设一个训练锚点的当前可见长度为 $T$，第 ① 步预测概率为 $p^{(1)} = \mathrm{softmax}\big(z^{(1)}\big) \in \mathbb{R}^{K+1}$（不足 $K$ 个候选的填充槽位在 softmax 前置为 $-\infty$）。
+V3 拆分为 V3_128（$W = 128$）与 V3_256（$W = 256$），两个版本仅右看窗口长度不同。V3 沿用 V2 的特征压缩 $X_i$、GatedMLP、45 : 35 : 20 样本抽样、全量同首词倒排召回 $\mathcal{C}_t$ 和 $d = 512$ 的两级终点头。起点加入右看窗口、PreProj 预投影缓存和匹配长度加权软标签。终点训练仅最小化负对数似然（NLL），推理按期望吞吐选择终点。
 
-#### （1）负样本（当前位置不该复制）
+Step 1. Start Head（右看窗口消歧与 PreProj 预投影缓存）。
 
-仅监督第 ① 步选中第 $0$ 类（$\text{NO\_COPY}$），第 ②、③ 步不计算损失：
+增量维护 $X_i$ 的前缀和 $P_i = \sum_{j=0}^{i-1} X_j$，其中 $P_0 = 0$。候选 $l$ 的右看窗口最多覆盖 $W$ 个 token，其中 $W \in \{128, 256\}$ 由版本决定。若窗口超出可见前缀，则在其末端 $t$ 截断。用前缀和相减再除以窗口长度即可得到均值 $Y_l$，计算量不随窗口长度增长。将 $Y_l$ 与 $X_l$ 拼成候选特征 $c_l$，用来区分开头相同但后文分叉的来源。
 
-$$\mathcal{L}_{\text{start}} = -\ln p^{(1)}_0 = \mathrm{CE}\!\big(z^{(1)},\, 0\big)$$
+$$
+e_l = \min(l + W,\ t), \qquad Y_l = \frac{P_{e_l} - P_l}{e_l - l}, \qquad c_l = [X_l;\ Y_l] \nonumber
+$$
 
-#### （2）正样本起点损失（按可复制长度加权的软标签交叉熵 + 池外忽略）
+起点头把当前步的查询 $q = X_{t-1}$ 和左侧重合特征 $\text{ov}_l = \ln(1 + \text{overlap}_l)$ 放在前面，把可预投影缓存的 $c_l$ 放在后面。NO_COPY 打分和 softmax 与 V2 相同。
 
-设真实极长复制区间为 $[l, r)$，长度 $L^* = r - l \ge k$，末尾词 $e^* = r - 1$。对候选池中每个合法候选 $l_j\ (1 \le j \le C)$，计算其在可见边界 $T$ 内与当前目标序列 $\text{tokens}[T : T + L^*]$ 的最长连续前缀匹配长度 $L_j \in [1,\, \min(L^*,\, T - l_j)]$，记达到最小复制门槛的有效候选集为 $\mathcal{V} = \{j \mid L_j \ge k\}$：
+$$
+v_l = [q;\ \text{ov}_l;\ c_l], \qquad s_l = \mathrm{GatedMLP}_{\text{start}}(v_l) \nonumber
+$$
 
-- 若 $\mathcal{V} = \varnothing$（真起点因候选池截断未入池）：该锚点的 $\mathcal{L}_{\text{start}}$ 标记为 `ignore`（**严禁错标为 `0` 类 `NO_COPY`**）；
-- 若 $\mathcal{V} \ne \varnothing$：按匹配长度平方分配软目标权重 $y_j = \dfrac{L_j^2}{\sum_{m \in \mathcal{V}} L_m^2}\ (j \in \mathcal{V})$，其余类目标为 $0$（唯一候选匹配时退化为标准硬交叉熵）：
+为什么要缓存：全量同首词召回遇到高频词时，一步可能有上千个候选。逐个把 1537 维的 $v_l$ 送入 $\mathrm{GatedMLP}_{\text{start}}$ 代价很大，其中 1024 维的 $c_l$ 投影最重。PreProj 的目标是让右窗已满的候选只做一次这部分投影。
 
-$$\mathcal{L}_{\text{start}} = -\sum_{j \in \mathcal{V}} y_j \ln p^{(1)}_j$$
+怎么拆分：$\mathrm{GatedMLP}_{\text{start}}$ 先做 RMSNorm，再乘纵向拼接的 gate 和 up 权重。RMSNorm 只做两件事：对 $v_l$ 的所有通道乘同一个标量 $\alpha_l$，再逐通道乘训练得到且在推理时固定的增益 $(1 + \gamma)$。把 $\alpha_l$ 移到矩阵乘法之后，把增益预先乘进权重的各列，再按 $[q;\ \text{ov}_l;\ c_l]$ 的列顺序切分，第一层投影就变成三项相加。
 
-当候选池中同时存在“仅前几十词相同即分叉的次优源 $l_1$”与“整段完全匹配的极长源 $l_2$”时，该损失既以压倒性权重推着模型借助 $Y_l$ 选出极长源 $l_2$，又不会把前缀确实合法的 $l_1$ 当作纯错误样本造成梯度冲突。
+$$
+\begin{aligned}
+[W_q\ \ W_{\text{ov}}\ \ W_c] &= \begin{bmatrix} W_{\text{gate}} \\ W_{\text{up}} \end{bmatrix}\operatorname{diag}(1 + \gamma), \\
+[g_l;\ u_l] &= \alpha_l\big(q W_q^\top + \text{ov}_l W_{\text{ov}}^\top + c_l W_c^\top\big).
+\end{aligned} \nonumber
+$$
 
-#### （3）正样本终点损失（Teacher Forcing + 极长终点主 CE + 越界非对称重罚）
+怎么缓存：一旦 $l \le t - W$，右窗已满，$c_l$ 在后续解码步中不再变化。此时预先算好并缓存候选投影 $z_l = c_l W_c^\top$，以及还原 $\alpha_l$ 所需的平方和 $n_l = \lVert c_l\rVert_2^2$。
 
-第 ②、③ 步直接喂入真实起点 $l$ 与真实终点块 $m_r^* = \lfloor e^* / 32 \rfloor$（块内真值偏移 $t^* = e^* \bmod 32$）。记第 ②、③ 步 softmax 分布分别为 $p^{(2)} = \mathrm{softmax}\big(z^{(2)}\big)$、$p^{(3)} = \mathrm{softmax}\big(z^{(3)}\big)$，定义超过真终点的**越界概率总和**：
+怎么查询：已缓存的位置直接查表，只实时补算尾部 $l > t - W$ 的候选。每步只投影一次 $q$，再为每个候选加上一维重合特征的投影和候选投影 $z_l$。用三部分的平方和还原完整的 RMS 缩放因子 $\alpha_l$，乘回后再过 SiLU 门控和 $W_{\text{down}}$。这里 $D = 3d + 1$ 是输入维数，$\varepsilon$ 沿用 RMSNorm 的设置。训练仍走完整的 $\mathrm{GatedMLP}_{\text{start}}$，预投影在数学上与它完全等价，但浮点舍入可能不同。
 
-$$P_{\text{over}}^{\text{blk}} = \sum_{m > m_r^*} p^{(2)}_m, \qquad P_{\text{over}}^{\text{tok}} = \sum_{t > t^*} p^{(3)}_t$$
+$$
+\begin{aligned}
+\alpha_l &= \left(\frac{\lVert q\rVert_2^2 + \text{ov}_l^2 + n_l}{D} + \varepsilon\right)^{-1/2}, \\
+[g_l;\ u_l] &= \alpha_l\big(q W_q^\top + \text{ov}_l W_{\text{ov}}^\top + z_l\big), \\
+s_l &= \big(\mathrm{SiLU}(g_l) \odot u_l\big) W_{\text{down}}^\top.
+\end{aligned} \nonumber
+$$
 
-在极长终点主交叉熵之上叠加越界重罚项（默认 $\lambda_{\text{over}} = 1.0$）：
+Step 2. End Head（期望吞吐最大化决策）。
 
-$$\mathcal{L}_{r,\text{block}} = -\ln p^{(2)}_{m_r^*} - \lambda_{\text{over}}\ln\!\big(1 - P_{\text{over}}^{\text{blk}}\big)$$
+给定起点 $l$ 和可见前缀长度 $t$，块级 softmax 在所有合法块上归一化，得到块概率 $B_b$。从右向左累加并排除当前块，得到严格在块 $b$ 之后的概率 $A_b$。块内有效 token 数 $c_b$ 按 $[l,t)$ 截断。计算某个候选块之前的期望接受数时，假设较早块的终点在该块的有效位置上均匀分布：若真实终点在后面的块，则接受这一块的全部 $c_b$ 个 token，若在本块，则平均接受 $(c_b+1)/2$ 个。对块贡献 $\Delta_b$ 做前缀和，得到当前块之前的期望接受数 $E_{<b}$。
 
-$$\mathcal{L}_{r,\text{tok}} = -\ln p^{(3)}_{t^*} - \lambda_{\text{over}}\ln\!\big(1 - P_{\text{over}}^{\text{tok}}\big)$$
+$$
+\begin{aligned}
+B_b &= P^{\text{end\_blk}}(b \mid l), & A_b &= \sum_{j>b} B_j, \\
+lo_b &= \max(l,32b), & hi_b &= \min(t,32(b+1)), \\
+c_b &= \max(0,hi_b-lo_b), & \Delta_b &= c_b A_b + \frac{c_b+1}{2} B_b, \\
+E_{<b} &= \sum_{j<b} \Delta_j.
+\end{aligned} \nonumber
+$$
 
-梯度机制分为三种情形：
-- **精准命中极长终点 $e^*$（含长度 $> 512$ 的长段）**：$p(e^*) \to 1,\, P_{\text{over}} \to 0$，两项同时归零，全局唯一最优解锁死在 $e^*$，绝不会退化为“只敢抄 $k = 5$ 个词躺平”；
-- **轻微保守偏短（$e < e^*$）**：仅受第一项平滑修正拉向 $e^*$，不触发第二项重罚；
-- **越界多猜（$e > e^*$）**：同时承受主项与 $\frac{\lambda_{\text{over}}}{1 - P_{\text{over}}}$ 的放大重罚，使模型在边界模糊处宁可先收下安全前缀，也不冒险越界触发回滚。
+V3 只对块概率最高的块做块内 softmax。记 $T_{b,o} = P^{\text{end\_tok}}(o \mid l,b)$，其中不满足最短复制长度或超出可见前缀的终点概率为零。对 $T_{b,o}$ 做块内后缀和，再合并后续块的概率，得到位置 $p_{b,o}=32b+o$ 能被接受的概率 $S(b,o)$。对块内有效位置的生存概率累加，加上前面各块的近似贡献与验证轮额外推进的 1 个 token，得到期望推进量 $E(b,o)$。
 
-### 4.2 Batch 级聚合方式（分母按有效样本数分别归一化）
+$$
+\begin{aligned}
+\mathcal{I}_b &= \{o \in \{0,\ldots,31\} : lo_b \le p_{b,o} < hi_b\}, \\
+S(b,o) &= \mathbb{I}[o\in\mathcal{I}_b]\left(A_b + B_b \sum_{o'\ge o} T_{b,o'}\right), \\
+E(b,o) &= 1 + E_{<b} + \sum_{o'\in\mathcal{I}_b,\ o'\le o} S(b,o').
+\end{aligned} \nonumber
+$$
 
-设一个 mini-batch 中有效起点锚点数为 $N_{\text{start}}$（即全量采样锚点剔除 $\mathcal{V} = \varnothing$ 的池外正例后剩余数量），正样本总数为 $N_{\text{pos}}$，起点损失与两项终点损失分别归一化后相加：
+设每轮固定开销为 $t_0$，每个草稿 token 的边际成本为 $c$，默认成本比 $\lambda = c/t_0 = 0.0023$。在候选块内只比较满足 $p_{b,o}\ge l+\text{min\_copy}-1$ 的有效位置，选择期望推进量与归一化成本之比最大的末词，并返回右开终点 $r$。这个贝叶斯决策最大化候选范围内的估计吞吐，而非选择概率最大的终点。
 
-$$\mathcal{L}_{\text{total}} = \frac{1}{N_{\text{start}}} \sum_{i \in \text{valid\_start}} \mathcal{L}_{\text{start}}^{(i)} + \frac{1}{N_{\text{pos}}} \sum_{i \in \text{pos}} \Big(\mathcal{L}_{r,\text{block}}^{(i)} + \mathcal{L}_{r,\text{tok}}^{(i)}\Big)$$
+$$
+U(b,o) = \frac{E(b,o)}{1+\lambda(p_{b,o}-l+1)}, \qquad
+\hat{o} = \underset{o\in\mathcal{I}_b,\ p_{b,o}\ge l+\text{min\_copy}-1}{\arg\max}\ U(b,o), \qquad
+r = 32b+\hat{o}+1 \nonumber
+$$
 
-分开归一化的原因：$\mathcal{L}_{\text{start}}$ 需要正负样本共同校准触发门限，而 $\mathcal{L}_{r,\text{block}},\, \mathcal{L}_{r,\text{tok}}$ 仅在正样本上存在，除以 $N_{\text{pos}}$ 可保证调整正负采样比例时终点定位器的有效学习率恒定。
+Training Loss 设计。
 
-### 4.3 样本展开、难负采样与防穿越细节
+起点改用匹配长度加权软标签 Cross Entropy。对正样本，记 $m_t(l)$ 为候选从 $l$ 与目标从 $t$ 向右连续匹配的 token 数，比较长度不超过可见源长度 $t-l$ 和真实复制长度 $r^*-l^*$。在 $\mathcal{A}_t = \{l \in \mathcal{C}_t : m_t(l) \ge \text{min\_copy}\}$ 内按匹配长度归一化得到 $w_l$，同时监督所有等价或长匹配源，其余候选权重为零。负样本仍只监督 NO_COPY。记 $P^{\text{start}}$ 为起点 softmax 分布。
 
-1. **极长区间展开与短尾忽略区（`ignore`）**：`doc/1.md` 中的一条三元组 $(i, l, r)$，在每个偏移 $d \in \{0, 1, \dots, (r - l) - k\}$ 上展开为一个正样本（对应生成下标 $i + d$，目标区间 $[l + d,\, r)$）。区间末尾只剩 $1 \sim k - 1$（即 $1 \sim 4$）个词的位置虽不足最小复制长度 $k = 5$，但词面与上文一致——**既不当正样本也不当负样本，直接跳过不采样**。
-2. **难负样本与同块/段首样本覆盖**：
-   - 将复制刚结束、必须停手的交界位置 $i + (r - l)$ 高比例采为**难负样本**（逼迫第 ① 步抄完立即切回生成），配比取 **正样本 : 难负样本 : 普通负样本 $\approx 45 : 35 : 20$**；
-   - 正样本内部确保充足覆盖**段首冷启动样本**（$d < k$，专门锤炼逆向特征 $Y_l$ 在低 `overlap` 下的消歧能力）与**同块样本**（$\lfloor (l + d) / 32 \rfloor = \lfloor (r - 1) / 32 \rfloor$，训练 $\phi_{\text{same}}$ 与同块切片分支）。
-3. **严格防未来词穿越（三处硬截断）**：整条训练序列一次算出全长 $X$、前缀和表 $F$ 与 $H$ 后，对可见长度为 $T$ 的训练锚点：
-   - **逆向窗口右边界截断**：计算 $Y_{l_j}$ 时右端点必须截断在 $b_{l_j} = \min(l_j + W,\, T)$，严禁读取全序列 $F$ 表中 $> T$ 的未来状态；
-   - **终点尾块截断**：第 ② 步尾块 $m_{\text{tail}} = \lfloor (T - 1) / 32 \rfloor$ 仅聚合 $[a_{m_{\text{tail}}},\, T - 1]$；
-   - **右边界哨兵替换**：第 ②、③ 步在右前瞻下标恰好等于 $T$（$b_m + 1 = T$ 或 $e + 1 = T$）时，**必须替换为哨兵向量 $h_{\text{eos}}$**，严禁读取 $H_T$，保证训练与在线推理逐位一致。
+$$
+w_l = \frac{m_t(l)}{\sum_{j \in \mathcal{A}_t} m_t(j)}, \qquad l \in \mathcal{A}_t \nonumber
+$$
 
----
+终点沿用 V1/V2 的块级和块内 Cross Entropy，在正样本上使用真实起点 $l^*$ 和真实终点块 $b_r^* = \lfloor(r^*-1)/32\rfloor$，真实块内偏移为 $o_r^* = (r^*-1) \bmod 32$。记 $P^{\text{end\_blk}}$ 和 $P^{\text{end\_tok}}$ 为各自在合法候选上做 softmax 后的分布。两项损失之和是终点的联合 NLL，不加额外惩罚，成本比只用于推理决策。
 
-## 5. 无损验证、系统级联与底座改动
+$$
+\begin{aligned}
+\mathcal{L}_{\text{start}} &=
+\begin{cases}
+-\displaystyle\sum_{l \in \mathcal{A}_t} w_l \ln P^{\text{start}}(l), & \text{copy}, \\
+-\ln P^{\text{start}}(\text{NO\_COPY}), & \text{非 copy},
+\end{cases} \\
+\mathcal{L}_{\text{end\_blk}} &= -\ln P^{\text{end\_blk}}(b_r^* \mid l^*), \\
+\mathcal{L}_{\text{end\_tok}} &= -\ln P^{\text{end\_tok}}(o_r^* \mid l^*, b_r^*).
+\end{aligned} \nonumber
+$$
 
-### 5.1 在线无损投机验证（兼容温度采样与贪心解码）及 `Copy Locator -> DSpark` 瀑布流
+所有抽样位置都计算起点损失，两项终点损失仅在正样本上计入总损失。
 
-#### （1）兼容温度采样的单步无损复制验证
+$$
+\mathcal{L} = \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}}) \nonumber
+$$
 
-底座算完位置 $T - 1$ 后，先从目标分布 $p_0(\cdot) = p_{\text{target}}(\cdot \mid x_{<T})$（经温度 $\tau$、`top_p` / `top_k` 处理）直接采样得到位置 $T$ 的首词 $t_0 \sim p_0$，再调用 `StartIndex.candidates(t_0)` 与 `CopyLocator.locate(...)`：
+旧版 V3 实测效果与瓶颈：当时测试的是 $W = 256$ 的版本。16,384 候选纯打分从 1,112.2 μs 降至 67.8 μs，验证集候选召回为 1,784/1,784。四域关 CoT 的 32 题上，纯解码为 168.5 tok/s、总耗时为 128.8s、接受率为 88.9%，同训练集 CopyGen 为 124.9 tok/s / 167.2s。迁移到真实多轮开发任务 SWE-chat 时，旧版记录指出，单正例监督（不同于当前 V3 的软标签）、缺少短窗、单阈值触发和单终点块贪心选择使误提议偏多，由此引出 V4。
 
-- 由于 $t_0$ 在调用定位器前已严格按目标分布 $p_0$ 采出，且无论返回 $\text{NO\_COPY}$ 还是 $[l, r)$（满足 $\text{tokens}[l] = t_0$），位置 $T$ 最终提交的词恒为 $t_0$，因此**首词过滤零分布偏移，且 $d_0 = t_0$ 天然 $100\%$ 接受**。
-- 若返回 $[l, r)$，记送验片段为 $d_{0 : L} = \text{tokens}[l : \min(r,\, l + B_{\max})]$（长 $L \ge k$），其中后续词 $d_1, \dots, d_{L-1}$ 构成确定性单点草稿分布 $q_i(v) = \mathbb{I}[v = d_i]$。先调用 `cache.snapshot()` 备份状态，将 $d_{0 : L}$ 一次性送入底座并行前向，得到各步目标分布 $p_i(\cdot) = p_{\text{target}}(\cdot \mid x_{<T}, d_{0 : i})\ (i = 1, \dots, L)$：
-  - **温度采样（$\tau > 0$）**：对 $i = 1, \dots, L - 1$ 依次采样 $u_i \sim \mathrm{Uniform}(0, 1)$，按标准无损投机采样准则检验 $u_i < \min\big(1, p_i(d_i) / q_i(d_i)\big) = p_i(d_i)$。若在某步 $i$ 拒绝（已连续接受前 $a = i \in [1, L - 1]$ 个复制词），将 $p_i$ 中 $d_i$ 概率置零重归一化得到精确残差分布 $p'_i(v) = \mathbb{I}[v \ne d_i]\,\frac{p_i(v)}{1 - p_i(d_i)}$，从中采出修正词 $t_{\text{corr}} \sim p'_i$，调用 `cache.restore()` 回滚并提交 $d_{0 : a} + [t_{\text{corr}}]$；若全部通过（$a = L$），直接保留当前缓存，下一轮从末尾输出分布 $p_L(\cdot)$ 采样新首词。因 $p_i(d_i)\mathbb{I}[v = d_i] + (1 - p_i(d_i))p'_i(v) \equiv p_i(v)$，输出分布与原底座逐步温度采样**严格一致（$100\%$ 分布无损）**。
-  - **贪心解码（$\tau = 0$ 特例）**：$p_i$ 退化为 $\arg\max$ 单点分布，上述检验自动简化为逐位核对 $d_i == \arg\max \text{logits}$，首个不一致处直接取 $\arg\max$ 作为修正词 $t_{\text{corr}}$。
+### V4：多正例边缘似然
 
-#### （2）与 DSpark 串联无需独立 Router
+V4 完全沿用 V3（$W = 256$）的网络结构、PreProj 预投影缓存和 $d = 512$ 的两级终点头。不加入前驱特征 $X_{l-1}$ 或 8-token 短右窗，NO_COPY 头仍只使用查询、合法候选的最高分和平均分。终点推理仍只在最高分的合法块（Top-1）内最大化期望吞吐，成本比为 $\lambda = 0.0023$。
 
-- `Copy Locator` 判定 `NO_COPY` 仅需 `~0.05 ms` 且手握精确历史匹配证据，任何前置 Router 既省不下时间又会误杀真拷贝；
-- 当 `Copy Locator` 返回 `NO_COPY` 时，直接串行交由轻量并行草稿器 `DSpark`（单次前向 `~1 ms`，自带置信度动态长度裁剪 $\hat{k} \in [0, \gamma]$，$\hat{k} = 0$ 时直接提交已采出的 $t_0$ 走单步解码），构成 **`Copy Locator -> DSpark`** 极简两级瀑布流，消除独立 Router 的维护成本与级联误判。
+相对 V3，V4 唯一的改动是把起点训练的匹配长度加权软标签 Cross Entropy 换成多正例边缘似然，并相应调整复制触发规则。对正样本，沿用 V3 中受可见源长度和真实复制长度限制的向右匹配长度 $m_t(l)$，把所有完整匹配真实片段的候选 $\mathcal{M}_t = \{l \in \mathcal{C}_t : m_t(l) = r^* - l^*\}$ 视为等价正例，最大化它们的起点概率之和。若正例集合为空，则跳过该行起点损失，仍保留终点监督。负样本仍只监督 NO_COPY。
 
-### 5.2 底座最小改动清单
+终点损失保持不变，仅对正样本计算块级和块内 Cross Entropy，两项之和是终点的联合 NLL。
 
-| 文件 | 改动说明 |
-|---|---|
-| `src/cache.py` | 新增 `snapshot()` / `restore()`：备份与回滚 `seq_len` 以及 $48$ 层 GDN 的 `conv_state`、`recur_state`（$16$ 层 Full Attention 的 KV Cache 靠 `seq_len` 截断覆盖即可）；开 CoT 时 `max_len` 扩至 $16384$ 以上 |
-| `src/gdn.py` | 分块三角求解 `chunk_gated_delta`：将 $48$ 层线性注意力多 token 串行递推加速为矩阵分块并行前向 |
-| `src/qwen.py` | `Attention.forward`：多 token 并行验证时构造右下对齐因果掩码；`Model.forward`：顺手返回第 $3, 19, 47, 63$ 层隐状态 |
-| 新增文件 | `src/copy_locator/{model.py, candidates.py, decoder.py}`、`src/spec_decode.py`、`train/train_copy_locator.py`、`scripts/bench_copy.py` |
+$$
+\begin{aligned}
+\mathcal{L}_{\text{start}} &=
+\begin{cases}
+-\ln \displaystyle\sum_{l \in \mathcal{M}_t} P^{\text{start}}(l), & \text{copy},\ \mathcal{M}_t \ne \varnothing, \\
+0, & \text{copy},\ \mathcal{M}_t = \varnothing, \\
+-\ln P^{\text{start}}(\text{NO\_COPY}), & \text{非 copy},
+\end{cases} \\
+\mathcal{L} &= \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_blk}} + \mathcal{L}_{\text{end\_tok}})
+\end{aligned} \nonumber
+$$
 
----
+推理时将起点 softmax 中所有候选的概率相加，得到总复制概率 $P_{\text{copy}} = 1 - P(\text{NO\_COPY})$。有合法候选且 $P_{\text{copy}} \ge 0.5$ 时，从得分最高的候选起点复制，否则不提议复制。
 
-## 6. 实验复盘与架构演进记录
+$$
+P_{\text{copy}} = \sum_{l \in \mathcal{C}_t} P(l) = 1 - P(\text{NO\_COPY}) = \sigma\big(\operatorname{logsumexp}_{l \in \mathcal{C}_t} s_l - s_{\text{NO\_COPY}}\big) \nonumber
+$$
 
-### 6.1 第一版实测与根因定位（纯块均值选起点，1 轮 / 103 步）
+旧版 V4 实测效果：留出集起终点联合命中从 66.6% 提升至 85.4%，极长起点 94.0%，真起点终点 91.1%。SWE-chat 关 CoT 30 题达 317.0s / 32.6 tok/s，快于 AR 的 441.7s / 19.8 tok/s、CopyGen 的 345.5s / 28.0 tok/s 与 V3 的 394.2s / 23.5 tok/s。旧版包含富特征和 Top-4 终点块搜索，这些数据不代表精简后的 V4。
 
-- **实验条件**：仅使用 `code` 训练集 `821` 条（含 `273` 条 CoT），`epochs = 1`、`grad_accum = 8`（共 `103` 步），在 `8` 道 `code` 测试题上关闭 CoT、无损验证（`max_copy_len = 128`）。
-- **实测结果**：官方 EM 均为 `8/8` 且逐 token 与 AR 一致，但 Locator 纯解码仅 `10.4 tok/s`（AR `19.6 tok/s`，CopyGen `124.8 tok/s`），草稿接受率仅 **`2.9%`**（送验 `104,694` 词仅接受 `2,984` 词）。
-- **逐 token 回放诊断出的核心根因**：
-  1. **纯净区间定终点分支已学出规律**：训练日志中 `r_block` 迅速降至 `0.09 ~ 0.36`，回放中能精准停在代码块右边界。
-  2. **32 词块均值盲选起点块彻底崩盘**：测试题回放中起点块命中率仅 `1.5%`（`7 / 466`），32 词求平均抹平了首词身份与局部词序，把目标字典块误判为同文件另一函数的相似字典，反复触发假阳性验证与 GDN 回滚。
-  3. **训练欠拟合 + GDN 串行瓶颈**：仅更新 `103` 步，且 48 层 GDN 为纯 Python 逐词循环，单次验证耗时高达 `320 ms`。
+### V5：独立 Query 投影
 
----
-
-### 6.2 第二版核心改动与复测结果（同首词候选池 + 12 轮训练 + 分块 GDN）
-
-针对第一版根因完成了四项升级：（1）起点改为 `StartIndex` 同首词候选池 + `[q, X_l, ln(1 + ov)]` 与 `NO_COPY` 联合打分（`min_start_prob = 0.6`）；（2）离线缓存四层 BF16 特征训满 `12` 轮（`1,176` 步）；（3）接入分块并行 `src/gdn.py`；（4）放开 `max_copy_len = 512`。
-
-**复测结果（仅用 `code` 单域训练权重，在其余三域为零样本迁移）**：
-
-| 评测集（关 CoT，各 8 题） | CopyGen 纯解码 / 总耗时 / 接受率 | Locator 纯解码 / 总耗时 / 接受率 |
-|---|---|---|
-| `code`（域内） | `201.6 tok/s` / `31.6s` / `95.2%` | **`222.0 tok/s` / `29.2s` / `100.0%`**（4,724/4,724） |
-| `literature`（零样本） | `198.5 tok/s` / `11.9s` / `88.7%` | **`548.9 tok/s` / `6.9s` / `66.5%`** |
-| `random_sequence`（零样本） | `123.6 tok/s` / `72.7s` / `99.5%` | **`155.0 tok/s` / `59.7s` / `93.2%`** |
-| `contract`（零样本） | `88.7 tok/s` / `113.3s` / `78.7%` | **`120.7 tok/s` / `87.1s` / `11.5%`** |
-| **32 题合计（EM 均 23/32）** | 总耗时 `229.6s` | **总耗时 `183.0s`**（快 `25.5%`） |
-
-- 开 CoT 评测中，`code` 8/8 EM 全部命中；`literature` 开 CoT 阶段 Locator 纯解码达 `107.5 tok/s`（CopyGen `73.1 tok/s`，快 `47%`）。
-
----
-
-### 6.3 第三版演进（当前设计：逆向 RoPE 特征 $Y_l$ + 非对称越界损失 + 全域合训）
-
-在第二版基础上，针对冷启动长公共前缀消歧、边界风险控制与多域泛化完成本文档当前定型设计：
-
-1. **引入无衰减 RoPE 前缀和逆向特征 $Y_l$（$W = 256$）并扩充候选池（$K = 128$）**：弥补因果正向特征 $X_l$ 看不见 $l$ 右侧下文的盲区，解决相似模板在冷启动（`overlap = 0/1`）或长公共样板头后的分叉消歧，同时消除 `MAX_CANDIDATES = 32` 的段首截断。
-2. **长度加权软起点目标 + 终点越界非对称重罚**：对池外正例置 `ignore` 消除假负例错标，对多合法候选按 $L_j^2$ 软加权；在两级终点损失中加入 $-\lambda_{\text{over}} \ln(1 - P_{\text{over}})$，严惩触发 GDN 回滚的越界预测而不诱发短前缀躺平。
-3. **四域 + CoT 联合训练（压低 `random_sequence` 占比）**：结合 `doc/1.md` 的三层确定性选源（`prompt > cot > output`、左重合度、最靠后位置），统一学习 JSON 转义停手边界与 CoT 短引用边界。
+V5 相对 V4 的唯一改动是为 Query 增加一个独立的 FeatureEncoder。它使用与原编码器相同的结构、隐藏层输入和段标记，但不共享参数。位置 $t$ 的查询 $q$ 由位置 $t-1$ 的隐藏状态编码，不再直接使用 $X_{t-1}$，并用于起点打分、NO_COPY 和终点头。训练只编码抽样位置的查询，推理每次提交只编码最后一个 token 的查询。候选特征 $X_i$、右窗、PreProj 缓存、损失和推理决策均沿用 V4。

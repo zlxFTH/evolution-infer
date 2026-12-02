@@ -28,7 +28,11 @@ def locate_one(p_ids, o_ids, cur_i, text, tok):
   n = len(core)
   while i > cur_i and l > 0 and o_ids[i - 1] == p_ids[l - 1]:
     i, l, n = i - 1, l - 1, n + 1
-  while i + n < len(o_ids) and l + n < len(p_ids) and o_ids[i + n] == p_ids[l + n]:
+  while (
+    i + n < len(o_ids)
+    and l + n < len(p_ids)
+    and o_ids[i + n] == p_ids[l + n]
+  ):
     n += 1
   return [i, l, l + n] if n >= MIN_LEN else None
 
@@ -60,7 +64,10 @@ def main():
         src.write_bytes(urllib.request.urlopen(url, timeout=60).read())
 
       dst = dom_dir / f"formatted_{split}.jsonl"
-      with open(src, encoding="utf-8") as fin, open(dst, "w", encoding="utf-8") as fout:
+      with (
+        open(src, encoding="utf-8") as fin,
+        open(dst, "w", encoding="utf-8") as fout,
+      ):
         for idx, line in enumerate(fin):
           row = json.loads(line)
           user = f"{row['context']}\n\n{row['instruction']}".strip()
