@@ -35,39 +35,25 @@ def split_open(rows, rng):
   c2 = len(pool) * 5 // 10
   return pool[:c1], pool[c1:c2], pool[c2:]
 
-def _msg_chars(msg):
-  total = len(msg.get("content") or "")
-  total += len(msg.get("reasoning_content") or "")
-  for call in msg.get("tool_calls", ()):
-    total += len(str(call))
-  return total
-
 def sample_turn_prompt(messages, tok, rng, max_prompt_tokens):
-  char_limit = max_prompt_tokens * 6
-  prefix_chars = [0]
-  for msg in messages:
-    prefix_chars.append(prefix_chars[-1] + _msg_chars(msg))
   candidates = [
     idx for idx, msg in enumerate(messages)
     if msg["role"] == "assistant" and idx > 0
-    and prefix_chars[idx] <= char_limit
   ]
   if not candidates and messages and messages[-1]["role"] != "assistant":
-    if prefix_chars[-1] <= char_limit:
-      candidates = [len(messages)]
-  rng.shuffle(candidates)
+    candidates = [len(messages)]
+  valid = []
   for idx in candidates:
     prompt = tok.apply_chat_template(
       messages[:idx], tokenize=False, preserve_thinking=True,
       reasoning_effort="medium", add_generation_prompt=True,
       enable_thinking=True,
     )
-    if len(prompt) > char_limit:
-      continue
     ids = tok.encode(prompt, add_special_tokens=False)
-    if len(ids) <= max_prompt_tokens:
-      return prompt, ids
-  return None
+    if len(ids) > max_prompt_tokens:
+      break
+    valid.append((prompt, ids))
+  return rng.choice(valid) if valid else None
 
 def collect_jobs(pool, target, split, tok, rng, max_prompt_tokens):
   jobs = []
@@ -120,7 +106,7 @@ def main():
   parser.add_argument("--n-test", type=int, default=30)
   parser.add_argument("--max-prompt-tokens", type=int, default=12288)
   parser.add_argument("--max-gen-tokens", type=int, default=4096)
-  parser.add_argument("--seed", type=int, default=42)
+  parser.add_argument("--seed", type=int, default=1120)
   args = parser.parse_args()
 
   from vllm import LLM, SamplingParams

@@ -9,28 +9,21 @@ def msg_txt(blocks):
 def parse_codex(p):
   msgs, names = [], {}
   for ev in read_jsonl(p):
-    k = ev.get("type")
-    if k == "session_meta" and not msgs:
-      s = ev["payload"].get("base_instructions")
-      if isinstance(s, dict):
-        s = s.get("text")
-      if s:
-        msgs.append({"role": "system", "content": s})
-    if k != "response_item":
+    if ev.get("type") != "response_item":
       continue
     m = ev["payload"]
     k = m["type"]
     if k == "message":
-      role, s = m["role"], msg_txt(m["content"])
+      role = m["role"]
+      if role not in ("user", "assistant"):
+        continue
+      s = msg_txt(m["content"])
       if not s.strip():
         continue
-      if role == "developer" and msgs and msgs[-1]["role"] == "system":
-        add_txt(msgs[0], "content", s)
-      elif role == "assistant":
+      if role == "assistant":
         add_txt(asst(msgs), "content", s)
-      elif role in ("user", "developer"):
-        role = "system" if role == "developer" and not msgs else "user"
-        msgs.append({"role": role, "content": s})
+      else:
+        msgs.append({"role": "user", "content": s})
     elif k == "reasoning":
       s = "\n".join(b["text"] for b in m.get("summary", []))
       add_txt(asst(msgs), "thinking", s)
