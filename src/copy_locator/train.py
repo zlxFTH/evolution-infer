@@ -295,7 +295,7 @@ def main():
   parser.add_argument("--patience", type=int, default=3)
   parser.add_argument("--val-size", type=int, default=41)
   parser.add_argument("--grad-accum", type=int, default=8)
-  parser.add_argument("--anchors", type=int, default=1000)
+  parser.add_argument("--anchors", type=int, default=100)
   parser.add_argument(
     "--workers", type=int, default=12, help="Workers for disk-cached features.",
   )

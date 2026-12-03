@@ -63,7 +63,7 @@ def main():
   group.add_argument("--pairs", nargs="+", metavar="VERSION=CHECKPOINT")
   group.add_argument("--versions", nargs="+", choices=VERSION_CHOICES)
   parser.add_argument("--checkpoints", nargs="+", type=Path)
-  parser.add_argument("--anchors", type=int, default=1000)
+  parser.add_argument("--anchors", type=int, default=100)
   parser.add_argument("--out", type=Path, required=True)
   args = parser.parse_args()
   if args.anchors < 1:
