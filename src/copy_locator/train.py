@@ -4,7 +4,7 @@ import math
 import random
 from collections import Counter, defaultdict
 from contextlib import nullcontext
-from itertools import islice
+from itertools import islice, repeat
 from pathlib import Path
 
 import torch
@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from copy_locator import BLOCK_SIZE, VERSION_CHOICES
 from copy_locator import create_locator, get_loss_fn
-from copy_locator.cache import DEFAULT_CACHE, cache_features
+from copy_locator.cache import HiddenExtractor, cache_features
 from copy_locator.training import Anchors, candidate_batch_cpu
 from copy_locator.v0 import CopyLocator as DenseLocator
 from infer.train_utils import ROOT, save_checkpoint
@@ -25,7 +25,8 @@ def prompt_length(row):
 
 def sample_anchors(row, rng, count, min_copy):
   tokens, segments = [], []
-  early, rest, covered, boundaries = [], [], set(), set()
+  early, rest, seen = [], [], set()
+  covered, boundaries = set(), set()
   for turn in row_turns(row):
     for seg, key in enumerate(("prompt", "cot", "output")):
       offset = len(tokens)
@@ -39,7 +40,9 @@ def sample_anchors(row, rng, count, min_copy):
         start, size = offset + i, right - left
         for delta in range(size - min_copy + 1):
           anchor = (start + delta, left + delta, right)
-          (early if delta < min_copy else rest).append(anchor)
+          if anchor not in seen:
+            seen.add(anchor)
+            (early if delta < min_copy else rest).append(anchor)
         covered.update(range(start, start + size))
         boundaries.add(start + size)
 
@@ -49,11 +52,7 @@ def sample_anchors(row, rng, count, min_copy):
       (hard if t in boundaries else ordinary).append((t, -1, -1))
 
   def take(pool, n):
-    if not pool:
-      return []
-    return rng.sample(pool, min(n, len(pool))) + rng.choices(
-      pool, k=max(0, n - len(pool)),
-    )
+    return rng.sample(pool, min(n, len(pool))) if pool and n > 0 else []
 
   n_pos = round(count * 0.45)
   n_early = round(count * 0.35)
@@ -65,37 +64,49 @@ def sample_anchors(row, rng, count, min_copy):
     + take(hard, n_hard) + take(ordinary, n_ordinary)
   )
   if len(anchors) < count:
-    anchors += take(early + rest + hard + ordinary, count - len(anchors))
+    picked = set(anchors)
+    remaining = [a for a in early + rest + hard + ordinary if a not in picked]
+    anchors += take(remaining, count - len(anchors))
   return tokens, segments[:-1], anchors
 
-def load_hidden(path):
-  hidden = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+def load_hidden(source, ids=None):
+  """Resolve an extractor, a cache path, or already loaded features."""
+  if callable(source):
+    return source(ids)
+  if isinstance(source, (tuple, list)):
+    return source
+  hidden = torch.load(source, map_location="cpu", weights_only=True, mmap=True)
   return tuple(h.reshape(-1, h.size(-1)) for h in hidden)
 
-def load_x(locator, path, segments):
+def load_x(locator, source, segments, ids=None):
   device = locator.seg_emb.weight.device
   hidden = [
-    h[:len(segments)].to(device, non_blocking=True) for h in load_hidden(path)
+    h[:len(segments)].to(device, non_blocking=True)
+    for h in load_hidden(source, ids)
   ]
-  return locator.encode_step(hidden, torch.tensor(segments, device=device))
+  seg_ids = torch.as_tensor(segments, dtype=torch.long, device=device)
+  return locator.encode_step(hidden, seg_ids)
 
-def load_query(locator, path, segments, anchors):
+def load_query(locator, source, segments, anchors, ids=None):
   if not hasattr(locator, "encode_query"):
     return None
   device = locator.seg_emb.weight.device
   idx = [t - 1 for t, _, _ in anchors]
-  q_hidden = [h[idx].to(device, non_blocking=True) for h in load_hidden(path)]
-  seg_ids = torch.tensor(
-    [segments[i] for i in idx], dtype=torch.long, device=device,
-  )
-  return locator.encode_query(q_hidden, seg_ids)
+  hidden = [
+    h[idx].to(device, non_blocking=True) for h in load_hidden(source, ids)
+  ]
+  seg_ids = torch.as_tensor(segments, dtype=torch.long)[idx].to(device)
+  return locator.encode_query(hidden, seg_ids)
 
-def microbatch_size(tokens, anchors, dense):
+def microbatch_size(tokens, anchors, dense, limit=None):
+  if limit is not None:
+    return min(limit, max(len(anchors), 1))
   return 8 if dense and len(tokens) > 4096 else max(len(anchors), 1)
 
 def scale_losses(losses, n, n_pos):
+  start_keys = ("start", "start_block", "coarse")
   return {
-    key: value / (n if key in ("start", "start_block") else max(n_pos, 1))
+    key: value / (n if key in start_keys else max(n_pos, 1))
     for key, value in losses.items()
   }
 
@@ -132,19 +143,18 @@ def gpu_autocast(device):
   return nullcontext()
 
 class RowDataset(Dataset):
-  def __init__(self, items, min_copy, anchors_per_row, version, seed, has_q):
+  def __init__(self, items, min_copy, anchors_per_row, version, seed):
     self.items = items
     self.min_copy = min_copy
     self.anchors_per_row = anchors_per_row
     self.version = version
     self.seed = seed
-    self.has_q = has_q
 
   def __len__(self):
     return len(self.items)
 
   def __getitem__(self, idx):
-    row, path = self.items[idx]
+    row, source = self.items[idx]
     rng = random.Random(self.seed + idx)
     tokens, segments, anchors = sample_anchors(
       row, rng, self.anchors_per_row, self.min_copy,
@@ -153,14 +163,9 @@ class RowDataset(Dataset):
       return None
     last = max(t for t, _, _ in anchors)
     segs = torch.tensor(segments[:last], dtype=torch.long)
-    hidden = load_hidden(path)
-    x_hidden = tuple(h[:last].clone() for h in hidden)
-    q_hidden = None
-    q_segs = None
-    if self.has_q:
-      q_idx = [t - 1 for t, _, _ in anchors]
-      q_hidden = tuple(h[q_idx].clone() for h in hidden)
-      q_segs = torch.tensor([segments[i] for i in q_idx], dtype=torch.long)
+    # Defer CUDA extraction until the row is used, not while batching.
+    if not callable(source):
+      source = tuple(h[:last].clone() for h in load_hidden(source))
     cands = None
     if self.version != "v1":
       cands = candidate_batch_cpu(
@@ -171,14 +176,12 @@ class RowDataset(Dataset):
       "prompt_len": prompt_length(row),
       "tokens": tokens,
       "segments": segs,
-      "x_hidden": x_hidden,
-      "q_hidden": q_hidden,
-      "q_segs": q_segs,
+      "hidden_source": source,
       "anchors": anchors,
       "candidates": cands,
     }
 
-@torch.inference_mode()
+@torch.no_grad()
 def evaluation_counts(
   locator, validation, loss_fn=None, anchors_per_row=32, *,
   track_start_block=False,
@@ -187,7 +190,7 @@ def evaluation_counts(
   locator.eval()
   rng = random.Random(17)
   totals = defaultdict(Counter)
-  for row, path in validation:
+  for row, source in validation:
     tokens, segments, anchors = sample_anchors(
       row, rng, anchors_per_row, locator.min_copy,
     )
@@ -197,9 +200,12 @@ def evaluation_counts(
     prompt = row_turns(row)[0]["prompt_ids"]
     last = max(t for t, _, _ in anchors)
     device = locator.seg_emb.weight.device
+    hidden = load_hidden(source, tokens[:last])
+    segments = segments[:last]
     with gpu_autocast(device):
-      x = load_x(locator, path, segments[:last])
-      q_all = load_query(locator, path, segments, anchors)
+      x = load_x(locator, hidden, segments)
+      q_all = load_query(locator, hidden, segments, anchors)
+    del hidden
     session = locator.new_session(prompt, last - len(prompt))
     for idx, (t, left, right) in sorted(
       enumerate(anchors), key=lambda kv: kv[1][0],
@@ -227,6 +233,7 @@ def evaluation_counts(
         counts["matched"] += draft[:n] == tokens[t : t + n]
     batch_size = microbatch_size(
       tokens, anchors, isinstance(locator, DenseLocator),
+      limit=getattr(locator, "anchor_batch_size", None),
     )
     end_features = session.end_features()
     n = len(anchors)
@@ -280,14 +287,18 @@ def main():
   parser.add_argument("--validation-data", type=Path)
   parser.add_argument("--init", type=Path)
   parser.add_argument("--output", type=Path)
-  parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+  parser.add_argument(
+    "--cache", type=Path, default=None, help="Opt into disk-cached features.",
+  )
   parser.add_argument("--limit", type=int)
   parser.add_argument("--epochs", type=int, default=12)
   parser.add_argument("--patience", type=int, default=3)
   parser.add_argument("--val-size", type=int, default=41)
   parser.add_argument("--grad-accum", type=int, default=8)
-  parser.add_argument("--anchors", type=int, default=32)
-  parser.add_argument("--workers", type=int, default=12)
+  parser.add_argument("--anchors", type=int, default=1000)
+  parser.add_argument(
+    "--workers", type=int, default=12, help="Workers for disk-cached features.",
+  )
   parser.add_argument("--lr", type=float, default=3e-4)
   args = parser.parse_args()
   if args.patience < 1:
@@ -309,12 +320,18 @@ def main():
     val_rows, rows = rows[:val_size], rows[val_size:]
   if not rows:
     parser.error("training set must be nonempty")
-  paths = cache_features(rows + val_rows, args.model, args.cache)
-  d_model = load_hidden(paths[0])[0].size(-1)
+  if args.cache is None:
+    extractor = HiddenExtractor(args.model)
+    sources = repeat(extractor)
+    d_model = extractor.d_model
+  else:
+    paths = cache_features(rows + val_rows, args.model, args.cache)
+    sources = iter(paths)
+    d_model = load_hidden(paths[0])[0].size(-1)
+  train = list(zip(rows, sources))
+  validation = list(zip(val_rows, sources))
   locator = create_locator(args.version, d_model=d_model).cuda()
   loss_fn = get_loss_fn(args.version)
-  train = list(zip(rows, paths))
-  validation = list(zip(val_rows, paths[len(rows):]))
   print(f"train={len(train)} validation={len(validation)}", flush=True)
   if args.init is not None:
     state = torch.load(args.init, map_location="cpu", weights_only=True)
@@ -329,9 +346,9 @@ def main():
   step = stale_epochs = 0
   best_val_loss = math.inf
   device = locator.seg_emb.weight.device
-  has_q = hasattr(locator, "encode_query")
+  workers = args.workers if args.cache is not None else 0
 
-  def run_batch(batch):
+  def flush_step(batch):
     nonlocal step
     items = [item for item in batch if item is not None]
     n = sum(len(item["anchors"]) for item in items)
@@ -343,30 +360,22 @@ def main():
     totals = Counter()
     optimizer.zero_grad(set_to_none=True)
     for item in items:
-      anchors = item["anchors"]
+      tokens, anchors = item["tokens"], item["anchors"]
       batch_size = microbatch_size(
-        item["tokens"], anchors, args.version == "v0",
+        tokens, anchors, args.version == "v0",
+        limit=getattr(locator, "anchor_batch_size", None),
       )
+      segments = item["segments"]
+      hidden = load_hidden(item["hidden_source"], tokens[:len(segments)])
       with gpu_autocast(device):
-        x_hid = tuple(
-          h.to(device, non_blocking=True) for h in item["x_hidden"]
-        )
-        x = locator.encode_step(
-          x_hid, item["segments"].to(device, non_blocking=True),
-        )
-        q = None
-        if has_q:
-          q_hid = tuple(
-            h.to(device, non_blocking=True) for h in item["q_hidden"]
-          )
-          q = locator.encode_query(
-            q_hid, item["q_segs"].to(device, non_blocking=True),
-          )
+        x = load_x(locator, hidden, segments)
+        q = load_query(locator, hidden, segments, anchors)
+        del hidden
         cands = item["candidates"]
         if cands is not None:
           cands = tuple(t.to(device, non_blocking=True) for t in cands)
         totals.update(backward_row(
-          locator, x, item["tokens"], item["prompt_len"], anchors, loss_fn, n,
+          locator, x, tokens, item["prompt_len"], anchors, loss_fn, n,
           n_pos, batch_size, q=q, candidates=cands,
         ))
     torch.nn.utils.clip_grad_norm_(locator.parameters(), 1.0)
@@ -382,21 +391,21 @@ def main():
     locator.train()
     dataset = RowDataset(
       train, locator.min_copy, args.anchors, args.version,
-      42 + epoch * 100000, has_q,
+      42 + epoch * 100000,
     )
     loader = DataLoader(
-      dataset, batch_size=None, shuffle=True, num_workers=args.workers,
+      dataset, batch_size=None, shuffle=True, num_workers=workers,
       pin_memory=device.type == "cuda",
-      prefetch_factor=2 if args.workers else None,
+      prefetch_factor=2 if workers else None,
     )
     buf = []
     for item in loader:
       buf.append(item)
       if len(buf) == args.grad_accum:
-        run_batch(buf)
+        flush_step(buf)
         buf.clear()
     if buf:
-      run_batch(buf)
+      flush_step(buf)
     print(f"epoch {epoch + 1}/{args.epochs}", flush=True)
     if validation:
       val_loss = validate(locator, validation, loss_fn, args.anchors)

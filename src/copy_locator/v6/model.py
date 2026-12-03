@@ -2,17 +2,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from infer.model.norm import RMSNorm
 from ..common import MIN_COPY, CandidateStart, FeatureEncoder, GatedMLP
-from ..common import TwoStageLocator, start_with_no_copy
-from ..v3.model import PreProjectedMLP
+from ..common import TwoStageLocator
 from .session import Session
 
+COARSE_WINDOW = MIN_COPY
 RIGHT_WINDOW = 512
 TOP_M = 16
-D_ATTN = 256
-N_HEADS = 4
+N_HEADS = 8
 ROPE_BASE = 1000.0
-EARLY_EXIT_PROB = 0.99
 
 def apply_rope(x, positions, base=ROPE_BASE):
   half = x.size(-1) // 2
@@ -23,84 +22,105 @@ def apply_rope(x, positions, base=ROPE_BASE):
   out = torch.stack((x0 * cos - x1 * sin, x0 * sin + x1 * cos), dim=-1)
   return out.flatten(-2).to(x.dtype)
 
-class SwiGLU(nn.Module):
-  def __init__(self, dim, hidden_dim):
-    super().__init__()
-    self.norm = nn.RMSNorm(dim)
-    self.gate = nn.Linear(dim, hidden_dim, bias=False)
-    self.up = nn.Linear(dim, hidden_dim, bias=False)
-    self.down = nn.Linear(hidden_dim, dim, bias=False)
-
-  def forward(self, x):
-    h = self.norm(x)
-    return self.down(F.silu(self.gate(h)) * self.up(h))
-
-class CrossAttnBlock(nn.Module):
-  def __init__(self, d_attn=D_ATTN, n_heads=N_HEADS):
+class CachedAttnBlock(nn.Module):
+  def __init__(self, d, n_heads):
     super().__init__()
     self.n_heads = n_heads
-    self.head_dim = d_attn // n_heads
-    self.q_norm = nn.RMSNorm(d_attn)
-    self.q_proj = nn.Linear(d_attn, d_attn, bias=False)
-    self.o_proj = nn.Linear(d_attn, d_attn, bias=False)
-    self.ffn = SwiGLU(d_attn, d_attn * 2)
+    self.head_dim = d // n_heads
+    self.virt_norm = RMSNorm(d)
+    self.virt_q = nn.Linear(d, d, bias=False)
+    self.virt_k = nn.Linear(d, d, bias=False)
+    self.virt_v = nn.Linear(d, d, bias=False)
+    self.o_proj = nn.Linear(d, d, bias=False)
+    self.ffn = GatedMLP(d, d * 2, d)
 
-  def forward(self, u, positions, k_win, v_win, win_mask):
-    b, m, _ = u.shape
-    w = k_win.size(3)
-    q = self.q_proj(self.q_norm(u)).view(b, m, self.n_heads, self.head_dim)
-    q = apply_rope(q, positions[:, :, None]).reshape(
-      b * m, self.n_heads, 1, self.head_dim,
-    )
-    k = k_win.reshape(b * m, self.n_heads, w, self.head_dim)
-    v = v_win.reshape(b * m, self.n_heads, w, self.head_dim)
-    safe_mask = win_mask.clone()
-    safe_mask[:, :, 0] = True
-    mask = safe_mask.reshape(b * m, 1, 1, w)
+  def forward(self, virt, positions, x_win, q_win, k_win, v_win, mask):
+    b, m, w, d = x_win.shape
+    h, hd = self.n_heads, self.head_dim
+    vn = self.virt_norm(virt)
+    v_pos = (positions - 1)[:, :, None]
+    vq = apply_rope(self.virt_q(vn).view(b, m, h, hd), v_pos)[:, :, :, None, :]
+    vk = apply_rope(self.virt_k(vn).view(b, m, h, hd), v_pos)[:, :, :, None, :]
+    vv = self.virt_v(vn).view(b, m, h, 1, hd)
+    q = torch.cat((vq, q_win), dim=3).reshape(b * m, h, w + 1, hd)
+    k = torch.cat((vk, k_win), dim=3).reshape(b * m, h, w + 1, hd)
+    v = torch.cat((vv, v_win), dim=3).reshape(b * m, h, w + 1, hd)
     out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-    u = u + self.o_proj(out.reshape(b, m, -1))
-    return u + self.ffn(u)
+    states = torch.cat((virt[:, :, None, :], x_win), dim=2)
+    states = states + self.o_proj(out.transpose(1, 2).reshape(b, m, w + 1, d))
+    return states + self.ffn(states)
+
+class SelfAttnBlock(nn.Module):
+  def __init__(self, d, n_heads):
+    super().__init__()
+    self.n_heads = n_heads
+    self.head_dim = d // n_heads
+    self.norm = RMSNorm(d)
+    self.q_proj = nn.Linear(d, d, bias=False)
+    self.k_proj = nn.Linear(d, d, bias=False)
+    self.v_proj = nn.Linear(d, d, bias=False)
+    self.o_proj = nn.Linear(d, d, bias=False)
+    self.ffn = GatedMLP(d, d * 2, d)
+
+  def forward(self, states, mask):
+    b, m, seq, d = states.shape
+    h, hd = self.n_heads, self.head_dim
+    s = self.norm(states)
+    pos = torch.arange(seq, device=states.device)[None, None, :, None]
+    q = apply_rope(self.q_proj(s).view(b, m, seq, h, hd), pos)
+    k = apply_rope(self.k_proj(s).view(b, m, seq, h, hd), pos)
+    v = self.v_proj(s).view(b, m, seq, h, hd)
+    q = q.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
+    k = k.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
+    v = v.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
+    out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+    states = states + self.o_proj(out.transpose(1, 2).reshape(b, m, seq, d))
+    return states + self.ffn(states)
 
 class CopyLocator(CandidateStart, TwoStageLocator):
   start_threshold = 0.5
   end_cost_ratio = 0.0023
+  anchor_batch_size = 8
 
   def __init__(
     self, d_model=5120, d=512, d_span=None, min_copy=MIN_COPY,
-    right_window=RIGHT_WINDOW, top_m=TOP_M, d_attn=D_ATTN,
-    n_heads=N_HEADS, early_exit_prob=EARLY_EXIT_PROB,
+    coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
+    n_heads=N_HEADS,
   ):
     super().__init__(d_model, d, None, min_copy)
+    while n_heads > 1 and (d % n_heads or (d // n_heads) % 2):
+      n_heads //= 2
     self.query_encoder = FeatureEncoder(d_model, d)
+    self.d = d
+    self.n_heads = n_heads
+    self.coarse_window = coarse_window
     self.right_window = right_window
     self.top_m = top_m
-    self.d_attn = d_attn
-    self.n_heads = n_heads
-    self.early_exit_prob = early_exit_prob
-    self.mlp_start = PreProjectedMLP(d, 512, cand_dim=d)
-    self.mlp_no_copy = GatedMLP(d + 2, 256)
-    self.kv_norm = nn.RMSNorm(d)
-    self.k_proj = nn.Linear(d, d_attn, bias=False)
-    self.v_proj = nn.Linear(d, d_attn, bias=False)
+    self.qkv_norm = RMSNorm(d)
+    self.q_proj = nn.Linear(d, d, bias=False)
+    self.k_proj = nn.Linear(d, d, bias=False)
+    self.v_proj = nn.Linear(d, d, bias=False)
     self.cand_init = nn.Sequential(
-      nn.RMSNorm(2 * d + 1), nn.Linear(2 * d + 1, d_attn, bias=False),
+      RMSNorm(d + 1), nn.Linear(d + 1, d, bias=False),
     )
-    self.blocks = nn.ModuleList(
-      [CrossAttnBlock(d_attn, n_heads) for _ in range(2)],
-    )
-    self.fine_head = GatedMLP(d_attn, d_attn)
-    self.fine_no_copy = GatedMLP(d + 2, 256)
+    self.coarse_block1 = CachedAttnBlock(d, n_heads)
+    self.coarse_block2 = SelfAttnBlock(d, n_heads)
+    self.coarse_head = GatedMLP(d, d)
+    self.fine_block1 = CachedAttnBlock(d, n_heads)
+    self.fine_block2 = SelfAttnBlock(d, n_heads)
+    self.fine_head = GatedMLP(d, d)
 
   def encode_query(self, hidden, seg_ids):
     return self.query_encoder(hidden, seg_ids)
 
-  def project_kv(self, x, start_pos=0):
-    h = self.kv_norm(x)
-    head_dim = self.d_attn // self.n_heads
-    k = self.k_proj(h).view(-1, self.n_heads, head_dim)
-    v = self.v_proj(h).view(-1, self.n_heads, head_dim)
+  def project_qkv(self, x, start_pos=0):
+    h = self.qkv_norm(x)
+    hd = self.d // self.n_heads
+    q = self.q_proj(h).view(-1, self.n_heads, hd)
+    k = self.k_proj(h).view(-1, self.n_heads, hd)
+    v = self.v_proj(h).view(-1, self.n_heads, hd)
     pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
-    return apply_rope(k, pos[:, None]), v
+    return apply_rope(q, pos[:, None]), apply_rope(k, pos[:, None]), v
 
   def new_session(
     self, prompt_ids, max_new_tokens, *, cot_end_ids=(), min_start_prob=None,
@@ -110,62 +130,71 @@ class CopyLocator(CandidateStart, TwoStageLocator):
       min_start_prob=min_start_prob,
     )
 
-  def coarse_logits(
-    self, x, visible, positions, overlaps, *, projected=None, q=None,
-  ):
+  def _window(self, x, q_rot, k_rot, v, safe, visible, window, valid):
+    b, m = safe.shape
+    offs = torch.arange(window, device=x.device)
+    win_pos = safe[:, :, None] + offs[None, None, :]
+    win_valid = valid[:, :, None] & (win_pos < visible[:, None, None])
+    win_safe = win_pos.minimum(visible[:, None, None] - 1)
+    mask = torch.cat(
+      (torch.ones((b, m, 1), dtype=torch.bool, device=x.device), win_valid),
+      dim=2,
+    ).reshape(b * m, 1, 1, window + 1)
+    return (
+      x[win_safe],
+      q_rot[win_safe].permute(0, 1, 3, 2, 4),
+      k_rot[win_safe].permute(0, 1, 3, 2, 4),
+      v[win_safe].permute(0, 1, 3, 2, 4),
+      mask,
+    )
+
+  def _coarse(self, x, visible, positions, overlaps, *, qkv=None, q=None):
     q = x[visible - 1] if q is None else q
     valid = (positions >= 0) & (positions <= visible[:, None] - self.min_copy)
+    safe = positions.clamp_min(0).minimum(visible[:, None] - 1)
+    q_rot, k_rot, v = self.project_qkv(x) if qkv is None else qkv
     suffix = overlaps.to(x.dtype).log1p()[..., None]
-    if projected is None:
-      safe = positions.clamp_min(0).minimum(visible[:, None] - 1)
-      query = q[:, None].expand(-1, positions.size(1), -1)
-      features = torch.cat((query, suffix, x[safe]), dim=-1)
-      scores = self.mlp_start(features)
-    else:
-      scores = self.mlp_start.score_projected(q, suffix, *projected)
-    return start_with_no_copy(self.mlp_no_copy, q, scores.squeeze(-1), valid)
+    k = positions.size(1)
+    virt = self.cand_init(torch.cat((q[:, None].expand(-1, k, -1), suffix), -1))
+    xw, qw, kw, vw, cmask = self._window(
+      x, q_rot, k_rot, v, safe, visible, self.coarse_window, valid,
+    )
+    c_states = self.coarse_block1(virt, safe, xw, qw, kw, vw, cmask)
+    c_states = self.coarse_block2(c_states, cmask)
+    coarse = self.coarse_head(c_states[:, :, 0]).squeeze(-1).masked_fill(
+      ~valid, -torch.inf,
+    )
+    return coarse, valid, safe, virt, q_rot, k_rot, v
 
-  def fine_logits(
-    self, x, visible, positions, overlaps, top_idx, *, kv=None, q=None,
+  def _fine(
+    self, x, visible, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
   ):
-    q = x[visible - 1] if q is None else q
-    top_pos = positions.gather(1, top_idx)
-    top_ov = overlaps.gather(1, top_idx)
-    top_valid = (top_pos >= 0) & (top_pos <= visible[:, None] - self.min_copy)
-    safe = top_pos.clamp_min(0).minimum(visible[:, None] - 1)
-    k_rot, v = self.project_kv(x) if kv is None else kv
-    offs = torch.arange(self.right_window, device=x.device)
-    win_pos = safe[:, :, None] + offs[None, None, :]
-    win_valid = top_valid[:, :, None] & (win_pos < visible[:, None, None])
-    win_safe = win_pos.minimum(visible[:, None, None] - 1)
-    k_win = k_rot[win_safe].permute(0, 1, 3, 2, 4)
-    v_win = v[win_safe].permute(0, 1, 3, 2, 4)
-    suffix = top_ov.to(x.dtype).log1p()[..., None]
-    query = q[:, None].expand(-1, top_idx.size(1), -1)
-    u = self.cand_init(torch.cat((query, x[safe], suffix), dim=-1))
-    for block in self.blocks:
-      u = block(u, safe, k_win, v_win, win_valid)
-    scores = self.fine_head(u).squeeze(-1)
-    return start_with_no_copy(self.fine_no_copy, q, scores, top_valid)
+    top_valid = valid.gather(1, top_idx)
+    top_safe = safe.gather(1, top_idx)
+    top_virt = virt.gather(1, top_idx[:, :, None].expand(-1, -1, self.d))
+    xw, qw, kw, vw, fmask = self._window(
+      x, q_rot, k_rot, v, top_safe, visible, self.right_window, top_valid,
+    )
+    f_states = self.fine_block1(top_virt, top_safe, xw, qw, kw, vw, fmask)
+    f_states = self.fine_block2(f_states, fmask)
+    scores = self.fine_head(f_states[:, :, 0]).squeeze(-1).masked_fill(
+      ~top_valid, -torch.inf,
+    )
+    fine = scores.new_full((valid.size(0), k), -torch.inf)
+    return fine.scatter(1, top_idx, scores)
 
   def forward_start(
-    self, x, visible, positions, overlaps, *, projected=None, kv=None,
-    q=None, force_include=None,
+    self, x, visible, positions, overlaps, *, qkv=None, q=None,
+    force_include=None,
   ):
-    coarse = self.coarse_logits(
-      x, visible, positions, overlaps, projected=projected, q=q,
-    )
     k = positions.size(1)
-    m = min(self.top_m, k)
-    if m == 0:
-      return coarse, coarse
-    if (
-      not self.training and force_include is None
-      and self.early_exit_prob < 1.0 and visible.numel() == 1
-      and coarse.softmax(-1)[0, 0] >= self.early_exit_prob
-    ):
-      return coarse, coarse
-    _, top_idx = coarse[:, 1:].topk(m, dim=1)
+    if k == 0:
+      empty = x.new_empty((positions.size(0), 0))
+      return empty, empty
+    coarse, valid, safe, virt, q_rot, k_rot, v = self._coarse(
+      x, visible, positions, overlaps, qkv=qkv, q=q,
+    )
+    _, top_idx = coarse.topk(min(self.top_m, k), dim=1)
     if force_include is not None:
       has_force = force_include >= 0
       present = (top_idx == force_include[:, None]).any(dim=1)
@@ -173,29 +202,52 @@ class CopyLocator(CandidateStart, TwoStageLocator):
       if replace.any():
         top_idx = top_idx.clone()
         top_idx[replace, -1] = force_include[replace]
-    fine = self.fine_logits(
-      x, visible, positions, overlaps, top_idx, kv=kv, q=q,
+    fine = self._fine(
+      x, visible, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
     )
-    full = fine.new_full((positions.size(0), k), -torch.inf)
-    full.scatter_(1, top_idx, fine[:, 1:])
-    return coarse, torch.cat((fine[:, :1], full), dim=1)
+    return coarse, fine
 
   def start_logits(
-    self, x, visible, positions, overlaps, *, projected=None, kv=None,
-    q=None, force_include=None,
+    self, x, visible, positions, overlaps, *, qkv=None, q=None,
+    force_include=None,
   ):
     return self.forward_start(
-      x, visible, positions, overlaps, projected=projected, kv=kv,
-      q=q, force_include=force_include,
+      x, visible, positions, overlaps, qkv=qkv, q=q,
+      force_include=force_include,
     )[1]
 
   def choose_start(self, logits, overlaps, *, min_start_prob=None):
-    if min_start_prob is None:
-      min_start_prob = self.start_threshold
-    candidates = logits[1:]
-    if not candidates.numel():
+    lim = self.start_threshold if min_start_prob is None else min_start_prob
+    if not logits.numel():
       return 0
-    copy_prob = candidates.logsumexp(0).sub(logits[0]).sigmoid()
-    should_copy = copy_prob >= min_start_prob
-    pick = candidates.argmax() + 1
-    return pick.masked_fill(~should_copy, 0).item()
+    prob, pick = logits.sigmoid().max(0)
+    return (pick + 1).masked_fill(prob < lim, 0).item()
+
+  @torch.no_grad()
+  def locate(
+    self, x, candidates, h=None, summaries=None, *, start_kwargs=None, q=None,
+    min_start_prob=None,
+  ):
+    if not candidates:
+      return None
+    visible = x.new_tensor([len(x)], dtype=torch.long)
+    positions, overlaps = x.new_tensor(candidates, dtype=torch.long).T
+    kwargs = dict(start_kwargs or {})
+    if q is not None:
+      kwargs["q"] = q
+    coarse, valid, safe, virt, q_rot, k_rot, v = self._coarse(
+      x, visible, positions[None], overlaps[None], **kwargs,
+    )
+    if not self.choose_start(
+      coarse[0], overlaps, min_start_prob=min_start_prob,
+    ):
+      return None
+    k = len(candidates)
+    top_idx = coarse.topk(min(self.top_m, k), dim=1).indices
+    fine = self._fine(
+      x, visible, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
+    )
+    idx = fine[0].argmax().item()
+    left = positions[idx : idx + 1]
+    end = self.predict_end(x, visible, left, h, summaries, q=q)
+    return candidates[idx][0], end.item()

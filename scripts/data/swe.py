@@ -52,7 +52,7 @@ def tool_args(args):
   return parsed if isinstance(parsed, dict) else {"input": args}
 
 def clean_messages(msgs):
-  cleaned, has_user = [], False
+  cleaned, has_user, call_ids = [], False, set()
   for msg in msgs:
     role = msg["role"]
     if role == "system":
@@ -65,7 +65,7 @@ def clean_messages(msgs):
         has_user = True
       continue
     if role == "tool":
-      if has_user:
+      if has_user and msg.get("tool_call_id") in call_ids:
         cleaned.append({
           "role": "tool",
           "tool_call_id": msg.get("tool_call_id", ""),
@@ -80,6 +80,7 @@ def clean_messages(msgs):
     calls = msg.get("tool_calls", ())
     if not (think or content or calls):
       continue
+    call_ids.update(c["id"] for c in calls if c.get("id"))
     cleaned.append({
       "role": "assistant",
       "content": content,

@@ -63,7 +63,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     expected.update({
       (24, -1, -1), (25, -1, -1), (34, 13, 18), (39, 26, 31), (44, -1, -1),
     })
-    self.assertEqual(len(self.anchors), 32)
+    self.assertEqual(len(self.anchors), len(expected))
     self.assertEqual(set(self.anchors), expected)
 
   def test_multiturn_losses_are_finite(self):
@@ -100,7 +100,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
       self.anchors, loss_fn, n, n_pos,
       microbatch_size(tokens, self.anchors, dense=True),
     )
-    self.assertEqual([len(c.args[-1]) for c in loss_fn.call_args_list], [8] * 4)
+    self.assertEqual([len(c.args[-1]) for c in loss_fn.call_args_list], [8, 4])
     torch.testing.assert_close(dict(split), dict(full))
     for a, b in zip(locator.parameters(), split_locator.parameters()):
       torch.testing.assert_close(a.grad, b.grad, atol=1e-6, rtol=1e-4)

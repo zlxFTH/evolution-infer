@@ -348,3 +348,61 @@ $$
 ### V5：独立 Query 投影
 
 V5 相对 V4 的唯一改动是为 Query 增加一个独立的 FeatureEncoder。它使用与原编码器相同的结构、隐藏层输入和段标记，但不共享参数。位置 $t$ 的查询 $q$ 由位置 $t-1$ 的隐藏状态编码，不再直接使用 $X_{t-1}$，并用于起点打分、NO_COPY 和终点头。训练只编码抽样位置的查询，推理每次提交只编码最后一个 token 的查询。候选特征 $X_i$、右窗、PreProj 缓存、损失和推理决策均沿用 V4。
+
+### V6
+
+V6 沿用 V5 的特征压缩 $X_i \in \mathbb{R}^{512}$、独立 Query 编码器 $q$ 与全量同首词倒排召回 $\mathcal{C}_t$，统一取消 `NO_COPY` 虚拟类与 `PreProj` 缓存，将起点打分重构为与主模型同维（$d = 512$、$H = 8$ 头、每头 $64$ 维、`RMSNorm` + `SwiGLU`）的 **QKV 缓存双向窗口 Transformer**：所有候选先用小窗 $[l, l+5)$ 粗排至多 $M = 16$ 个候选，再用大窗 $[l, l+512)$ 精排，最后由左侧虚拟节点独立输出二分类概率 $p_l = \sigma(s_l) \in (0, 1)$。终点仍沿用 V3 的 $d = 512$ 两级终点头，成本比为 $\lambda = 0.0023$。
+
+Step 1. 全局 $O(1)$ 增量 QKV 缓存与虚拟起点节点。
+
+对每个可见位置 $i$，将 $512$ 维 $X_i$ 先做 `RMSNorm`，再线性投影成三组 $512$ 维向量（$H = 8$ 头，每头 $64$ 维）：$Q_i, K_i, V_i$，其中 $Q_i, K_i$ 按绝对位置 $i$ 做 RoPE（基数 $1000$），$V_i$ 不旋转，与 $X_i$ 一起缓存在会话中（单步提交增量复杂度为 $O(1)$）。注意窗口内的 $Q_i$ 描述“位置 $i$ 如何查询窗口内信息”，与外层位置 $t$ 的解码查询头 $q$ 区分。对每个合法候选 $l \in \mathcal{C}_t$，由 $q$ 与左侧重合特征 $\text{ov}_l = \ln(1 + \text{overlap}_l)$ 映射得到窗口左侧下标 `0` 的 $512$ 维虚拟节点状态 $v_l^{(0)}$：
+
+$$
+Q_i = W_Q\,\mathrm{RMSNorm}(X_i),\quad
+K_i = W_K\,\mathrm{RMSNorm}(X_i),\quad
+V_i = W_V\,\mathrm{RMSNorm}(X_i),
+$$
+
+$$
+v_l^{(0)} = W_{\text{init}}\,\mathrm{RMSNorm}([q;\ \text{ov}_l]),\qquad
+(R_{l-1} Q_{v})^\top (R_i K_i) = Q_v^\top R_{i-(l-1)} K_i. \nonumber
+$$
+
+Step 2. Start Head Stage 1（$[l, l+5)$ 小窗 2 层双向 Transformer 粗排）。
+
+由于最小复制长度为 $5$，粗排让全部 $K = |\mathcal{C}_t|$ 个候选分别把虚拟节点 $v_l^{(0)}$ 插在窗口 $[l, \min(l + 5, t))$ 左侧组成长度 $W + 1$ 的序列（下标 `0` 与窗口内两两可见，无因果掩码），同样经过 2 层双向 Transformer：
+- 第 1 层（`CachedAttnBlock`）：虚拟节点现算一组按 $R_{l-1}$ 旋转的 QKV，窗口位置 $i \in [l, l+5)$ 直接复用缓存好的 $(R_i Q_i, R_i K_i, V_i)$，做双向 Attention + 残差 + `SwiGLU` MLP（中间维数 $2d = 1024$）；
+- 第 2 层（`SelfAttnBlock`）：对第 1 层更新后的 $W + 1$ 个 $512$ 维状态做 `RMSNorm` 并重新投影 QKV（按窗口内相对位置 `0..W` 做 RoPE），再做 1 层双向 Attention + 残差 + `SwiGLU` MLP；
+- 筛选与早停：取第 2 层虚拟节点输出经 $\mathrm{GatedMLP}_{\text{coarse}}$ 得到粗排标量 $s_l^{\text{coarse}}$。推理时若 $\max_{l \in \mathcal{C}_t} \sigma(s_l^{\text{coarse}}) < \text{lim}$，则直接早退判为 `NO_COPY` 跳过精排；否则滤出得分最高的至多 $M = 16$ 个候选组成 $\mathcal{T}_t$ 送入精排。
+
+Step 3. Start Head Stage 2（$[l, l+512)$ 大窗 2 层双向 Transformer 精排与独立阈值触发）。
+
+精排对 $\mathcal{T}_t$ 中的至多 $M = 16$ 个候选在右窗 $[l, \min(l + 512, t))$ 上执行 2 层双向 Transformer：
+- 第 1 层（`CachedAttnBlock`）：同样将 $v_l^{(0)}$ 插在窗口左侧，窗口内直接复用缓存的 $(R_i Q_i, R_i K_i, V_i)$ 做双向 Attention + 残差 + `SwiGLU` MLP；
+- 第 2 层（`SelfAttnBlock`）：对第 1 层更新后的 $W + 1$ 个 $512$ 维状态做 `RMSNorm` 并重新投影 QKV（按窗口内相对位置 `0..W` 做 RoPE），再做 1 层双向 Attention + 残差 + `SwiGLU` MLP；
+- 输出打分：取第 2 层虚拟节点状态经 $\mathrm{GatedMLP}_{\text{fine}}$ 输出精排标量 logit $s_l$（未入选候选记为 $-\infty$）。
+
+推理不再构造 `NO_COPY` 头也不做类间 softmax 竞争：每个候选独立通过 $p_l^{\text{coarse}} = \sigma(s_l^{\text{coarse}})$ 表示“在此复制 vs 跳过”的概率，彻底消除多等价源分票问题。设可在独立 `valid` 集上标定的阈值为 $\text{lim}$（默认 `start_threshold = 0.5`）：仅在粗排后检查 $\max_{l \in \mathcal{C}_t} \sigma(s_l^{\text{coarse}}) \ge \text{lim}$——未过 $\text{lim}$ 直接早退不进精排；一旦过粗排门控，精排不再判 `NO_COPY`，直接从 $\arg\max_{l \in \mathcal{T}_t} s_l$ 发起复制。
+
+$$
+p_l^{\text{coarse}} = \sigma(s_l^{\text{coarse}}), \qquad
+\text{copy} \iff \max_{l \in \mathcal{C}_t} p_l^{\text{coarse}} \ge \text{lim}, \qquad
+l_{\text{pick}} = \underset{l \in \mathcal{T}_t}{\arg\max}\ s_l \nonumber
+$$
+
+Training Loss 设计。
+
+粗排（全量合法候选）与精排（Top-$M$ 候选，正样本由 `force_include` 保证至少包含 $1$ 个完整匹配 $\mathcal{M}_t$）均采用正负均衡的二元交叉熵（BCE）：对有完整匹配的正样本锚点，分别对正候选集合 $\mathcal{M}_t$ 与至多 $16$ 个最高分负候选求平均 BCE 再相加，使不同 $K$ 下正负梯度保持 $1:1$ 平衡；对负样本锚点，对最高分的至多 $16$ 个合法候选求平均 BCE 压向 $0$。两项与终点联合损失共同反传：
+
+$$
+\begin{aligned}
+\mathcal{L}_j &=
+\begin{cases}
+\overline{\mathrm{BCE}}\big(\{s_l^j\}_{l \in \mathcal{M}_t},\, 1\big)
++ \overline{\mathrm{BCE}}\big(\mathrm{Top}_{16}(\{s_l^j\}_{l \notin \mathcal{M}_t}),\, 0\big), & \text{copy},\ \mathcal{M}_t \ne \varnothing, \\
+0, & \text{copy},\ \mathcal{M}_t = \varnothing, \\
+\overline{\mathrm{BCE}}\big(\mathrm{Top}_{16}(\{s_l^j\}_{l \in \mathcal{C}_t}),\, 0\big), & \text{非 copy},
+\end{cases} \quad j \in \{\text{coarse},\text{start}\}, \\
+\mathcal{L} &= \mathcal{L}_{\text{coarse}} + \mathcal{L}_{\text{start}} + \mathbb{I}[\text{copy}] \cdot (\mathcal{L}_{\text{end\_block}} + \mathcal{L}_{\text{end\_tok}}).
+\end{aligned} \nonumber
+$$

@@ -4,7 +4,7 @@ from .common import BLOCK_SIZE, HIDDEN_LAYERS, summarize_blocks
 from .decoder import generate_copy_locator
 from .v2 import CopyLocator
 
-VERSIONS = ("v0", "v1", "v2", "v3_128", "v3_256", "v4", "v5", "v6", "v7")
+VERSIONS = ("v0", "v1", "v2", "v3_128", "v3_256", "v4", "v5", "v6")
 VERSION_CHOICES = (*VERSIONS, "v3")
 _V3_WINDOWS = {"v3_128": 128, "v3_256": 256, "v3": 256}
 

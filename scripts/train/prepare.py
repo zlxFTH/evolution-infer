@@ -35,7 +35,9 @@ def split_open(rows, rng):
   c2 = len(pool) * 5 // 10
   return pool[:c1], pool[c1:c2], pool[c2:]
 
-def sample_turn_prompt(messages, tok, rng, max_prompt_tokens):
+def sample_turn_prompt(
+  messages, tok, rng, max_prompt_tokens, enable_thinking=True,
+):
   valid = []
   total = 0
   for idx, msg in enumerate(messages):
@@ -63,7 +65,7 @@ def sample_turn_prompt(messages, tok, rng, max_prompt_tokens):
     prompt = tok.apply_chat_template(
       messages[:idx], tokenize=False, preserve_thinking=True,
       reasoning_effort="medium", add_generation_prompt=True,
-      enable_thinking=True,
+      enable_thinking=enable_thinking,
     )
     ids = tok.encode(prompt, add_special_tokens=False)
     if len(ids) <= max_prompt_tokens:
@@ -75,13 +77,16 @@ def collect_jobs(pool, target, split, tok, rng, max_prompt_tokens):
   for row in pool:
     if len(jobs) >= target:
       break
-    built = sample_turn_prompt(row["messages"], tok, rng, max_prompt_tokens)
+    thinking = len(jobs) % 2 == 0
+    built = sample_turn_prompt(
+      row["messages"], tok, rng, max_prompt_tokens, thinking,
+    )
     if built is None:
       continue
     prompt, prompt_ids = built
     jobs.append({
       "split": split, "id": row["id"], "domain": row["domain"],
-      "prompt": prompt, "prompt_ids": prompt_ids,
+      "prompt": prompt, "prompt_ids": prompt_ids, "thinking": thinking,
     })
   return jobs
 
@@ -91,18 +96,20 @@ def interleave(groups):
   ]
 
 def make_example(job, text, tok):
-  cot, end, out = text.partition("</think>")
-  if end:
-    cot_str = cot + end + "\n\n"
-    out_str = out.lstrip("\n")
-  else:
-    cot_str, out_str = "", text
+  thinking = job.get("thinking", True)
+  cot_str, out_str = "", text
+  if thinking is True:
+    cot, end, out = text.partition("</think>")
+    if end:
+      cot_str = cot + end + "\n\n"
+      out_str = out.lstrip("\n")
   cot_ids = tok.encode(cot_str, add_special_tokens=False) if cot_str else []
   out_ids = tok.encode(out_str, add_special_tokens=False)
   ex = {
     "id": job["id"],
     "domain": job["domain"],
     "prompt": job["prompt"],
+    "thinking": thinking,
     "cot": cot_str,
     "output": out_str,
     "prompt_ids": job["prompt_ids"],
@@ -116,9 +123,9 @@ def make_example(job, text, tok):
 def main():
   parser = argparse.ArgumentParser()
   parser.add_argument("--out-dir", type=Path, default=ROOT / "data/dataset")
-  parser.add_argument("--n-train", type=int, default=120)
-  parser.add_argument("--n-valid", type=int, default=30)
-  parser.add_argument("--n-test", type=int, default=30)
+  parser.add_argument("--n-train", type=int, default=100)
+  parser.add_argument("--n-valid", type=int, default=100)
+  parser.add_argument("--n-test", type=int, default=100)
   parser.add_argument("--max-prompt-tokens", type=int, default=12288)
   parser.add_argument("--max-gen-tokens", type=int, default=4096)
   parser.add_argument("--seed", type=int, default=1120)

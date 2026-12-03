@@ -10,7 +10,29 @@ import torch
 from copy_locator import HIDDEN_LAYERS, VERSION_CHOICES
 from infer.train_utils import ROOT, load_backbone
 
-DEFAULT_CACHE = ROOT / "tmp/copy_locator_hidden"
+class HiddenExtractor:
+  def __init__(self, model):
+    self.backbone = load_backbone(model)
+    self.d_model = getattr(
+      getattr(self.backbone, "config", None), "hidden_size", 5120,
+    )
+    self.states = states = []
+
+    def capture(_layer, _inputs, output):
+      hidden = output if torch.is_tensor(output) else output[0]
+      states.append(hidden.reshape(-1, hidden.size(-1)))
+
+    for layer in HIDDEN_LAYERS:
+      self.backbone.layers[layer].register_forward_hook(capture)
+
+  @torch.no_grad()
+  def __call__(self, ids):
+    tokens = torch.as_tensor(ids, dtype=torch.long, device="cuda")[None, :]
+    try:
+      self.backbone(tokens, use_cache=False)
+      return tuple(self.states)
+    finally:
+      self.states.clear()
 
 def token_ids(row):
   turns = row["turns"] if "turns" in row else [row]
@@ -46,22 +68,15 @@ def cache_features(rows, model, cache):
   if not missing:
     return paths
 
-  backbone = load_backbone(model)
-  states = []
-  for layer in HIDDEN_LAYERS:
-    backbone.layers[layer].register_forward_hook(
-      lambda _layer, _inputs, output: states.append(output[0]),
-    )
-
+  extractor = HiddenExtractor(model)
   cache.mkdir(parents=True, exist_ok=True)
   paths[0].parent.mkdir(exist_ok=True)
-  with TemporaryDirectory(dir=cache) as staging, torch.inference_mode():
+  with TemporaryDirectory(dir=cache) as staging:
     for i, (path, row) in enumerate(missing.items(), start=1):
-      states.clear()
-      tokens = torch.tensor([token_ids(row)[:-1]], device="cuda")
-      backbone(tokens, use_cache=False)
+      states = extractor(token_ids(row)[:-1])
       tmp = Path(staging) / path.name
       torch.save(tuple(hidden.cpu() for hidden in states), tmp)
+      del states
       tmp.replace(path)
       if i == 1 or i % 50 == 0 or i == len(missing):
         print(f"features {i}/{len(missing)}", flush=True)
@@ -73,7 +88,7 @@ if __name__ == "__main__":
   parser.add_argument(
     "--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl",
   )
-  parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+  parser.add_argument("--cache", type=Path, required=True)
   parser.add_argument(
     "--version", choices=VERSION_CHOICES, default="v2",
     help="Locator version; all versions share the backbone feature cache.",

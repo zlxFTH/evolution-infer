@@ -2,6 +2,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from itertools import repeat
 from pathlib import Path
 
 import torch
@@ -10,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
 from copy_locator import VERSION_CHOICES, create_locator, get_loss_fn
-from copy_locator.cache import DEFAULT_CACHE, cache_features
+from copy_locator.cache import HiddenExtractor, cache_features
 from copy_locator.train import evaluation_counts, load_hidden
 from scripts.eval_common import DOMAINS, parse_locator_pairs, read_rows
 
@@ -55,12 +56,14 @@ def main():
     "--data", type=Path, default=ROOT / "data/unified/test.jsonl",
   )
   parser.add_argument("--model", type=Path, default=ROOT / "model/qwen")
-  parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+  parser.add_argument(
+    "--cache", type=Path, default=None, help="Opt into disk-cached features.",
+  )
   group = parser.add_mutually_exclusive_group(required=True)
   group.add_argument("--pairs", nargs="+", metavar="VERSION=CHECKPOINT")
   group.add_argument("--versions", nargs="+", choices=VERSION_CHOICES)
   parser.add_argument("--checkpoints", nargs="+", type=Path)
-  parser.add_argument("--anchors", type=int, default=32)
+  parser.add_argument("--anchors", type=int, default=1000)
   parser.add_argument("--out", type=Path, required=True)
   args = parser.parse_args()
   if args.anchors < 1:
@@ -78,9 +81,14 @@ def main():
   rows = list(read_rows(args.data))
   if not rows:
     parser.error("--data must contain at least one row")
-  paths = cache_features(rows, args.model, args.cache)
-  d_model = load_hidden(paths[0])[0].size(-1)
-  validation = list(zip(rows, paths))
+  if args.cache is None:
+    extractor = HiddenExtractor(args.model)
+    validation = list(zip(rows, repeat(extractor)))
+    d_model = extractor.d_model
+  else:
+    paths = cache_features(rows, args.model, args.cache)
+    validation = list(zip(rows, paths))
+    d_model = load_hidden(paths[0])[0].size(-1)
   device = "cuda" if torch.cuda.is_available() else "cpu"
   summary = {}
   for version, path in checkpoints.items():
