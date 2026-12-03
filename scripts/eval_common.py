@@ -6,7 +6,7 @@ from copy_locator import VERSION_CHOICES
 MAX_TOKENS = 16384
 TOKEN_KEYS = ("prompt_ids", "cot_ids", "output_ids")
 DOMAINS = (
-  "code", "contract", "literature", "random_sequence",
+  "code", "contract", "literature",
   "claude", "codex", "wildchat", "open_perfectblend",
 )
 

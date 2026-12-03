@@ -4,7 +4,7 @@ from pathlib import Path
 from transformers import AutoTokenizer
 
 BASE_URL = "https://raw.githubusercontent.com/mbzuai-nlp/CopyGen/main/data"
-DOMAINS = ["code", "literature", "random_sequence", "contract"]
+DOMAINS = ["code", "literature", "contract"]
 MIN_LEN = 3  # doc/1.md: r - l > k (k = 2)
 
 def find_sub(seq, sub):

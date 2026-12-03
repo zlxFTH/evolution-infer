@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = ROOT / "download/copygen"
 DATA_DIR = ROOT / "data/copygen"
-DOMAINS = ("code", "contract", "literature", "random_sequence")
+DOMAINS = ("code", "contract", "literature")
 
 def main():
   out = DATA_DIR / "copygen.jsonl"

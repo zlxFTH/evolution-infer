@@ -9,7 +9,7 @@ from time import perf_counter
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-DOMAINS = ("code", "contract", "literature", "random_sequence")
+DOMAINS = ("code", "contract", "literature")
 sys.path.insert(0, str(ROOT / "src"))
 
 from copygen import CopyGenHeads, generate_copygen

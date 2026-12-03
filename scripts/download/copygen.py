@@ -7,9 +7,9 @@ from urllib.request import urlretrieve
 ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = ROOT / "download/copygen"
 BASE_URL = "https://raw.githubusercontent.com/mbzuai-nlp/CopyGen/main/data"
-DOMAINS = ("code", "contract", "literature", "random_sequence")
+DOMAINS = ("code", "contract", "literature")
 MANIFEST_SHA256 = (
-  "b4b31a85be20d0316932deb1d72a407b82084d6f388589b95b9dc83c1ea12de6"
+  "db5ae304ba7a0b7fd36f6b384467ff3ec7f810dd591fab52858edb4ab4024db3"
 )
 
 def digest_row(rel):
@@ -25,7 +25,7 @@ def main():
   jobs = sorted(
     (f"{dom}/{split}.jsonl", f"copygen_{split}_{dom}.jsonl")
     for dom in DOMAINS
-      for split in ("train", "test")
+    for split in ("train", "test")
   )
 
   def download(job):

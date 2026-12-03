@@ -1,5 +1,6 @@
 import sys
 import unittest
+from contextlib import ExitStack
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,6 +19,7 @@ from copy_locator.common import MIN_COPY, FeatureEncoder, StageTracker
 from copy_locator.common import StartIndex, right_window_mean
 from copy_locator.v3.session import RIGHT_WINDOW, Session
 from copy_locator.v5.session import Session as V5Session
+from copy_locator.v6.session import Session as V6Session
 from infer.decode.sampling import SamplingParams
 from infer.decode.spec_decode import DecodeStats, generate_with_copy
 
@@ -94,7 +96,14 @@ class CopyLocatorVersionsTest(unittest.TestCase):
           rng = torch.Generator().manual_seed(1234)
           stats = DecodeStats(accepted_spans=[])
           cache = TinyCache()
-          with patch.object(locator.mlp_no_copy, "forward", no_copy):
+          with ExitStack() as stack:
+            stack.enter_context(
+              patch.object(locator.mlp_no_copy, "forward", no_copy),
+            )
+            if hasattr(locator, "fine_no_copy"):
+              stack.enter_context(
+                patch.object(locator.fine_no_copy, "forward", no_copy),
+              )
             tokens = generate_copy_locator(
               model, cache, locator, prompt, len(target),
               sampling=SamplingParams(temp, top_k, top_p, rng),
@@ -130,6 +139,8 @@ class CopyLocatorVersionsTest(unittest.TestCase):
       "v3_256": ("start", "end_block", "end_tok"),
       "v4": ("start", "end_block", "end_tok"),
       "v5": ("start", "end_block", "end_tok"),
+      "v6": ("coarse", "start", "end_block", "end_tok"),
+      "v7": ("coarse", "start", "end_block", "end_tok"),
     }
     for version in VERSIONS:
       with self.subTest(version=version):
@@ -137,7 +148,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         x = locator(hidden, segments)
         loss_fn = get_loss_fn(version)
         kwargs, negative_kwargs = {}, {}
-        if version == "v5":
+        if version in ("v5", "v6", "v7"):
           idx = [t - 1 for t, _, _ in anchors]
           q = locator.encode_query([h[idx] for h in hidden], segments[idx])
           kwargs, negative_kwargs = {"q": q}, {"q": q[1:2]}
@@ -146,7 +157,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         for loss in losses.values():
           self.assertTrue(loss.isfinite())
           self.assertGreater(loss.item(), 0.)
-        if version == "v5":
+        if version in ("v5", "v6", "v7"):
           (grad,) = torch.autograd.grad(losses["start"], q, retain_graph=True)
           self.assertGreater(grad.abs().sum().item(), 0.)
           end_loss = losses["end_block"] + losses["end_tok"]
@@ -200,7 +211,7 @@ class CopyLocatorVersionsTest(unittest.TestCase):
         for end in (len(prompt), len(prompt) + 2, len(tokens)):
           start = session.visible
           session.commit(tokens[start:end], [h[start:end] for h in hidden])
-          if version == "v5":
+          if version in ("v5", "v6", "v7"):
             q = locator.encode_query(
               [h[end - 1 : end] for h in hidden], segments[end - 1 : end],
             )
@@ -629,6 +640,98 @@ class CopyLocatorVersionsTest(unittest.TestCase):
             overlap += 1
           expected.append((pos, overlap))
       self.assertEqual(index.candidates(1), expected)
+
+
+  @torch.no_grad()
+  def test_v6_session_matches_uncached_above_top_m_and_early_exit(self):
+    torch.manual_seed(11)
+    locator = create_locator(
+      "v6", d_model=32, d=16, right_window=12, top_m=4, d_attn=16,
+      n_heads=2, early_exit_prob=1.0,
+    ).eval()
+    locator.mlp_start.norm.weight.uniform_(-0.3, 0.3)
+    prompt = [1] * 24 + [2, 3, 4]
+    extra = [5, 1, 6, 1]
+    tokens = prompt + extra
+    hidden = hidden_states(len(tokens))
+    session = locator.new_session(prompt, len(extra) + 2)
+    self.assertIs(type(session), V6Session)
+    session.commit(prompt, [h[:len(prompt)] for h in hidden])
+    session.commit(extra, [h[len(prompt):] for h in hidden])
+    cands = session.candidates(1)
+    self.assertGreater(len(cands), 4)
+    pos, ov = torch.tensor(cands).T
+    args = (session.x[:len(tokens)], torch.tensor([len(tokens)]), pos[None], ov[None])
+    fresh = locator.start_logits(*args, q=session.last_q)
+    cached = locator.start_logits(
+      *args, **session.start_kwargs(cands), q=session.last_q,
+    )
+    torch.testing.assert_close(fresh, cached, rtol=1e-5, atol=1e-5)
+    locator.early_exit_prob = 0.0
+    coarse = locator.coarse_logits(*args, q=session.last_q)
+    early = locator.start_logits(*args, q=session.last_q)
+    torch.testing.assert_close(early, coarse)
+
+  def test_v6_loss_backward_finite_with_force_include(self):
+    torch.manual_seed(13)
+    locator = create_locator(
+      "v6", d_model=32, d=16, right_window=8, top_m=4, d_attn=16, n_heads=2,
+    )
+    pattern = [1, 2, 3, 4, 5]
+    prompt = [1] * 16 + pattern + [9]
+    tokens = prompt + pattern + [8]
+    t = len(prompt)
+    hidden = hidden_states(len(tokens) - 1)
+    seg = torch.zeros(len(tokens) - 1, dtype=torch.long)
+    x = locator(hidden, seg)
+    q = locator.encode_query([h[t - 1 : t] for h in hidden], seg[t - 1 : t])
+    losses = get_loss_fn("v6")(
+      locator, x, tokens, t, [(t, 16, 16 + len(pattern))], q=q,
+    )
+    sum(losses.values()).backward()
+    for name, param in locator.named_parameters():
+      if param.grad is not None:
+        self.assertTrue(param.grad.isfinite().all(), name)
+
+
+  def test_v7_requires_single_candidate_to_beat_no_copy(self):
+    v6 = create_locator("v6", **DIMS)
+    v7 = create_locator("v7", **DIMS)
+    logits = torch.tensor([0.34, 0.33, 0.33]).log()
+    overlaps = torch.tensor([0, 0])
+    self.assertEqual(v6.choose_start(logits, overlaps), 1)
+    self.assertEqual(v7.choose_start(logits, overlaps), 0)
+
+
+  def test_v7_loss_targets_only_labeled_start(self):
+    torch.manual_seed(17)
+    locator = create_locator(
+      "v7", d_model=32, d=16, right_window=8, top_m=2, d_attn=16, n_heads=2,
+    )
+    pattern = [1, 2, 3, 4, 5]
+    prompt = pattern * 2 + [9]
+    tokens = prompt + pattern
+    t = len(prompt)
+    hidden = hidden_states(len(tokens) - 1)
+    seg = torch.zeros(len(tokens) - 1, dtype=torch.long)
+    x = locator(hidden, seg)
+    q = locator.encode_query([h[t - 1 : t] for h in hidden], seg[t - 1 : t])
+    session = locator.new_session(prompt, MIN_COPY)
+    pos, ov = torch.tensor(session.candidates(1)).T
+    left_idx = (pos == MIN_COPY).nonzero().item()
+    coarse, fine = locator.forward_start(
+      x, torch.tensor([t]), pos[None], ov[None], q=q,
+      force_include=torch.tensor([left_idx]),
+    )
+    losses = get_loss_fn("v7")(
+      locator, x, tokens, t, [(t, MIN_COPY, 2 * MIN_COPY)], q=q,
+    )
+    torch.testing.assert_close(
+      losses["coarse"], -coarse.log_softmax(1)[0, left_idx + 1],
+    )
+    torch.testing.assert_close(
+      losses["start"], -fine.log_softmax(1)[0, left_idx + 1],
+    )
 
 if __name__ == "__main__":
   torch.set_num_threads(1)
