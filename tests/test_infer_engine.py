@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
 
 import evo_infer.model.constant as constant
 from evo_infer.cache.batch_cache import PagedCache
+from evo_infer.cache.block_manager import auto_num_blocks
 from evo_infer.cache.cache import Cache
 from evo_infer.cache.kv_store import store_kvcache
 from evo_infer.decode.spec_decode import generate_with_copy
@@ -53,13 +54,11 @@ class InferEngineTest(MiniModelTest):
     )
 
   def engine(self, *, num_blocks=16, max_num_seqs=3):
-    with patch("evo_infer.engine.engine._auto_num_blocks",
+    with patch("evo_infer.engine.engine.auto_num_blocks",
                return_value=num_blocks):
       return LLMEngine(self.model, self.params(max_num_seqs=max_num_seqs))
 
   def test_auto_num_blocks_uses_free_cuda_memory(self):
-    from evo_infer.engine.engine import _auto_num_blocks
-
     device = type("Device", (), {"type": "cuda"})()
     free, total = 3 << 30, 4 << 30
     with (
@@ -73,7 +72,7 @@ class InferEngineTest(MiniModelTest):
         scheduler=Scheduler(max_num_seqs=2),
         cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
       )
-      actual = _auto_num_blocks(device, torch.bfloat16, cfg)
+      actual = auto_num_blocks(device, torch.bfloat16, cfg)
     # One attention layer (i % 4 == 3), three GDN layers.
     gdn = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
     block = 2 * 4 * 16 * 2

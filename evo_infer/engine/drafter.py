@@ -7,6 +7,17 @@ from .. import copy_locator
 from ..copygen import MIN_COPY, MIN_MATCH, SuffixMatcher
 from ..dspark.scheduler import ConfidenceScheduler
 
+def _reserve(seq, extra, budget, block_manager):
+  extra = extra[:max(0, budget)]
+  while extra and not block_manager.can_append(seq, len(extra)):
+    extra.pop()
+  if extra:
+    block_manager.may_append(seq, len(extra))
+    seq.append_tokens(extra)
+    seq.num_scheduled_tokens = len(extra) + 1
+    budget -= len(extra)
+  return extra, budget
+
 class _CopyGenState:
   min_copy = MIN_COPY
 
@@ -53,8 +64,6 @@ class _CopyGenState:
     return matcher.slice_draft(starts[0], min(length, budget))
 
 class CopyDrafter:
-  """Copy proposals from a locator session or copygen suffix matcher."""
-
   def __init__(self, model):
     self.model = model
     self.is_locator = hasattr(model, "new_session")
@@ -96,14 +105,11 @@ class CopyDrafter:
         state, "min_copy", getattr(self.model, "min_copy", MIN_COPY),
       )
       if len(draft) >= min_copy and draft[0] == last:
-        extra = draft[1:1 + max(0, min(budget, remaining - 1))]
-        while not block_manager.can_append(seq, len(extra)):
-          extra.pop()
+        length = 1 + max(0, min(budget, remaining - 1))
+        extra, budget = _reserve(
+          seq, list(draft[1:length]), budget, block_manager,
+        )
         if extra:
-          block_manager.may_append(seq, len(extra))
-          seq.append_tokens(extra)
-          seq.num_scheduled_tokens = len(extra) + 1
-          budget -= len(extra)
           extras[seq.seq_id] = extra
     return extras, budget
 
@@ -115,11 +121,9 @@ class CopyDrafter:
     self.states.pop(seq_id, None)
 
 class DSparkDrafter:
-  """DSpark proposals conditioned on the last cached anchor hidden states."""
-
-  def __init__(self, model, conf_scheduler=None):
+  def __init__(self, model):
     self.model = model
-    self.conf_scheduler = conf_scheduler or ConfidenceScheduler()
+    self.conf_scheduler = ConfidenceScheduler()
     self.need_final_hidden = False
     self.anchor_hiddens = {}
 
@@ -145,15 +149,11 @@ class DSparkDrafter:
     lengths = self.conf_scheduler.schedule(conf_probs, max_lens)
     extras = {}
     for seq, draft, length in zip(seqs, drafts, lengths):
-      length = min(length, budget)
-      while not block_manager.can_append(seq, length):
-        length -= 1
-      if length:
-        block_manager.may_append(seq, length)
-        seq.append_tokens(draft[:length])
-        seq.num_scheduled_tokens = length + 1
-        budget -= length
-        extras[seq.seq_id] = draft[:length]
+      extra, budget = _reserve(
+        seq, list(draft[:length]), budget, block_manager,
+      )
+      if extra:
+        extras[seq.seq_id] = extra
     return extras, budget
 
   def prune(self, running: set[int]):

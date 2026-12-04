@@ -54,7 +54,7 @@ class LLMTest(unittest.TestCase):
 
   def llm(self, copy=None, dspark=None, params=None):
     with (
-      patch("evo_infer.engine.engine._auto_num_blocks",
+      patch("evo_infer.engine.engine.auto_num_blocks",
             return_value=16),
       patch("evo_infer.llm._load_tokenizer", return_value=Tokenizer()),
       patch("evo_infer.llm.QwenForCausalLM.from_pretrained",

@@ -50,7 +50,6 @@ class Session:
 
   @torch.no_grad()
   def commit_encoded(self, ids, encoded):
-    """Commit features whose segment embeddings are already applied."""
     start = self.visible
     end = start + len(ids)
     if start == end:

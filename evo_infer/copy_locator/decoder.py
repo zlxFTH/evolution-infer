@@ -8,7 +8,6 @@ def generate_copy_locator(
   model, cache, locator, prompt_ids, max_new_tokens, eos_token_id=None,
   *, cot_end_ids=(), stats=None, **locator_kwargs,
 ):
-  """Generate new tokens with a version-specific copy proposal session."""
   if max_new_tokens <= 0:
     return []
   session = locator.new_session(

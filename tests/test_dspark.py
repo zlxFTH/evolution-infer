@@ -83,18 +83,17 @@ class EngineTest(MiniModelTest):
   def limits(self, **overrides):
     blocks = overrides.get("num_kvcache_blocks", 16)
     return patch(
-      "evo_infer.engine.engine._auto_num_blocks", return_value=blocks,
+      "evo_infer.engine.engine.auto_num_blocks", return_value=blocks,
     )
 
   def base(self, **overrides):
     with self.limits(**overrides):
       return LLMEngine(self.model, self.params(**overrides))
 
-  def engine(self, confidence=None, **overrides):
+  def engine(self, **overrides):
     with self.limits(**overrides):
       return LLMEngine(
         self.model, self.params(**overrides), dspark=self.drafter,
-        conf_scheduler=confidence,
       )
 
   def assert_released(self, engine, num_blocks=16, num_seqs=3):
@@ -200,8 +199,8 @@ class EngineTest(MiniModelTest):
     prompts = self.prompts[:2]
     count = 7
     expected = self.base(**overrides).generate(prompts, max_tokens=count)
-    confidence = ConfidenceScheduler(min_survival=0)
-    engine = self.engine(confidence, **overrides)
+    engine = self.engine(**overrides)
+    engine.dspark_drafter.conf_scheduler.min_survival = 0
     scheduler = engine.scheduler
     with patch.object(scheduler, "preempt", wraps=scheduler.preempt) as evict:
       actual = engine.generate(prompts, max_tokens=count)

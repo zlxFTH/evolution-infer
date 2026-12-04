@@ -15,8 +15,6 @@ class BatchContext:
   gdn_slots: list[int]
 
 class PagedCache:
-  """Paged KV and per-sequence GDN state. Reset a slot before its first use."""
-
   def __init__(
     self, num_blocks, block_size, max_num_seqs, device="cuda",
     *, dtype=torch.bfloat16,

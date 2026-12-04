@@ -7,8 +7,6 @@ from .config import DSparkConfig
 from .heads import ConfidenceHead, MarkovHead
 
 class DSparkModel(nn.Module):
-  """Draft from the last cached hidden states and the next (uncached) token."""
-
   def __init__(self, cfg: DSparkConfig):
     super().__init__()
     self.cfg = cfg

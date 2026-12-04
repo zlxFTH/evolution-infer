@@ -27,9 +27,4 @@ def create_locator(version="v2", **kwargs):
   return locator(**kwargs)
 
 def get_loss_fn(version="v2"):
-  """Return loss(locator, x, tokens, prompt_len, anchors) component sums.
-
-  x holds encoded features; each (t, left, right) anchor sees x[:t].
-  Negative anchors use left = right = -1.
-  """
   return _version_module(version).loss_fn

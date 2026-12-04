@@ -121,7 +121,6 @@ def window_means(prefix, starts, stops, window):
   return (prefix[ends] - prefix[starts]) / (ends - starts)[..., None]
 
 def right_window_mean(x, window):
-  """Mean of x[i : i + window], clipped to the available prefix."""
   starts = torch.arange(len(x), device=x.device)
   stops = torch.full_like(starts, len(x))
   return window_means(feature_prefix(x), starts, stops, window).to(x.dtype)

@@ -1,9 +1,7 @@
-import math
-
 import torch
 
 from ..cache.batch_cache import BatchContext, PagedCache
-from ..cache.block_manager import BlockManager
+from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..dspark.verify import verify_draft
 from ..model import constant
 from ..params import Params
@@ -11,36 +9,9 @@ from .drafter import CopyDrafter, DSparkDrafter
 from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
 
-def _auto_num_blocks(device, dtype, cfg: Params) -> int:
-  """Size the KV pool from the free device memory left after weights."""
-  block_size = cfg.cache.block_size
-  max_num_seqs = cfg.scheduler.max_num_seqs
-  if device.type != "cuda":
-    return (cfg.runtime.max_tokens + block_size - 1) // block_size
-  free, total = torch.cuda.mem_get_info(device)
-  layers = range(constant.num_hidden_layers)
-  num_full = sum(1 for i in layers if i % constant.block == 3)
-  num_gdn = constant.num_hidden_layers - num_full
-  gdn_bytes = num_gdn * max_num_seqs * (
-    math.prod(constant.conv_shape) * dtype.itemsize
-    + math.prod(constant.recur_shape) * 4
-  )
-  block_bytes = (
-    2 * num_full * block_size * math.prod(constant.kv_shape)
-    * dtype.itemsize
-  )
-  budget = (
-    int(total * cfg.cache.gpu_memory_utilization)
-    - (total - free) - gdn_bytes
-  )
-  return max(1, budget // block_bytes)
-
 class LLMEngine:
-  """Run packed batches on the device where the model already resides."""
-
   def __init__(
     self, model, cfg: Params | None = None, *, copy=None, dspark=None,
-    conf_scheduler=None,
   ):
     self.params = cfg or Params()
     self.model = model
@@ -48,7 +19,7 @@ class LLMEngine:
     self.device = weight.device
     self.block_size = self.params.cache.block_size
     seqs = self.params.scheduler.max_num_seqs
-    self.num_kvcache_blocks = _auto_num_blocks(
+    self.num_kvcache_blocks = auto_num_blocks(
       self.device, weight.dtype, self.params,
     )
     self.cache = PagedCache(
@@ -64,7 +35,7 @@ class LLMEngine:
     )
     self.copy_drafter = CopyDrafter(copy) if copy is not None else None
     self.dspark_drafter = (
-      DSparkDrafter(dspark, conf_scheduler) if dspark is not None else None
+      DSparkDrafter(dspark) if dspark is not None else None
     )
     self.drafters = tuple(
       d for d in (self.copy_drafter, self.dspark_drafter) if d is not None
@@ -151,21 +122,7 @@ class LLMEngine:
     self.scheduler.postprocess(seqs, tokens, True)
 
   def _decode(self, seqs):
-    extras = {}
-    budget = self.scheduler.max_num_batched_tokens - len(seqs)
-    if self.copy_drafter:
-      copy_extras, budget = self.copy_drafter.propose(
-        seqs, budget, self.block_manager,
-      )
-      extras.update(copy_extras)
-    if self.dspark_drafter:
-      fallback = [s for s in seqs if s.seq_id not in extras]
-      if fallback:
-        ds_extras, budget = self.dspark_drafter.propose(
-          fallback, self.model.lm_head, budget, self.block_manager,
-          self.device,
-        )
-        extras.update(ds_extras)
+    extras = self._propose(seqs)
     slots = [seq.gdn_slot for seq in seqs if seq.num_scheduled_tokens > 1]
     snap = self.cache.snapshot_gdn(slots) if slots else None
     slot_index = {slot: i for i, slot in enumerate(slots)}
@@ -198,6 +155,24 @@ class LLMEngine:
         self._commit_drafters(seq, hidden, by_layer, start, end)
     self._commit(seqs, emitted)
 
+  def _propose(self, seqs):
+    extras = {}
+    budget = self.scheduler.max_num_batched_tokens - len(seqs)
+    if self.copy_drafter:
+      copy_extras, budget = self.copy_drafter.propose(
+        seqs, budget, self.block_manager,
+      )
+      extras.update(copy_extras)
+    if self.dspark_drafter:
+      fallback = [s for s in seqs if s.seq_id not in extras]
+      if fallback:
+        ds_extras, budget = self.dspark_drafter.propose(
+          fallback, self.model.lm_head, budget, self.block_manager,
+          self.device,
+        )
+        extras.update(ds_extras)
+    return extras
+
   def _commit(self, seqs, emitted):
     final_tokens = []
     for seq, output in zip(seqs, emitted):
@@ -215,37 +190,29 @@ class LLMEngine:
       self.block_manager.free_block_ids.extend(seq.block_table[keep:])
       del seq.block_table[keep:]
 
-  def _ar_step(self) -> list[Sequence]:
-    seqs, is_prefill = self.scheduler.schedule()
-    if not seqs:
-      if not self.scheduler.is_finished():
-        raise RuntimeError("cannot extend a sequence: KV cache is too small")
-      return []
-    positions, input_ids, ctx = self._pack(seqs, is_prefill)
-    logits = self.model(
-      positions, input_ids, self.cache, batch_ctx=ctx, logits_to_keep=1,
-    )
-    # Intermediate prefill chunks do not emit tokens.
-    tokens = [
-      logits[i].argmax().item() if end == seq.num_tokens else None
-      for i, (seq, end) in enumerate(zip(seqs, ctx.context_lens))
-    ]
-    self.scheduler.postprocess(seqs, tokens, is_prefill)
-    return [seq for seq in seqs if seq.status is SequenceStatus.FINISHED]
-
   @torch.inference_mode()
   def step(self) -> list[Sequence]:
-    if not self.drafters:
-      return self._ar_step()
     seqs, is_prefill = self.scheduler.schedule()
-    running = {seq.seq_id for seq in self.scheduler.running}
-    for drafter in self.drafters:
-      drafter.prune(running)
+    if self.drafters:
+      running = {seq.seq_id for seq in self.scheduler.running}
+      for drafter in self.drafters:
+        drafter.prune(running)
     if not seqs:
       if not self.scheduler.is_finished():
         raise RuntimeError("cannot extend a sequence: KV cache is too small")
       return []
-    if is_prefill:
+    if not self.drafters:
+      positions, input_ids, ctx = self._pack(seqs, is_prefill)
+      logits = self.model(
+        positions, input_ids, self.cache, batch_ctx=ctx, logits_to_keep=1,
+      )
+      # Intermediate prefill chunks do not emit tokens.
+      tokens = [
+        logits[i].argmax().item() if end == seq.num_tokens else None
+        for i, (seq, end) in enumerate(zip(seqs, ctx.context_lens))
+      ]
+      self.scheduler.postprocess(seqs, tokens, is_prefill)
+    elif is_prefill:
       self._prefill(seqs)
     else:
       self._decode(seqs)

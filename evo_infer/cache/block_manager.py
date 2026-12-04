@@ -1,6 +1,34 @@
+import math
 from collections import deque
 
+import torch
+
 from ..engine.sequence import Sequence
+from ..model import constant
+from ..params import Params
+
+def auto_num_blocks(device, dtype, cfg: Params) -> int:
+  block_size = cfg.cache.block_size
+  max_num_seqs = cfg.scheduler.max_num_seqs
+  if device.type != "cuda":
+    return (cfg.runtime.max_tokens + block_size - 1) // block_size
+  free, total = torch.cuda.mem_get_info(device)
+  layers = range(constant.num_hidden_layers)
+  num_full = sum(1 for i in layers if i % constant.block == 3)
+  num_gdn = constant.num_hidden_layers - num_full
+  gdn_bytes = num_gdn * max_num_seqs * (
+    math.prod(constant.conv_shape) * dtype.itemsize
+    + math.prod(constant.recur_shape) * 4
+  )
+  block_bytes = (
+    2 * num_full * block_size * math.prod(constant.kv_shape)
+    * dtype.itemsize
+  )
+  budget = (
+    int(total * cfg.cache.gpu_memory_utilization)
+    - (total - free) - gdn_bytes
+  )
+  return max(1, budget // block_bytes)
 
 class BlockManager:
   def __init__(self, num_blocks: int, block_size: int, max_num_seqs: int):
