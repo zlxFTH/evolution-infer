@@ -8,15 +8,16 @@ from ..params import Params
 
 def auto_num_blocks(params: Params) -> int:
   device = params.runtime.device
-  dtype = params.runtime.dtype
+  dtype  = params.runtime.dtype
   block_size = params.cache.block_size
   m = params.model
-  if device.type != "cuda":
-    return (params.runtime.max_tokens + block_size - 1) // block_size
+
+  assert device.type == "cuda"
+
   free, total = torch.cuda.mem_get_info(device)
-  layers = range(m.num_hidden_layers)
-  num_full = sum(1 for i in layers if i % m.block == 3)
+  num_full = m.num_hidden_layers // m.block
   num_gdn = m.num_hidden_layers - num_full
+
   gdn_bytes = num_gdn * params.scheduler.max_num_seqs * (
     math.prod(m.conv_shape) * dtype.itemsize
     + math.prod(m.recur_shape) * 4

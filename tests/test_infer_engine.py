@@ -148,12 +148,15 @@ class InferEngineTest(unittest.TestCase):
     eos = self.reference(prompt, 1)[0]
     count = 5
     cfg = replace(self.model_cfg, eos_token_id=eos)
-    engine = LLMEngine(
-      self.model,
-      params=self.params(
-        max_num_seqs=2, max_num_batched_tokens=4096, cfg=cfg,
-      ),
-    )
+    with patch(
+      "evo_infer.engine.engine.auto_num_blocks", return_value=16,
+    ):
+      engine = LLMEngine(
+        self.model,
+        params=self.params(
+          max_num_seqs=2, max_num_batched_tokens=4096, cfg=cfg,
+        ),
+      )
     prompts = [prompt, self.prompts[1]]
     expected = [self.reference(p, count, eos=eos) for p in prompts]
     self.assertEqual(expected[0], [eos])
