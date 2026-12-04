@@ -26,9 +26,9 @@ class Scheduler:
     ):
       seq = self.waiting[0]
       if seq.gdn_id == -1:
-        if not blocks.can_allocate(seq):
+        if not blocks.can_alloc(seq):
           break
-        blocks.allocate(seq)
+        blocks.alloc(seq)
       remaining = seq.num_tokens - seq.num_cached_tokens
       seq.num_scheduled_tokens = min(remaining, budget)
       budget -= seq.num_scheduled_tokens
@@ -58,7 +58,7 @@ class Scheduler:
     # The caller popped the request; its history will be replayed on admission.
     seq.status = SequenceStatus.WAITING
     seq.is_prefill = True
-    self.block_manager.deallocate(seq)
+    self.block_manager.dealloc(seq)
     self.waiting.appendleft(seq)
 
   def postprocess(
@@ -76,5 +76,5 @@ class Scheduler:
         or seq.num_gen_tokens >= seq.max_gen_tokens
       ):
         seq.status = SequenceStatus.FINISHED
-        self.block_manager.deallocate(seq)
+        self.block_manager.dealloc(seq)
         self.running.remove(seq)

@@ -178,10 +178,9 @@ class LLMEngine:
     self.scheduler.postprocess(seqs, final_tokens, False)
     for seq in seqs:
       # A rejected suffix can have occupied entirely unused KV pages.
-      block_size = self.params.cache.block_size
-      keep = (seq.num_cached_tokens + block_size - 1) // block_size
-      self.block_manager.free_block_ids.extend(seq.block_table[keep:])
-      del seq.block_table[keep:]
+      self.block_manager.rollback(
+        seq, seq.num_tokens - seq.num_cached_tokens,
+      )
 
   @torch.inference_mode()
   def step(self) -> list[Sequence]:

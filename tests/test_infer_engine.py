@@ -11,12 +11,12 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.cache.batch_cache import PagedCache
-from evo_infer.cache.block_manager import auto_num_blocks
+from evo_infer.cache.block_manager import BlockManager, auto_num_blocks
 from evo_infer.cache.cache import Cache
 from evo_infer.cache.kv_store import store_kvcache
 from evo_infer.decode.spec_decode import generate_with_copy
 from evo_infer.engine.engine import LLMEngine
-from evo_infer.engine.sequence import SequenceStatus
+from evo_infer.engine.sequence import Sequence, SequenceStatus
 from evo_infer.model.qwen import QwenForCausalLM
 from evo_infer.params import (
   Cache as CacheParams, Model, Params, Runtime, Scheduler,
@@ -74,6 +74,24 @@ class InferEngineTest(unittest.TestCase):
     block = 2 * 4 * 16 * 2
     budget = int(total * 0.5) - (total - free) - gdn
     self.assertEqual(actual, max(1, budget // block))
+
+  def test_dealloc_trims_or_frees_all_blocks(self):
+    params = self.params(max_num_seqs=2, block_size=4)
+    manager = BlockManager(8, params)
+    seq = Sequence(list(range(10)), max_gen_tokens=4, params=params)
+    manager.alloc(seq)
+    self.assertCountEqual(seq.block_table, [0, 1, 2])
+    # Only the first 6 tokens remain valid, so the last page is unused.
+    manager.rollback(seq, 4)
+    self.assertCountEqual(seq.block_table, [0, 1])
+    self.assertCountEqual(manager.free_block_ids, [2, 3, 4, 5, 6, 7])
+    self.assertEqual(seq.gdn_id, 0)
+    self.assertCountEqual(manager.free_gdn_ids, [1])
+    manager.dealloc(seq)
+    self.assertEqual(seq.block_table, [])
+    self.assertEqual(seq.gdn_id, -1)
+    self.assertCountEqual(manager.free_block_ids, range(8))
+    self.assertCountEqual(manager.free_gdn_ids, [0, 1])
 
   def reference(self, prompt, count, eos=None):
     cache = Cache(len(prompt) + count, device="cpu", cfg=self.model_cfg)
