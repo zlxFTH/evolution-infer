@@ -12,17 +12,17 @@ class Sequence:
   _ids = count()
 
   def __init__(self, token_ids, max_gen_tokens, params=None):
-    self.params                 = params or Params()
-    self.seq_id                 = next(self._ids)
-    self.token_ids              = list(token_ids)
-    self.max_gen_tokens         = max_gen_tokens
-    self.status                 = SequenceStatus.WAITING
-    self.num_prompt_tokens      = len(self.token_ids)
-    self.num_cached_tokens      = 0
-    self.num_scheduled_tokens   = 0
-    self.block_table             = []
-    self.gdn_id                 = -1
-    self.is_prefill             = True
+    self.params               = params or Params()
+    self.seq_id               = next(self._ids)
+    self.token_ids            = list(token_ids)
+    self.max_gen_tokens       = max_gen_tokens
+    self.status               = SequenceStatus.WAITING
+    self.num_prompt_tokens    = len(self.token_ids)
+    self.num_cached_tokens    = 0
+    self.num_scheduled_tokens = 0
+    self.block_table          = []
+    self.gdn_id               = -1
+    self.is_prefill           = True
 
   @property
   def num_tokens(self):

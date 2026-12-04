@@ -1,6 +1,6 @@
 import torch
 
-from ..cache.batch_cache import BatchContext, PagedCache
+from ..cache.cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..dspark.verify import verify_draft
 from ..params import Params

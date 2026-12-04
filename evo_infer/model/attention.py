@@ -47,8 +47,7 @@ class Attention(nn.Module):
 
   def forward(
     self, positions, x,
-    cache, *, tree_mask=None,
-    batch_ctx=None,
+    cache, *, batch_ctx=None,
   ):
     seq_len = x.shape[0]
 
@@ -72,21 +71,7 @@ class Attention(nn.Module):
     if batch_ctx is not None:
       out = self._paged_attention(q, k, v, cache, batch_ctx)
     else:
-      if cache is not None:
-        if tree_mask is not None:
-          k, v = cache.upd_kv_cache(self.layer_id, k, v, temporary=True)
-        else:
-          cache.upd_kv_cache(self.layer_id, k, v)
-          end = cache.seq_len + seq_len
-          k, v = (
-            cache.k_cache[self.layer_id][:end],
-            cache.v_cache[self.layer_id][:end],
-          )
-      mask = tree_mask
-      is_causal = tree_mask is None and (cache is None or cache.is_prefill)
-      if mask is None and not is_causal and seq_len > 1:
-        mask = causal_lower_right(seq_len, k.size(0))
-      out = _sdpa(q, k, v, mask, is_causal)
+      out = _sdpa(q, k, v, None, is_causal=True)
     return self.o_proj(out.reshape(seq_len, -1) * torch.sigmoid(gate))
 
   def _paged_attention(self, q, k, v, cache, ctx):

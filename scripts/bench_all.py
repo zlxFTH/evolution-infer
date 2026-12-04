@@ -12,12 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.copy_locator import create_locator, generate_copy_locator
+from evo_infer.copy_locator import create_locator
 from evo_infer.copy_locator.common import StageTracker
-from evo_infer.copygen import CopyGenHeads, generate_copygen
-from evo_infer.decode.spec_decode import DecodeStats
+from evo_infer.copygen import CopyGenHeads
+from evo_infer.engine.engine import LLMEngine
+from evo_infer.params import Params
 from scripts.eval_common import (
-  DOMAINS, MAX_TOKENS, TOKEN_KEYS, parse_locator_pairs, read_rows,
+  DOMAINS, MAX_TOKENS, TOKEN_KEYS, DecodeStats, parse_locator_pairs,
+  read_rows,
 )
 from scripts.train.dp import mark_interval
 
@@ -107,14 +109,15 @@ def print_summary(totals):
       f"{metrics['TPS']:>9.2f} {seconds:>9.2f} {same:>10}",
     )
 
-def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
+def benchmark(model, params, tokenizer, samples, locators, args, eos, out):
   think_open = tokenizer.encode("<think>\n", add_special_tokens=False)
   think_end = tokenizer.encode("</think>\n\n", add_special_tokens=False)
   stop_ids = {eos} if isinstance(eos, int) else set(eos or ())
   ar_outputs, totals = [], {}
 
-  def run_mode(mode, generate, plugin):
+  def run_mode(mode, copy):
     counts = totals[mode] = Counter()
+    engine = LLMEngine(model, params, copy=copy)
     torch.cuda.synchronize()
     for i, (task_id, domain, prompt) in enumerate(samples):
       print(f"{mode} {i + 1}/{len(samples)} {domain} {task_id}", flush=True)
@@ -122,10 +125,7 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
       cot_end_ids = think_end if cot else ()
       stats = DecodeStats()
       start = perf_counter()
-      tokens = generate(
-        model, cache, plugin, prompt, args.max_new_tokens,
-        eos_token_id=eos, stats=stats, cot_end_ids=cot_end_ids,
-      )
+      tokens = engine.generate([prompt], args.max_new_tokens)[0]
       torch.cuda.synchronize()
       seconds = perf_counter() - start
       # Report wall time with the measured prefill phase subtracted.
@@ -155,6 +155,8 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
       print(json.dumps(result, ensure_ascii=False), file=out, flush=True)
       counts.update(raw)
       counts["rows"] += 1
+    del engine
+    torch.cuda.empty_cache()
 
   ar_cache = getattr(args, "ar_cache", None)
   if ar_cache is not None and ar_cache.is_file():
@@ -162,20 +164,15 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
     if all(tid in cached for tid, _, _ in samples):
       ar_outputs.extend(cached[tid] for tid, _, _ in samples)
   if not ar_outputs:
-    run_mode("ar", generate_copygen, None)
+    run_mode("ar", None)
     if ar_cache is not None:
       ar_cache.parent.mkdir(parents=True, exist_ok=True)
       payload = {tid: toks for (tid, _, _), toks in zip(samples, ar_outputs)}
       ar_cache.write_text(json.dumps(payload), encoding="utf-8")
   if args.copygen is not None:
-    run_mode(
-      "copygen", generate_copygen, load_plugin(CopyGenHeads(), args.copygen),
-    )
+    run_mode("copygen", load_plugin(CopyGenHeads(), args.copygen))
   for version, checkpoint in locators.items():
-    run_mode(
-      version, generate_copy_locator,
-      load_plugin(create_locator(version), checkpoint),
-    )
+    run_mode(version, load_plugin(create_locator(version), checkpoint))
   print_summary(totals)
 
 def load_qwen(path, chunked_gdn):
@@ -218,7 +215,6 @@ def main():
   if not torch.cuda.is_available():
     parser.error("the 27B benchmark requires CUDA")
 
-  from evo_infer.cache.cache import Cache
   from transformers import AutoTokenizer
 
   tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
@@ -231,15 +227,22 @@ def main():
     f"loading Qwen3.8-27B for {len(samples)} prompts: {sampled}", flush=True,
   )
   model = load_qwen(args.model, args.chunked_gdn)
-  cache = Cache(
-    max_len=max(len(prompt) for _, _, prompt in samples) + args.max_new_tokens,
+  params = Params(model=model.cfg)
+  params.runtime.device = torch.device("cuda")
+  params.runtime.max_gen_tokens = args.max_new_tokens
+  params.runtime.max_tot_tokens = (
+    max(len(prompt) for _, _, prompt in samples) + args.max_new_tokens
   )
-  generate_copygen(model, cache, None, samples[0][2][:1], 2)
+  params.model.eos_token_id = eos if isinstance(eos, int) else eos[0]
+  warm = LLMEngine(model, params)
+  warm.generate([samples[0][2][:1]], 2)
+  del warm
+  torch.cuda.empty_cache()
   torch.cuda.synchronize()
 
   args.out.parent.mkdir(parents=True, exist_ok=True)
   with args.out.open("w", encoding="utf-8") as out:
-    benchmark(model, cache, tokenizer, samples, locators, args, eos, out)
+    benchmark(model, params, tokenizer, samples, locators, args, eos, out)
 
 if __name__ == "__main__":
   main()

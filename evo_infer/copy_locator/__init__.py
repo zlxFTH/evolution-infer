@@ -1,7 +1,6 @@
 from importlib import import_module
 
 from .common import BLOCK_SIZE, HIDDEN_LAYERS, summarize_blocks
-from .decoder import generate_copy_locator
 from .v2 import CopyLocator
 
 VERSIONS = ("v0", "v1", "v2", "v3_128", "v3_256", "v4", "v5", "v6")
@@ -10,7 +9,6 @@ _V3_WINDOWS = {"v3_128": 128, "v3_256": 256, "v3": 256}
 
 __all__ = [
   "VERSIONS", "VERSION_CHOICES", "create_locator", "get_loss_fn",
-  "generate_copy_locator",
   "HIDDEN_LAYERS", "BLOCK_SIZE", "summarize_blocks", "CopyLocator",
 ]
 

@@ -1,7 +1,6 @@
 import torch
 from torch import nn
 
-from ..decode.tree import build_tree_mask, build_tree_conv_idx
 from ..params import Model
 from .attention import Attention
 from .linear_attention import LinearAttention
@@ -28,22 +27,14 @@ class DecoderBlock(nn.Module):
 
   def forward(
     self, positions, x,
-    cache, *, tree_parents=None,
-    tree_mask=None,
-    tree_conv_idx=None,
-    batch_ctx=None,
+    cache, *, batch_ctx=None,
   ):
     res = x
     x = self.input_layernorm(x)
     if self.is_full:
-      x = self.self_attn(
-        positions, x, cache, tree_mask=tree_mask, batch_ctx=batch_ctx,
-      )
+      x = self.self_attn(positions, x, cache, batch_ctx=batch_ctx)
     else:
-      x = self.linear_attn(
-        x, cache, tree_parents=tree_parents, tree_conv_idx=tree_conv_idx,
-        batch_ctx=batch_ctx,
-      )
+      x = self.linear_attn(x, cache, batch_ctx=batch_ctx)
     x = res + x
 
     res = x
@@ -67,28 +58,14 @@ class QwenModel(nn.Module):
 
   def forward(
     self, positions, input_ids,
-    cache, *, hidden_layers=(),
-    tree_parents=None,
-    batch_ctx=None,
+    cache, *, hidden_layers=(), batch_ctx=None,
   ):
     x = self.embed_tokens(input_ids)
-    tree_mask = tree_conv_idx = None
-    if batch_ctx is None and tree_parents is not None:
-      prefix_len = cache.seq_len if cache is not None else 0
-      tree_mask = build_tree_mask(tree_parents, prefix_len, x.device)
-      tree_conv_idx = build_tree_conv_idx(
-        tree_parents, self.cfg.linear_num_kernel - 1, x.device,
-      )
     selected = {}
     for i, layer in enumerate(self.layers):
-      x = layer(
-        positions, x, cache, tree_parents=tree_parents,
-        tree_mask=tree_mask, tree_conv_idx=tree_conv_idx, batch_ctx=batch_ctx,
-      )
+      x = layer(positions, x, cache, batch_ctx=batch_ctx)
       if i in hidden_layers:
         selected[i] = x
-    if cache is not None and batch_ctx is None and tree_parents is None:
-      cache.seq_len += input_ids.shape[0]
     x = self.norm(x)
     return (
       (x, tuple(selected[i] for i in hidden_layers)) if hidden_layers else x
@@ -126,14 +103,11 @@ class QwenForCausalLM(nn.Module):
   def forward(
     self, positions, input_ids,
     cache, *, return_hidden=False,
-    logits_to_keep=0, hidden_layers=(),
-    tree_parents=None,
-    batch_ctx=None,
+    logits_to_keep=0, hidden_layers=(), batch_ctx=None,
   ):
     hidden = self.model(
       positions, input_ids, cache,
-      hidden_layers=hidden_layers, tree_parents=tree_parents,
-      batch_ctx=batch_ctx,
+      hidden_layers=hidden_layers, batch_ctx=batch_ctx,
     )
     if hidden_layers:
       hidden, selected = hidden

@@ -1,13 +1,11 @@
 import sys
 import unittest
-from contextlib import ExitStack
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import torch
-from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -15,8 +13,11 @@ if str(ROOT) not in sys.path:
 
 from evo_infer.copy_locator import (
   BLOCK_SIZE, HIDDEN_LAYERS, VERSIONS, CopyLocator, create_locator,
-  generate_copy_locator, get_loss_fn, summarize_blocks, v3,
+  get_loss_fn, summarize_blocks, v3,
 )
+from evo_infer.engine.engine import LLMEngine
+from evo_infer.model.qwen import QwenForCausalLM
+from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
 from train.copy_locator import train
 from evo_infer.copy_locator.common import (
   MIN_COPY, FeatureEncoder, StageTracker, StartIndex, right_window_mean,
@@ -24,41 +25,8 @@ from evo_infer.copy_locator.common import (
 from evo_infer.copy_locator.v3.session import RIGHT_WINDOW, Session
 from evo_infer.copy_locator.v5.session import Session as V5Session
 from evo_infer.copy_locator.v6.session import Session as V6Session
-from evo_infer.decode.spec_decode import DecodeStats, generate_with_copy
 
 DIMS = {"d_model": 32, "d": 16, "d_span": 8}
-
-class TinyCache:
-  def reset(self):
-    self.seq_len = 0
-    self.is_prefill = True
-
-  def snapshot(self):
-    return self.seq_len
-
-  def restore(self, snapshot):
-    self.seq_len = snapshot
-
-class TinyBackbone(nn.Module):
-  def __init__(self, prompt, target):
-    super().__init__()
-    vocab = 64
-    self.embedding = nn.Embedding(vocab, DIMS["d_model"])
-    following = torch.tensor((prompt + target + [0])[1:])
-    logits = torch.full((len(following), vocab), -torch.inf)
-    logits.scatter_(1, following[:, None], 0.)
-    self.register_buffer("logits", logits)
-
-  def forward(
-    self, positions, ids, cache, *, return_hidden, hidden_layers,
-    logits_to_keep,
-  ):
-    cache.seq_len += len(ids)
-    logits = self.logits[positions]
-    if logits_to_keep:
-      logits = logits[-logits_to_keep:]
-    hidden = self.embedding(ids)
-    return logits, (hidden,) * len(hidden_layers)
 
 def hidden_states(length):
   return tuple(torch.randn(length, DIMS["d_model"]) for _ in HIDDEN_LAYERS)
@@ -67,39 +35,37 @@ class CopyLocatorVersionsTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(7)
 
-  def test_lossless_greedy_with_rollback(self):
-    pattern = list(range(1, MIN_COPY + 1))
-    prompt = pattern + [40, 41]
-    target = pattern + [9, 10, 1, 30, 31, 32, 33, 34, 35, 36]
-    model = TinyBackbone(prompt, target).eval()
-    expected = generate_with_copy(model, TinyCache(), prompt, len(target))
-
-    def no_copy(features):
-      return features.new_full((len(features), 1), -4.)
-
-    for version in VERSIONS:
-      with self.subTest(version=version):
-        locator = create_locator(version, **DIMS).eval()
-        # Prefer a copy while leaving the start and end logits tied.
-        with torch.no_grad():
-          for weight in locator.parameters():
-            weight.zero_()
-
-        stats = DecodeStats(accepted_spans=[])
-        cache = TinyCache()
-        with ExitStack() as stack:
-          if hasattr(locator, "mlp_no_copy"):
-            stack.enter_context(
-              patch.object(locator.mlp_no_copy, "forward", no_copy),
-            )
-          tokens = generate_copy_locator(
-            model, cache, locator, prompt, len(target), stats=stats,
-          )
-        self.assertEqual(tokens, expected)
-        self.assertEqual(cache.seq_len, len(prompt) + len(target))
-        self.assertIn((0, len(pattern)), stats.accepted_spans)
-        self.assertIn((7, 1), stats.accepted_spans)
-        self.assertLess(stats.accepted_tokens, stats.drafted_tokens)
+  def test_engine_lossless_greedy_with_rollback(self):
+    torch.manual_seed(23)
+    cfg = Model(
+      hidden_size=32, intermediate_size=48, max_positions=128,
+      rotary_dim=4, num_heads=4, num_kv_heads=2, head_dim=8,
+      linear_num_kernel=4, linear_num_kq_heads=2, linear_num_v_heads=6,
+      linear_head_dim=4, block=4, vocab_size=64, num_hidden_layers=4,
+    )
+    model = QwenForCausalLM(cfg).bfloat16().eval()
+    params = Params(
+      runtime=Runtime(device="cpu"),
+      scheduler=Scheduler(max_num_seqs=2, max_num_batched_tokens=32),
+      cache=Cache(block_size=4),
+      model=cfg,
+    )
+    prompts = [[1] * 12 + [2, 3], [4, 5, 6]]
+    count = 12
+    with patch(
+      "evo_infer.engine.engine.auto_num_blocks", return_value=64,
+    ):
+      expected = LLMEngine(model, params).generate(prompts, count)
+      for version in VERSIONS:
+        with self.subTest(version=version):
+          locator = create_locator(version, **DIMS).eval()
+          with patch(
+            "evo_infer.copy_locator.HIDDEN_LAYERS", (0, 1, 2, 3),
+          ):
+            actual = LLMEngine(
+              model, params, copy=locator,
+            ).generate(prompts, count)
+          self.assertEqual(actual, expected)
 
   def test_v0_u_uses_feature_dimension(self):
     locator = create_locator("v0", **DIMS)

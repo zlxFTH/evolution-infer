@@ -10,11 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.cache.batch_cache import PagedCache
 from evo_infer.cache.block_manager import BlockManager, auto_num_blocks
-from evo_infer.cache.cache import Cache
+from evo_infer.cache.cache import PagedCache
 from evo_infer.cache.kv_store import store_kvcache
-from evo_infer.decode.spec_decode import generate_with_copy
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence, SequenceStatus
 from evo_infer.model.qwen import QwenForCausalLM
@@ -94,8 +92,18 @@ class InferEngineTest(unittest.TestCase):
     self.assertCountEqual(manager.free_gdn_ids, [0, 1])
 
   def reference(self, prompt, count, eos=None):
-    cache = Cache(len(prompt) + count, device="cpu", cfg=self.model_cfg)
-    return generate_with_copy(self.model, cache, prompt, count, eos)
+    ids = list(prompt)
+    output = []
+    with torch.inference_mode():
+      for _ in range(count):
+        positions = torch.arange(len(ids))
+        logits = self.model(positions, torch.tensor(ids), None)
+        token = logits[-1].argmax().item()
+        ids.append(token)
+        output.append(token)
+        if token == eos:
+          break
+    return output
 
   def assert_released(self, engine, num_blocks, num_slots):
     self.assertTrue(engine.scheduler.is_finished())

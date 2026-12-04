@@ -174,32 +174,30 @@ class BenchmarkTest(unittest.TestCase):
     tokenizer = Mock()
     tokenizer.encode.side_effect = [[2], [5, 6]]
     loads = Mock(side_effect=lambda plugin, path: plugin)
-    model, cache = object(), object()
+    outer_model, outer_params = object(), object()
+    test = self
 
-    def generate(m, c, plugin, prompt, budget, **kwargs):
-      self.assertIs(m, model)
-      self.assertIs(c, cache)
-      self.assertEqual(budget, 16)
-      stats = kwargs["stats"]
-      stats.prefill_seconds = 1.0
-      if prompt is samples[1][2]:
-        self.assertEqual(kwargs["cot_end_ids"], ())
-        return [8, 7]
-      self.assertIs(prompt, samples[0][2])
-      self.assertEqual(kwargs["cot_end_ids"], [5, 6])
-      if plugin is not None:
-        stats.proposals = 4
-        stats.drafted_tokens = 18
-        stats.accepted_tokens = 9
-        stats.zero_accept_proposals = 1
-      stats.rollbacks = int(plugin == "v2")
-      return cot + (answer[:-1] + [99] if plugin == "v2" else answer) + [7]
+    class FakeEngine:
+      def __init__(self, model, params=None, copy=None):
+        test.assertIs(model, outer_model)
+        test.assertIs(params, outer_params)
+        self.copy = copy
+
+      def generate(self, prompts, max_gen_tokens):
+        test.assertEqual(max_gen_tokens, 16)
+        prompt = prompts[0]
+        if prompt is samples[1][2]:
+          return [[8, 7]]
+        test.assertIs(prompt, samples[0][2])
+        if self.copy == "v2":
+          return [cot + answer[:-1] + [99, 7]]
+        return [cot + answer + [7]]
 
     with (
       patch.multiple(
-        bench_all, CopyGenHeads=lambda: "copygen", create_locator=lambda v: v,
-        load_plugin=loads, generate_copygen=generate,
-        generate_copy_locator=generate,
+        bench_all, CopyGenHeads=lambda: "copygen",
+        create_locator=lambda v: v, load_plugin=loads,
+        LLMEngine=FakeEngine,
       ),
       patch.object(bench_all.torch.cuda, "synchronize"),
       patch.object(bench_all, "perf_counter", side_effect=[0, 3, 0, 2] * 7),
@@ -207,7 +205,8 @@ class BenchmarkTest(unittest.TestCase):
     ):
       out = io.StringIO()
       bench_all.benchmark(
-        model, cache, tokenizer, samples, locators, args, [0, 7], out,
+        outer_model, outer_params, tokenizer, samples, locators, args,
+        [0, 7], out,
       )
     rows = [json.loads(line) for line in out.getvalue().splitlines()]
     self.assertEqual(
@@ -215,26 +214,26 @@ class BenchmarkTest(unittest.TestCase):
       [mode for mode in ("ar", "copygen", *versions) for _ in samples],
     )
     for chat, plain in zip(rows[::2], rows[1::2]):
-      ar, v2 = chat["mode"] == "ar", chat["mode"] == "v2"
+      v2 = chat["mode"] == "v2"
       with self.subTest(mode=chat["mode"]):
         dp_tokens, dp_spans = (7, 1) if v2 else (12, 2)
         self.assertEqual(chat["dp_copy_tokens"], dp_tokens)
         self.assertEqual(chat["dp_copy_spans"], dp_spans)
-        self.assertEqual(chat["Cov"], 0.0 if ar else 18 / dp_tokens)
-        self.assertEqual(chat["Acc"], 0.0 if ar else 0.5)
-        self.assertEqual(chat["FP0"], 0.0 if ar else 0.25)
-        self.assertEqual(chat["Frag"], 0.0 if ar else 4 / dp_spans)
-        self.assertEqual(chat["TPS"], 6.5)
+        self.assertEqual(chat["Cov"], 0.0)
+        self.assertEqual(chat["Acc"], 0.0)
+        self.assertEqual(chat["FP0"], 0.0)
+        self.assertEqual(chat["Frag"], 0.0)
+        self.assertEqual(chat["TPS"], 13 / 3)
         self.assertEqual(chat["pure_decode_tok_s"], chat["TPS"])
         self.assertEqual(chat["Time"], 3.0)
         self.assertEqual(chat["EM vs AR"], not v2)
         self.assertEqual(chat["same_as_ar"], chat["EM vs AR"])
-        self.assertEqual(chat["rollbacks"], int(v2))
+        self.assertEqual(chat["rollbacks"], 0)
         for key in (
           "dp_copy_tokens", "dp_copy_spans", "Cov", "Acc", "FP0", "Frag",
         ):
           self.assertEqual(plain[key], 0, key)
-        self.assertEqual(plain["TPS"], 2.0)
+        self.assertEqual(plain["TPS"], 1.0)
         self.assertEqual(plain["Time"], 2.0)
         self.assertTrue(plain["EM vs AR"])
     self.assertEqual(
@@ -249,7 +248,7 @@ class BenchmarkTest(unittest.TestCase):
     by_mode = {cols[0]: cols[-7:] for cols in fields}
     self.assertEqual(
       by_mode["copygen"],
-      ["1.500", "0.500", "0.250", "2.000", "5.00", "5.00", "2/2"],
+      ["0.000", "0.000", "0.000", "0.000", "3.00", "5.00", "2/2"],
     )
     self.assertEqual(by_mode["v2"][-1], "1/2")
 

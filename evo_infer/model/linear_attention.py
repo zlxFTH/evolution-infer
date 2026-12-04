@@ -1,4 +1,3 @@
-from collections import defaultdict
 from itertools import pairwise
 
 import torch
@@ -50,9 +49,7 @@ class LinearAttention(nn.Module):
 
   def forward(
     self, x, cache,
-    *, tree_parents=None,
-    tree_conv_idx=None,
-    batch_ctx=None,
+    *, batch_ctx=None,
   ):
     seq_len = x.shape[0]
 
@@ -66,28 +63,8 @@ class LinearAttention(nn.Module):
     qkv_t = qkv.transpose(0, 1)
     if batch_ctx is not None:
       qkv = self._batch_conv(qkv_t, cache, batch_ctx)
-    elif tree_parents is not None:
-      conv_state = (
-        qkv_t.new_zeros(self.cfg.conv_shape)
-        if cache is None else cache.conv_state[self.layer_id]
-      )
-      all_qkv = torch.cat([conv_state, qkv_t], dim=1)
-      w = self.conv1d.weight.squeeze(1)[:, None, :]
-      # Match Conv1d: accumulate in FP32 and cast back before SiLU.
-      if all_qkv.dtype in (torch.float16, torch.bfloat16):
-        all_qkv, w = all_qkv.float(), w.float()
-      windows = all_qkv[:, tree_conv_idx]
-      qkv = F.silu((windows * w).sum(dim=-1).to(qkv_t.dtype)).transpose(0, 1)
-    elif cache is None or cache.is_prefill:
-      if cache is not None:
-        cache.upd_conv_cache(self.layer_id, qkv_t)
-      qkv = F.silu(self.conv1d(qkv_t)[:, : seq_len]).transpose(0, 1)
     else:
-      window = torch.cat([cache.conv_state[self.layer_id], qkv_t], dim=1)
-      cache.upd_conv_cache(self.layer_id, qkv_t)
-      qkv = F.silu(
-        F.conv1d(window, self.conv1d.weight, groups=self.cfg.conv_dim),
-      ).transpose(0, 1)
+      qkv = F.silu(self.conv1d(qkv_t)[:, : seq_len]).transpose(0, 1)
 
     q, k, v = torch.split(
       qkv, [self.cfg.qk_dim, self.cfg.qk_dim, self.cfg.v_dim], dim=-1,
@@ -122,15 +99,10 @@ class LinearAttention(nn.Module):
         )
         states[gdn_id].copy_(state)
     else:
-      state = (
-        torch.zeros(
-          self.cfg.recur_shape, dtype=torch.float32, device=x.device,
-        )
-        if cache is None else cache.recur_state[self.layer_id]
+      state = torch.zeros(
+        self.cfg.recur_shape, dtype=torch.float32, device=x.device,
       )
-      out, state = self._recur(q, k, v, g, beta, state, tree_parents)
-      if cache is not None and tree_parents is None:
-        cache.upd_recur_cache(self.layer_id, state)
+      out, state = self._recur(q, k, v, g, beta, state)
 
     out = out.to(x.dtype)
     out = self.norm(
@@ -158,8 +130,8 @@ class LinearAttention(nn.Module):
       state.copy_(window[:, window.size(-1) - width:])
     return F.silu(out).transpose(0, 1)
 
-  def _recur(self, q, k, v, g, beta, state, tree_parents=None):
-    if tree_parents is None and self.chunked_gdn and len(q) >= 8:
+  def _recur(self, q, k, v, g, beta, state):
+    if self.chunked_gdn and len(q) >= 8:
       return chunk_gated_delta(q, k, v, g, beta, state)
     out = torch.zeros_like(v)
 
@@ -172,18 +144,6 @@ class LinearAttention(nn.Module):
       out[t] = (st * q[t][:, :, None]).sum(dim=1)
       return st
 
-    if tree_parents is None:
-      for t in range(len(q)):
-        state = step(t, state)
-    else:
-      rem_children = defaultdict(int)
-      for p in tree_parents:
-        rem_children[p] += 1
-      states = {-1: state.clone()}
-      for t, p in enumerate(tree_parents):
-        rem_children[p] -= 1
-        st = states[p].clone() if rem_children[p] > 0 else states.pop(p)
-        st = step(t, st)
-        if rem_children[t] > 0:
-          states[t] = st
+    for t in range(len(q)):
+      state = step(t, state)
     return out, state
