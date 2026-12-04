@@ -5,8 +5,6 @@ from torch import nn
 import torch.nn.functional as F
 from torch.nn.attention.bias import causal_lower_right
 
-from ..cache.batch_cache import BatchContext, PagedCache
-from ..cache.cache import Cache
 from ..cache.kv_store import store_kvcache
 from ..params import Model
 from .norm import RMSNorm
@@ -20,7 +18,7 @@ def _sdpa(q, k, v, mask, is_causal=False):
   return out.squeeze(0).transpose(0, 1)
 
 class Attention(nn.Module):
-  def __init__(self, layer_id: int, cfg: Model | None = None):
+  def __init__(self, layer_id, cfg=None):
     super().__init__()
 
     self.layer_id = layer_id
@@ -48,9 +46,9 @@ class Attention(nn.Module):
     self.rope = RoPE(self.cfg)
 
   def forward(
-    self, positions: torch.Tensor, x: torch.Tensor,
-    cache: Cache | PagedCache | None, *, tree_mask: torch.Tensor | None = None,
-    batch_ctx: BatchContext | None = None,
+    self, positions, x,
+    cache, *, tree_mask=None,
+    batch_ctx=None,
   ):
     seq_len = x.shape[0]
 
@@ -91,7 +89,7 @@ class Attention(nn.Module):
       out = _sdpa(q, k, v, mask, is_causal)
     return self.o_proj(out.reshape(seq_len, -1) * torch.sigmoid(gate))
 
-  def _paged_attention(self, q, k, v, cache: PagedCache, ctx: BatchContext):
+  def _paged_attention(self, q, k, v, cache, ctx):
     layer = self.layer_id
     store_kvcache(
       k, v, cache.k_cache[layer], cache.v_cache[layer], ctx.slot_mapping,

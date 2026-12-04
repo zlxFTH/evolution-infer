@@ -11,23 +11,23 @@ class SuffixMatcher:
   """
 
   def __init__(self, ctx_ids=(), seg=0):
-    self.tokens: list[int] = []
-    self.segs: list[int] = []
-    self.ends: defaultdict[int, list[int]] = defaultdict(list)
-    self.seg_ends: list[int] = []
-    self.lengths: dict[int, int] = {}
+    self.tokens = []
+    self.segs = []
+    self.ends = defaultdict(list)
+    self.seg_ends = []
+    self.lengths = {}
     self.longest = 0
-    self.cur_seg: int | None = None
+    self.cur_seg = None
     self.add_segment(ctx_ids, seg)
 
-  def _start_segment(self, seg: int):
+  def _start_segment(self, seg):
     if seg != self.cur_seg:
       self.cur_seg = seg
       self.seg_ends.append(len(self.tokens))
       self.lengths = {}
       self.longest = 0
 
-  def _index(self, tok: int):
+  def _index(self, tok):
     self.tokens.append(tok)
     # A stage ID can recur in later turns; each run has its own end.
     self.segs.append(len(self.seg_ends) - 1)
@@ -35,12 +35,12 @@ class SuffixMatcher:
     self.ends[tok].append(end)
     self.seg_ends[-1] = end
 
-  def add_segment(self, ctx_ids, seg: int):
+  def add_segment(self, ctx_ids, seg):
     for tok in ctx_ids:
       self._start_segment(seg)
       self._index(tok)
 
-  def append(self, tok: int, seg: int = 2):
+  def append(self, tok, seg=2):
     self._start_segment(seg)
     self.lengths = {
       end: 1 + (
@@ -58,9 +58,9 @@ class SuffixMatcher:
       if length == self.longest and end < self.seg_ends[self.segs[end - 1]]
     )[:max_cands]
 
-  def fallback(self, tok: int, max_cands=MAX_CANDIDATES):
+  def fallback(self, tok, max_cands=MAX_CANDIDATES):
     return [end - 1 for end in self.ends.get(tok, ())][:max_cands]
 
-  def slice_draft(self, start: int, max_len: int):
+  def slice_draft(self, start, max_len):
     seg_end = self.seg_ends[self.segs[start]]
     return self.tokens[start : min(start + max_len, seg_end)]

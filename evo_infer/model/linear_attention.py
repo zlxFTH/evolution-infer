@@ -5,14 +5,12 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from ..cache.batch_cache import BatchContext, PagedCache
-from ..cache.cache import Cache
 from ..params import Model
 from .gdn import chunk_gated_delta
 from .norm import RMSNormGated
 
 class LinearAttention(nn.Module):
-  def __init__(self, layer_id: int, cfg: Model | None = None):
+  def __init__(self, layer_id, cfg=None):
     super().__init__()
 
     self.layer_id = layer_id
@@ -51,10 +49,10 @@ class LinearAttention(nn.Module):
     )
 
   def forward(
-    self, x: torch.Tensor, cache: Cache | PagedCache | None,
-    *, tree_parents: list[int] | None = None,
-    tree_conv_idx: torch.Tensor | None = None,
-    batch_ctx: BatchContext | None = None,
+    self, x, cache,
+    *, tree_parents=None,
+    tree_conv_idx=None,
+    batch_ctx=None,
   ):
     seq_len = x.shape[0]
 
@@ -141,7 +139,7 @@ class LinearAttention(nn.Module):
     )
     return self.out_proj(out.reshape(seq_len, -1))
 
-  def _batch_conv(self, qkv, cache: PagedCache, ctx: BatchContext):
+  def _batch_conv(self, qkv, cache, ctx):
     out = torch.empty_like(qkv)
     states = cache.conv_state[self.layer_id]
     width = states.size(-1)

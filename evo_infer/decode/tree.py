@@ -1,8 +1,8 @@
 import torch
 
 def build_tree_mask(
-  tree_parents: list[int], prefix_len: int, device,
-) -> torch.Tensor:
+  tree_parents, prefix_len, device,
+):
   seq_len = len(tree_parents)
   mask = torch.ones(
     (seq_len, prefix_len + seq_len), dtype=torch.bool, device=device,
@@ -20,8 +20,8 @@ def build_tree_mask(
   return mask
 
 def build_tree_conv_idx(
-  tree_parents: list[int], k_len: int, device,
-) -> torch.Tensor:
+  tree_parents, k_len, device,
+):
   windows = []
   for i in range(len(tree_parents)):
     nodes = []

@@ -15,8 +15,8 @@ class DecodeStats:
   zero_accept_proposals: int = 0
 
 def _build_prefix_tree(
-  cands: list[list[int]],
-) -> tuple[list[int], list[int], list[int], list[dict[int, int]]]:
+  cands,
+):
   node_tokens, tree_parents, node_depths, children = (
     [cands[0][0]], [-1], [0], [{}],
   )

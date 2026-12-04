@@ -1,11 +1,10 @@
-import torch
 from torch import nn
 import torch.nn.functional as F
 
 from ..params import Model
 
 class MLP(nn.Module):
-  def __init__(self, cfg: Model | None = None):
+  def __init__(self, cfg=None):
     super().__init__()
 
     m = cfg or Model()
@@ -19,6 +18,6 @@ class MLP(nn.Module):
       m.intermediate_size, m.hidden_size, bias=False,
     )
 
-  def forward(self, x: torch.Tensor):
+  def forward(self, x):
     # SwiGLU: down(silu(gate(x)) * up(x))
     return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))

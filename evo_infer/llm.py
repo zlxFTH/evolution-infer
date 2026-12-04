@@ -2,7 +2,7 @@ from .engine.engine import LLMEngine
 from .model.qwen import QwenForCausalLM
 from .params import Params
 
-def _load_tokenizer(path: str):
+def _load_tokenizer(path):
   from transformers import AutoTokenizer
   return AutoTokenizer.from_pretrained(path, local_files_only=True)
 
@@ -18,7 +18,7 @@ class LLM:
       model, params=params, copy=copy, dspark=dspark,
     )
 
-  def generate(self, prompts: list[str]) -> list[str]:
+  def generate(self, prompts):
     ids = [self.tokenizer.encode(p, add_special_tokens=False) for p in prompts]
     outputs = self.engine.generate(ids)
     return [

@@ -1,11 +1,9 @@
-from torch import Tensor
-
 class ConfidenceScheduler:
-  def __init__(self, max_verify_tokens: int = 64, min_survival: float = 0.05):
+  def __init__(self, max_verify_tokens=64, min_survival=0.05):
     self.max_verify_tokens = max_verify_tokens
     self.min_survival = min_survival
 
-  def schedule(self, conf_probs: Tensor, max_lens: list[int]) -> list[int]:
+  def schedule(self, conf_probs, max_lens):
     survival = conf_probs.float().cumprod(dim=1).tolist()
     candidates = [
       (score, b) for b, (row, limit) in enumerate(zip(survival, max_lens))

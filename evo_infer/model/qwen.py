@@ -1,8 +1,6 @@
 import torch
 from torch import nn
 
-from ..cache.batch_cache import BatchContext, PagedCache
-from ..cache.cache import Cache
 from ..decode.tree import build_tree_mask, build_tree_conv_idx
 from ..params import Model
 from .attention import Attention
@@ -12,7 +10,7 @@ from .mlp import MLP
 from .norm import RMSNorm
 
 class DecoderBlock(nn.Module):
-  def __init__(self, id: int, cfg: Model | None = None):
+  def __init__(self, id, cfg=None):
     super().__init__()
 
     self.cfg = cfg or Model()
@@ -29,11 +27,11 @@ class DecoderBlock(nn.Module):
     )
 
   def forward(
-    self, positions: torch.Tensor, x: torch.Tensor,
-    cache: Cache | PagedCache | None, *, tree_parents: list[int] | None = None,
-    tree_mask: torch.Tensor | None = None,
-    tree_conv_idx: torch.Tensor | None = None,
-    batch_ctx: BatchContext | None = None,
+    self, positions, x,
+    cache, *, tree_parents=None,
+    tree_mask=None,
+    tree_conv_idx=None,
+    batch_ctx=None,
   ):
     res = x
     x = self.input_layernorm(x)
@@ -56,7 +54,7 @@ class DecoderBlock(nn.Module):
     return x
 
 class QwenModel(nn.Module):
-  def __init__(self, cfg: Model | None = None):
+  def __init__(self, cfg=None):
     super().__init__()
     self.cfg = cfg or Model()
     self.embed_tokens = nn.Embedding(
@@ -68,10 +66,10 @@ class QwenModel(nn.Module):
     self.norm = RMSNorm(self.cfg.hidden_size, self.cfg.rms_norm_eps)
 
   def forward(
-    self, positions: torch.Tensor, input_ids: torch.Tensor,
-    cache: Cache | PagedCache | None, *, hidden_layers: tuple[int, ...] = (),
-    tree_parents: list[int] | None = None,
-    batch_ctx: BatchContext | None = None,
+    self, positions, input_ids,
+    cache, *, hidden_layers=(),
+    tree_parents=None,
+    batch_ctx=None,
   ):
     x = self.embed_tokens(input_ids)
     tree_mask = tree_conv_idx = None
@@ -97,7 +95,7 @@ class QwenModel(nn.Module):
     )
 
 class QwenForCausalLM(nn.Module):
-  def __init__(self, cfg: Model | None = None, *, chunked_gdn: bool = False):
+  def __init__(self, cfg=None, *, chunked_gdn=False):
     super().__init__()
     self.cfg = cfg or Model()
     prev = torch.get_default_dtype()
@@ -117,8 +115,8 @@ class QwenForCausalLM(nn.Module):
 
   @classmethod
   def from_pretrained(
-    cls, path: str, device: str = 'cuda', chunked_gdn: bool = False,
-    cfg: Model | None = None,
+    cls, path, device='cuda', chunked_gdn=False,
+    cfg=None,
   ):
     with torch.device(device):
       model = cls(cfg, chunked_gdn=chunked_gdn)
@@ -126,11 +124,11 @@ class QwenForCausalLM(nn.Module):
     return model
 
   def forward(
-    self, positions: torch.Tensor, input_ids: torch.Tensor,
-    cache: Cache | PagedCache | None, *, return_hidden: bool = False,
-    logits_to_keep: int = 0, hidden_layers: tuple[int, ...] = (),
-    tree_parents: list[int] | None = None,
-    batch_ctx: BatchContext | None = None,
+    self, positions, input_ids,
+    cache, *, return_hidden=False,
+    logits_to_keep=0, hidden_layers=(),
+    tree_parents=None,
+    batch_ctx=None,
   ):
     hidden = self.model(
       positions, input_ids, cache,

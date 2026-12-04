@@ -78,7 +78,7 @@ class Session:
     return range(self.visible - self.model.min_copy + 1)
 
   @torch.no_grad()
-  def propose(self, history, hidden, next_id, budget) -> list[int]:
+  def propose(self, history, hidden, next_id, budget):
     if budget < self.model.min_copy or self.visible < self.model.min_copy:
       return []
     span = self.locate(next_id)

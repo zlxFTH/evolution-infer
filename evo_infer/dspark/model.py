@@ -1,13 +1,12 @@
 import torch
 import torch.nn.functional as F
-from torch import Tensor, nn
+from torch import nn
 
 from .backbone import ParallelBackbone
-from .config import DSparkConfig
 from .heads import ConfidenceHead, MarkovHead
 
 class DSparkModel(nn.Module):
-  def __init__(self, cfg: DSparkConfig):
+  def __init__(self, cfg):
     super().__init__()
     self.cfg = cfg
     self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.draft_dim)
@@ -27,7 +26,7 @@ class DSparkModel(nn.Module):
 
   def forward_train(
     self, anchor_hiddens, anchor_tokens, target_tokens, lm_head=None,
-  ) -> tuple[Tensor, Tensor]:
+  ):
     prev_tokens = torch.cat((anchor_tokens[:, None], target_tokens[:, :-1]), 1)
     h = self.backbone(anchor_hiddens, self.tok_emb(anchor_tokens))
     prev_embs = self.tok_emb(prev_tokens)
@@ -40,7 +39,7 @@ class DSparkModel(nn.Module):
   @torch.inference_mode()
   def draft(
     self, anchor_hiddens, anchor_tokens, lm_head=None,
-  ) -> tuple[list[list[int]], Tensor]:
+  ):
     prev_emb = self.tok_emb(anchor_tokens)
     h = self.backbone(anchor_hiddens, prev_emb)
     tokens, state = [], None

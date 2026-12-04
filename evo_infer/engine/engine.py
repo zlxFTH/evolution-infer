@@ -26,7 +26,7 @@ class LLMEngine:
       d for d in (self.copy_drafter, self.dspark_drafter) if d is not None
     )
 
-  def add_request(self, prompt_ids, max_gen_tokens=None) -> Sequence:
+  def add_request(self, prompt_ids, max_gen_tokens=None):
     if torch.is_tensor(prompt_ids):
       prompt_ids = prompt_ids.tolist()
     if max_gen_tokens is None:
@@ -46,7 +46,7 @@ class LLMEngine:
     self.scheduler.add(seq)
     return seq
 
-  def _pack(self, seqs: list[Sequence], is_prefill: bool):
+  def _pack(self, seqs, is_prefill):
     input_ids, positions, slots = [], [], []
     offsets, lengths, contexts = [0], [], []
     block_size = self.params.cache.block_size
@@ -183,7 +183,7 @@ class LLMEngine:
       )
 
   @torch.inference_mode()
-  def step(self) -> list[Sequence]:
+  def step(self):
     seqs, is_prefill = self.scheduler.schedule()
     if self.drafters:
       running = {seq.seq_id for seq in self.scheduler.running}
@@ -214,7 +214,7 @@ class LLMEngine:
         drafter.drop(seq.seq_id)
     return finished
 
-  def generate(self, prompts, max_gen_tokens=None) -> list[list[int]]:
+  def generate(self, prompts, max_gen_tokens=None):
     seqs = [self.add_request(ids, max_gen_tokens) for ids in prompts]
     while any(seq.status is not SequenceStatus.FINISHED for seq in seqs):
       self.step()

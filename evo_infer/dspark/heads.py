@@ -2,7 +2,7 @@ import torch
 from torch import nn
 
 class MarkovHead(nn.Module):
-  def __init__(self, draft_dim: int, markov_rank: int):
+  def __init__(self, draft_dim, markov_rank):
     super().__init__()
     self.in_proj = nn.Linear(2 * draft_dim, markov_rank)
     self.recur = nn.Linear(markov_rank, markov_rank, bias=False)
@@ -14,11 +14,11 @@ class MarkovHead(nn.Module):
     return h + self.out_proj(state), state
 
 class ConfidenceHead(nn.Module):
-  def __init__(self, draft_dim: int):
+  def __init__(self, draft_dim):
     super().__init__()
     self.net = nn.Sequential(
       nn.Linear(draft_dim, draft_dim), nn.GELU(), nn.Linear(draft_dim, 1),
     )
 
-  def forward(self, h: torch.Tensor) -> torch.Tensor:
+  def forward(self, h):
     return self.net(h).squeeze(-1).float().sigmoid()

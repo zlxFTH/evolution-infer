@@ -3,10 +3,7 @@ from collections import deque
 
 import torch
 
-from ..engine.sequence import Sequence
-from ..params import Params
-
-def auto_num_blocks(params: Params) -> int:
+def auto_num_blocks(params):
   device     = params.runtime.device
   dtype      = params.runtime.dtype
   block_size = params.cache.block_size
@@ -32,43 +29,43 @@ def auto_num_blocks(params: Params) -> int:
   return max(1, budget // block_bytes)
 
 class BlockManager:
-  def __init__(self, num_blocks: int, params: Params):
-    self.params                     = params
-    self.free_block_ids: deque[int] = deque(range(num_blocks))
-    self.free_gdn_ids: deque[int]   = deque(
+  def __init__(self, num_blocks, params):
+    self.params         = params
+    self.free_block_ids = deque(range(num_blocks))
+    self.free_gdn_ids   = deque(
       range(self.params.scheduler.max_num_seqs),
     )
 
-  def can_alloc(self, seq: Sequence) -> bool:
+  def can_alloc(self, seq):
     return (
       bool(self.free_gdn_ids)
       and len(self.free_block_ids) >= seq.num_blocks
     )
 
-  def alloc(self, seq: Sequence):
+  def alloc(self, seq):
     seq.gdn_id = self.free_gdn_ids.popleft()
     self.may_append(seq, 0)
 
-  def _blocks_to_append(self, seq: Sequence, num_tokens: int) -> int:
+  def _blocks_to_append(self, seq, num_tokens):
     block_size = self.params.cache.block_size
     end = seq.num_tokens + num_tokens
     return (end + block_size - 1) // block_size - len(seq.block_table)
 
-  def can_append(self, seq: Sequence, num_tokens: int = 1) -> bool:
+  def can_append(self, seq, num_tokens):
     return len(self.free_block_ids) >= self._blocks_to_append(seq, num_tokens)
 
-  def may_append(self, seq: Sequence, num_tokens: int = 1):
+  def may_append(self, seq, num_tokens):
     for _ in range(self._blocks_to_append(seq, num_tokens)):
       seq.block_table.append(self.free_block_ids.popleft())
 
-  def dealloc(self, seq: Sequence):
+  def dealloc(self, seq):
     self.free_block_ids.extend(seq.block_table)
     self.free_gdn_ids.append(seq.gdn_id)
     seq.block_table.clear()
     seq.gdn_id = -1
     seq.num_cached_tokens = 0
 
-  def rollback(self, seq: Sequence, num_tokens: int):
+  def rollback(self, seq, num_tokens):
     block_size = self.params.cache.block_size
     remain = max(0, seq.num_tokens - num_tokens)
     keep = (remain + block_size - 1) // block_size

@@ -1,13 +1,12 @@
 import os
 from glob import glob
-from torch import nn
 from safetensors import safe_open
 
-def load_model(model: nn.Module, path: str):
+def load_model(model, path):
   files = glob(os.path.join(path, "*.safetensors"))
   assert files
 
-  loaded: set[str] = set()
+  loaded = set()
   for file in files:
     with safe_open(file, framework="pt", device="cpu") as f:
       for name in f.keys():

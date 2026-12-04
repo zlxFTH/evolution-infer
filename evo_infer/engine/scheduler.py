@@ -1,22 +1,21 @@
 from collections import deque
 
-from ..cache.block_manager import BlockManager
-from .sequence import Sequence, SequenceStatus
+from .sequence import SequenceStatus
 
 class Scheduler:
-  def __init__(self, params, block_manager: BlockManager):
+  def __init__(self, params, block_manager):
     self.params = params
     self.block_manager = block_manager
-    self.waiting: deque[Sequence] = deque()
-    self.running: deque[Sequence] = deque()
+    self.waiting = deque()
+    self.running = deque()
 
-  def add(self, seq: Sequence):
+  def add(self, seq):
     self.waiting.append(seq)
 
-  def is_finished(self) -> bool:
+  def is_finished(self):
     return not (self.waiting or self.running)
 
-  def schedule(self) -> tuple[list[Sequence], bool]:
+  def schedule(self):
     batch = []
     budget = self.params.scheduler.max_num_batched_tokens
     blocks = self.block_manager
@@ -42,19 +41,19 @@ class Scheduler:
     # Decode consumes the previously sampled token and reserves the next.
     while self.running and len(batch) < budget:
       seq = self.running.popleft()
-      while not blocks.can_append(seq) and self.running:
+      while not blocks.can_append(seq, 1) and self.running:
         self.preempt(self.running.pop())
-      if not blocks.can_append(seq):
+      if not blocks.can_append(seq, 1):
         self.preempt(seq)
         break
       seq.num_scheduled_tokens = 1
       seq.is_prefill = False
-      blocks.may_append(seq)
+      blocks.may_append(seq, 1)
       batch.append(seq)
     self.running.extendleft(reversed(batch))
     return batch, False
 
-  def preempt(self, seq: Sequence):
+  def preempt(self, seq):
     # The caller popped the request; its history will be replayed on admission.
     seq.status = SequenceStatus.WAITING
     seq.is_prefill = True
@@ -62,7 +61,7 @@ class Scheduler:
     self.waiting.appendleft(seq)
 
   def postprocess(
-    self, seqs: list[Sequence], token_ids: list[int | None], is_prefill: bool,
+    self, seqs, token_ids, is_prefill,
   ):
     for seq, tok in zip(seqs, token_ids):
       seq.num_cached_tokens += seq.num_scheduled_tokens

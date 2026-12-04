@@ -113,11 +113,11 @@ class CopyDrafter:
           extras[seq.seq_id] = extra
     return extras, budget
 
-  def prune(self, running: set[int]):
+  def prune(self, running):
     for seq_id in self.states.keys() - running:
       del self.states[seq_id]
 
-  def drop(self, seq_id: int):
+  def drop(self, seq_id):
     self.states.pop(seq_id, None)
 
 class DSparkDrafter:
@@ -156,9 +156,9 @@ class DSparkDrafter:
         extras[seq.seq_id] = extra
     return extras, budget
 
-  def prune(self, running: set[int]):
+  def prune(self, running):
     for seq_id in self.anchor_hiddens.keys() - running:
       del self.anchor_hiddens[seq_id]
 
-  def drop(self, seq_id: int):
+  def drop(self, seq_id):
     self.anchor_hiddens.pop(seq_id, None)

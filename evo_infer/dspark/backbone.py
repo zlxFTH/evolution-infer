@@ -3,10 +3,9 @@ import torch.nn.functional as F
 from torch import nn
 
 from ..model.norm import RMSNorm
-from .config import DSparkConfig
 
 class HiddenFusion(nn.Module):
-  def __init__(self, d_model: int, draft_dim: int, num_layers: int):
+  def __init__(self, d_model, draft_dim, num_layers):
     super().__init__()
     self.norms = nn.ModuleList(RMSNorm(d_model) for _ in range(num_layers))
     self.projs = nn.ModuleList(
@@ -22,7 +21,7 @@ class HiddenFusion(nn.Module):
     return self.out_norm(fused)
 
 class DraftBlock(nn.Module):
-  def __init__(self, draft_dim: int, num_heads: int):
+  def __init__(self, draft_dim, num_heads):
     super().__init__()
     self.num_heads = num_heads
     self.attn_norm = RMSNorm(draft_dim)
@@ -33,7 +32,7 @@ class DraftBlock(nn.Module):
     self.gate_up = nn.Linear(draft_dim, 2 * draft_dim, bias=False)
     self.down = nn.Linear(draft_dim, draft_dim, bias=False)
 
-  def forward(self, x: torch.Tensor) -> torch.Tensor:
+  def forward(self, x):
     b, length, d = x.shape
     qkv = self.qkv(self.attn_norm(x)).view(b, length, 3, self.num_heads, -1)
     q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind()
@@ -43,7 +42,7 @@ class DraftBlock(nn.Module):
     return x + self.down(F.silu(gate) * up)
 
 class ParallelBackbone(nn.Module):
-  def __init__(self, cfg: DSparkConfig):
+  def __init__(self, cfg):
     super().__init__()
     self.pos_emb = nn.Parameter(torch.empty(cfg.block_size, cfg.draft_dim))
     nn.init.normal_(self.pos_emb, std=cfg.draft_dim ** -0.5)

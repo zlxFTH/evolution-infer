@@ -3,13 +3,13 @@ from torch import nn
 
 from ..params import Model
 
-def rotate_half(x: torch.Tensor):
+def rotate_half(x):
   x1 = x[..., : x.shape[-1] // 2]
   x2 = x[..., x.shape[-1] // 2 :]
   return torch.cat((-x2, x1), dim=-1)
 
 class RoPE(nn.Module):
-  def __init__(self, cfg: Model | None = None):
+  def __init__(self, cfg=None):
     super().__init__()
 
     self.cfg = cfg or Model()
@@ -28,7 +28,7 @@ class RoPE(nn.Module):
   # positions: [seq_len]
   # q: [seq_len, num_heads, head_dim]
   # k: [seq_len, num_kv_heads, head_dim]
-  def forward(self, positions: torch.Tensor, q: torch.Tensor, k: torch.Tensor):
+  def forward(self, positions, q, k):
     cos = self.cos_cached[positions].unsqueeze(1).to(q.dtype)
     sin = self.sin_cached[positions].unsqueeze(1).to(q.dtype)
 
