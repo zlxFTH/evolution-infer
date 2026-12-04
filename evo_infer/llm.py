@@ -8,12 +8,12 @@ def _load_tokenizer(path: str):
 
 class LLM:
   def __init__(self, model_path, params=None, copy=None, dspark=None):
-    self.params = params or Params()
+    params = params or Params()
     path = str(model_path)
     self.tokenizer = _load_tokenizer(path)
-    model = QwenForCausalLM.from_pretrained(path, self.params.runtime.device)
+    model = QwenForCausalLM.from_pretrained(path, params.runtime.device)
     self.engine = LLMEngine(
-      model, params=self.params, copy=copy, dspark=dspark,
+      model, params=params, copy=copy, dspark=dspark,
     )
 
   def generate(self, prompts: list[str]) -> list[str]:
