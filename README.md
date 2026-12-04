@@ -11,9 +11,9 @@ DSpark
 在仓库根目录运行，使用 `--help` 查看参数：
 
 ```sh
-PYTHONPATH=src .venv/bin/python -m copygen.train --help
-PYTHONPATH=src .venv/bin/python -m dspark.train --help
-PYTHONPATH=src .venv/bin/python -m copy_locator.cache --help
-PYTHONPATH=src .venv/bin/python -m copy_locator.train --help
+PYTHONPATH=. .venv/bin/python -m evo_infer.copygen.train --help
+PYTHONPATH=. .venv/bin/python -m evo_infer.dspark.train --help
+PYTHONPATH=. .venv/bin/python -m evo_infer.copy_locator.cache --help
+PYTHONPATH=. .venv/bin/python -m evo_infer.copy_locator.train --help
 ```
 

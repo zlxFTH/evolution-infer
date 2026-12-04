@@ -1,15 +1,17 @@
 import random
 import sys
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-import infer.model.constant as constant
+import evo_infer.model.constant as constant
 
 with patch.multiple(
   constant, hidden_size=32, intermediate_size=48, max_positions=128,
@@ -20,10 +22,11 @@ with patch.multiple(
   qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
 ):
-  from dspark import ConfidenceScheduler, DSparkConfig, DSparkEngine
-  from dspark import DSparkModel, verify_draft
-  from dspark.train import dspark_loss, train_loss, training_example
-  from infer import EngineConfig, LLM, LLMEngine, SamplingParams
+  from evo_infer import LLMEngine, QwenForCausalLM, params
+  from evo_infer.dspark import (
+    ConfidenceScheduler, DSparkConfig, DSparkEngine, DSparkModel, verify_draft,
+  )
+  from evo_infer.dspark.train import dspark_loss, train_loss, training_example
 
 def draft_config():
   return DSparkConfig(
@@ -45,66 +48,51 @@ class SchedulerTest(unittest.TestCase):
 class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
     logits = torch.eye(3)
-    greedy = SamplingParams()
-    self.assertEqual(verify_draft(logits, [0, 1], greedy), ([0, 1, 2], 2))
-    self.assertEqual(verify_draft(logits, [0, 2], greedy), ([0, 1], 1))
-    self.assertEqual(verify_draft(logits, [1, 2], greedy), ([0], 0))
-    self.assertEqual(verify_draft(logits, [], greedy), ([0], 0))
-
-  def test_stochastic_correction_is_unbiased(self):
-    sampling = SamplingParams(
-      temperature=0.8, top_k=3, top_p=0.9,
-      generator=torch.Generator().manual_seed(42),
-    )
-    logits = torch.tensor([[1.0, 0.7, 0.2, -1.0], [0.0, 0.1, 1.0, 1.2]])
-    p = sampling.probs(logits[0])
-    q = sampling.probs(torch.tensor([0.2, 1.0, -1.0, 0.7]))
-    count = torch.zeros_like(p)
-    bonus = torch.zeros_like(p)
-    samples = 20_000
-    accepted = 0
-    for proposal in q.multinomial(samples, True, generator=sampling.generator):
-      emitted, n = verify_draft(logits, [proposal.item()], sampling, [q])
-      count[emitted[0]] += 1
-      accepted += n
-      if n:
-        bonus[emitted[1]] += 1
-    self.assertGreater(accepted, 0)
-    self.assertLess(accepted, samples)
-    self.assertLess(0.5 * (count / samples - p).abs().sum().item(), 0.02)
-    error = (bonus / accepted - sampling.probs(logits[1])).abs().sum()
-    self.assertLess(0.5 * error.item(), 0.02)
+    self.assertEqual(verify_draft(logits, [0, 1]), ([0, 1, 2], 2))
+    self.assertEqual(verify_draft(logits, [0, 2]), ([0, 1], 1))
+    self.assertEqual(verify_draft(logits, [1, 2]), ([0], 0))
+    self.assertEqual(verify_draft(logits, []), ([0], 0))
 
 class EngineTest(unittest.TestCase):
   prompts = [[1, 2, 3, 4, 5], [6, 3], [8, 7, 5, 3]]
 
   def setUp(self):
     torch.manual_seed(23)
-    self.model = LLM(chunked_gdn=True).bfloat16().eval()
+    self.model = QwenForCausalLM(chunked_gdn=True).bfloat16().eval()
     self.drafter = DSparkModel(draft_config()).eval()
-    self.config = EngineConfig(
-      max_num_seqs=3, max_num_batched_tokens=16,
-      num_kvcache_blocks=16, block_size=4,
-    )
 
-  def base(self, eos=None):
-    return LLMEngine(self.model, self.config, eos_token_id=eos, device="cpu")
+  def limits(self, **overrides):
+    blocks = overrides.pop("num_kvcache_blocks", 16)
+    values = dict(
+      max_num_seqs=3, max_num_batched_tokens=16, block_size=4,
+    ) | overrides
+    stack = ExitStack()
+    stack.enter_context(patch.multiple(
+      params.scheduler, max_num_seqs=values["max_num_seqs"],
+      max_num_batched_tokens=values["max_num_batched_tokens"],
+    ))
+    stack.enter_context(patch.multiple(
+      params.cache, block_size=values["block_size"],
+    ))
+    stack.enter_context(patch(
+      "evo_infer.engine.engine._auto_num_blocks", return_value=blocks,
+    ))
+    return stack
 
-  def engine(self, eos=None, confidence=None):
-    return DSparkEngine(
-      self.model, self.drafter, self.config, confidence, eos, device="cpu",
-    )
+  def base(self, **overrides):
+    with self.limits(**overrides):
+      return LLMEngine(self.model)
 
-  def assert_released(self, engine):
+  def engine(self, confidence=None, **overrides):
+    with self.limits(**overrides):
+      return DSparkEngine(self.model, self.drafter, confidence)
+
+  def assert_released(self, engine, num_blocks=16, num_seqs=3):
     self.assertTrue(engine.scheduler.is_finished())
     self.assertFalse(engine.anchor_hiddens)
     blocks = engine.block_manager
-    self.assertCountEqual(
-      blocks.free_block_ids, range(self.config.num_kvcache_blocks),
-    )
-    self.assertCountEqual(
-      blocks.free_gdn_slots, range(self.config.max_num_seqs),
-    )
+    self.assertCountEqual(blocks.free_block_ids, range(num_blocks))
+    self.assertCountEqual(blocks.free_gdn_slots, range(num_seqs))
 
   @torch.inference_mode()
   def test_packed_hidden_and_logits(self):
@@ -146,11 +134,8 @@ class EngineTest(unittest.TestCase):
     drafts = [output[1:5] for output in expected]
     drafts[1][1] = (drafts[1][1] + 1) % self.drafter.cfg.vocab_size
     confidence = torch.tensor([[1, 1, 0.01, 1], [1, 1, 1, 1], [0.01, 1, 1, 1]])
-    ignore_probs = [None] * len(seqs)
     with (
-      patch.object(self.drafter, "draft", return_value=(
-        drafts, ignore_probs, confidence,
-      )),
+      patch.object(self.drafter, "draft", return_value=(drafts, confidence)),
       patch.object(self.model, "forward", wraps=self.model.forward) as forward,
       patch.object(
         engine.cache, "restore_gdn", wraps=engine.cache.restore_gdn,
@@ -177,81 +162,61 @@ class EngineTest(unittest.TestCase):
     full = self.base().generate(self.prompts, max_tokens=count)
     output = full[0]
     eos = next(token for token in output[1:4] if token != output[0])
-    expected = self.base(eos).generate(self.prompts, max_tokens=count)
-    engine = self.engine(eos)
-    seqs = [engine.add_request(p, max_tokens=count) for p in self.prompts]
-    engine.step()
-    self.assertIn(seqs[0], engine.scheduler.running)
-    outputs = dict(zip(seqs, full))
-    drafts = [outputs[seq][1:5] for seq in engine.scheduler.running]
-    n = len(drafts)
-    result = drafts, [None] * n, torch.ones(n, self.drafter.cfg.block_size)
-    with patch.object(self.drafter, "draft", return_value=result):
-      self.assertIn(seqs[0], engine.step())
-    self.assertEqual(
-      seqs[0].completion_token_ids, output[:output.index(eos) + 1],
-    )
-    while not engine.scheduler.is_finished():
+    engine = self.engine()
+    with patch.object(constant, "eos_token_id", eos):
+      expected = self.base().generate(self.prompts, max_tokens=count)
+      seqs = [engine.add_request(p, max_tokens=count) for p in self.prompts]
       engine.step()
-    self.assertEqual([s.completion_token_ids for s in seqs], expected)
-    self.assert_released(engine)
+      self.assertIn(seqs[0], engine.scheduler.running)
+      outputs = dict(zip(seqs, full))
+      drafts = [outputs[seq][1:5] for seq in engine.scheduler.running]
+      n = len(drafts)
+      result = drafts, torch.ones(n, self.drafter.cfg.block_size)
+      with patch.object(self.drafter, "draft", return_value=result):
+        self.assertIn(seqs[0], engine.step())
+      self.assertEqual(
+        seqs[0].completion_token_ids, output[:output.index(eos) + 1],
+      )
+      while not engine.scheduler.is_finished():
+        engine.step()
+      self.assertEqual([s.completion_token_ids for s in seqs], expected)
+      self.assert_released(engine)
 
   def test_kv_pressure_chunked_prefill_and_preemption(self):
-    self.config.num_kvcache_blocks = 4
-    self.config.max_num_batched_tokens = 4
+    overrides = dict(num_kvcache_blocks=4, max_num_batched_tokens=4)
     prompts = self.prompts[:2]
     count = 7
-    expected = self.base().generate(prompts, max_tokens=count)
-    engine = self.engine(confidence=ConfidenceScheduler(min_survival=0))
+    expected = self.base(**overrides).generate(prompts, max_tokens=count)
+    confidence = ConfidenceScheduler(min_survival=0)
+    engine = self.engine(confidence, **overrides)
     scheduler = engine.scheduler
     with patch.object(scheduler, "preempt", wraps=scheduler.preempt) as evict:
       actual = engine.generate(prompts, max_tokens=count)
     evict.assert_called()
     self.assertEqual(actual, expected)
-    self.assert_released(engine)
-
-  def test_concurrent_sampling(self):
-    self.config.max_num_seqs = 2
-    samplings = [
-      SamplingParams(
-        temperature=0.8, top_k=16, top_p=0.95,
-        generator=torch.Generator().manual_seed(i),
-      ) for i in range(len(self.prompts))
-    ]
-    engine = self.engine()
-    actual = engine.generate(self.prompts, samplings, max_tokens=7)
-    self.assertEqual([len(output) for output in actual], [7, 7, 7])
-    self.assert_released(engine)
+    self.assert_released(engine, num_blocks=4)
 
 class ModelTest(unittest.TestCase):
   @torch.inference_mode()
-  def test_proposal_distributions_match_teacher_forced_logits(self):
+  def test_greedy_drafts_match_teacher_forced_logits(self):
     torch.manual_seed(18)
     cfg = draft_config()
     drafter = DSparkModel(cfg).eval()
     hiddens = tuple(torch.randn(2, cfg.hidden_size) for _ in cfg.hidden_layers)
     anchor = torch.tensor([1, 2])
-    samplings = [SamplingParams(), SamplingParams(
-      temperature=0.8, top_k=12, top_p=0.7,
-      generator=torch.Generator().manual_seed(24),
-    )]
-    tokens, probs, confidence = drafter.draft(hiddens, anchor, samplings)
+    tokens, confidence = drafter.draft(hiddens, anchor)
     logits, expected_conf = drafter.forward_train(
       hiddens, anchor, torch.tensor(tokens),
     )
     self.assertEqual(logits.shape, (2, cfg.block_size, cfg.vocab_size))
     self.assertEqual(confidence.shape, (2, cfg.block_size))
     torch.testing.assert_close(confidence, expected_conf, rtol=0, atol=0)
-    self.assertIsNone(probs[0])
-    self.assertEqual(tokens[0], logits[0].argmax(dim=-1).tolist())
-    for pos, q in enumerate(probs[1]):
-      torch.testing.assert_close(q, samplings[1].probs(logits[1, pos]))
-      self.assertGreater(q[tokens[1][pos]], 0)
+    self.assertEqual(tokens, logits.argmax(dim=-1).tolist())
 
 class TrainTest(unittest.TestCase):
   def test_distillation_gradients_reach_all_draft_parameters(self):
     torch.manual_seed(12)
-    target = LLM().bfloat16().eval().requires_grad_(False)
+    target = QwenForCausalLM().bfloat16().eval().requires_grad_(False)
     drafter = DSparkModel(draft_config())
     row = {
       "prompt_ids": [1, 2], "cot_ids": [3, 4], "output_ids": list(range(5, 14)),

@@ -1,11 +1,12 @@
 .DS_Store
 .venv
+__pycache__/
+.pytest_cache/
+
 /data/
 /download/
 /tmp/
-model/*
-!model/.gitkeep
-checkpoints/*
-!checkpoints/.gitkeep
-__pycache__/
+/model/
+/checkpoints/
+
 .pi-workers/

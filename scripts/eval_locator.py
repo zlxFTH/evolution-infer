@@ -8,11 +8,12 @@ from pathlib import Path
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-from copy_locator import VERSION_CHOICES, create_locator, get_loss_fn
-from copy_locator.cache import HiddenExtractor, cache_features
-from copy_locator.train import evaluation_counts, load_hidden
+from evo_infer.copy_locator import VERSION_CHOICES, create_locator, get_loss_fn
+from evo_infer.copy_locator.cache import HiddenExtractor, cache_features
+from evo_infer.copy_locator.train import evaluation_counts, load_hidden
 from scripts.eval_common import DOMAINS, parse_locator_pairs, read_rows
 
 def evaluate_locator(

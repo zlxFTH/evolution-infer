@@ -385,7 +385,8 @@ class DSparkDraft(nn.Module):
 
 ## 5. DSpark 训练数据、蒸馏方案与训练代码
 
-当前入口为 `src/dspark/train.py`，运行 `PYTHONPATH=src python -m dspark.train`。下文保留原始设计方案。
+从仓库根目录运行 `PYTHONPATH=. python -m evo_infer.dspark.train`。
+下文保留原始设计方案。
 
 ### 5.1 两种训练模式对比（推荐先跑「单卡在线蒸馏」）
 | 维度 | 模式 A：单卡在线蒸馏（推荐首选） | 模式 B：离线 Top-K 蒸馏 |
@@ -413,13 +414,16 @@ class DSparkDraft(nn.Module):
    - 推荐默认超参：位置衰减权重 $w_i = 0.8^{i-1}$（因为第 1 位错则后续全废，第一位权重最高），$\lambda = 0.7$，蒸馏温度 $T = 1.0$。
 
 ### 5.4 核心训练代码骨架（设计示例）
+
+`DSparkDraft` 为设计中的草稿模型接口，与当前实现不同。
+
 ```python
-import json, random
+import random
+
 import torch
 import torch.nn.functional as F
-from infer.qwen import LLM
-from src.dspark.model import DSparkConfig, DSparkDraft
 
+from evo_infer import QwenForCausalLM
 
 def compute_distill_loss(
   student_logits: torch.Tensor,  # [M, gamma, V]
@@ -441,10 +445,9 @@ def compute_distill_loss(
     weight_sum += w
   return total_loss / weight_sum
 
-
 def train_step(
-  target_model: LLM,
-  draft_model: DSparkDraft,
+  target_model: QwenForCausalLM,
+  draft_model: "DSparkDraft",
   input_ids: torch.Tensor,       # [1, L]
   optimizer: torch.optim.Optimizer,
   num_anchors: int = 8,

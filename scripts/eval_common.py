@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from copy_locator import VERSION_CHOICES
+from evo_infer.copy_locator import VERSION_CHOICES
 
 MAX_TOKENS = 16384
 TOKEN_KEYS = ("prompt_ids", "cot_ids", "output_ids")

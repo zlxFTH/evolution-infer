@@ -9,12 +9,13 @@ from time import perf_counter
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-from copy_locator import create_locator, generate_copy_locator
-from copy_locator.common import StageTracker
-from copygen import CopyGenHeads, generate_copygen
-from infer.decode.spec_decode import DecodeStats
+from evo_infer.copy_locator import create_locator, generate_copy_locator
+from evo_infer.copy_locator.common import StageTracker
+from evo_infer.copygen import CopyGenHeads, generate_copygen
+from evo_infer.decode.spec_decode import DecodeStats
 from scripts.eval_common import (
   DOMAINS, MAX_TOKENS, TOKEN_KEYS, parse_locator_pairs, read_rows,
 )
@@ -178,14 +179,14 @@ def benchmark(model, cache, tokenizer, samples, locators, args, eos, out):
   print_summary(totals)
 
 def load_qwen(path, chunked_gdn):
-  from infer.model.load import load_model
-  from infer.model.qwen import LLM
+  from evo_infer.model.load import load_model
+  from evo_infer.model.qwen import QwenForCausalLM
 
   dtype = torch.get_default_dtype()
   try:
     torch.set_default_dtype(torch.bfloat16)
     with torch.device("cuda"):
-      model = LLM(chunked_gdn=chunked_gdn).eval()
+      model = QwenForCausalLM(chunked_gdn=chunked_gdn).eval()
   finally:
     torch.set_default_dtype(dtype)
   load_model(model, str(path))
@@ -217,7 +218,7 @@ def main():
   if not torch.cuda.is_available():
     parser.error("the 27B benchmark requires CUDA")
 
-  from infer.cache.cache import Cache
+  from evo_infer.cache.cache import Cache
   from transformers import AutoTokenizer
 
   tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)

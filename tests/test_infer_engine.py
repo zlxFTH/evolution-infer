@@ -6,9 +6,10 @@ from unittest.mock import patch
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src")]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-import infer.model.constant as constant
+import evo_infer.model.constant as constant
 
 with patch.multiple(
   constant, hidden_size=32, intermediate_size=48, max_positions=128,
@@ -19,30 +20,51 @@ with patch.multiple(
   qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
 ):
-  from infer import Cache, EngineConfig, LLM, LLMEngine, PagedCache
-  from infer import SamplingParams, generate_with_copy
-  from infer.cache.kv_store import store_kvcache
-  from infer.engine.sequence import SequenceStatus
+  from evo_infer import Cache, LLMEngine, PagedCache
+  from evo_infer import QwenForCausalLM, generate_with_copy
+  from evo_infer import params
+  from evo_infer.cache.kv_store import store_kvcache
+  from evo_infer.engine.sequence import SequenceStatus
 
 class InferEngineTest(unittest.TestCase):
   prompts = [list(range(1, 14)), [6, 3], list(range(15, 22)), [8, 7, 5, 3]]
 
   def setUp(self):
     torch.manual_seed(23)
-    self.model = LLM(chunked_gdn=True).bfloat16().eval()
+    self.model = QwenForCausalLM(chunked_gdn=True).bfloat16().eval()
 
   def engine(self, *, num_blocks=16, max_num_seqs=3):
-    config = EngineConfig(
-      max_num_seqs=max_num_seqs, max_num_batched_tokens=9,
-      num_kvcache_blocks=num_blocks, block_size=4,
-    )
-    return LLMEngine(self.model, config, device="cpu")
+    with (
+      patch.multiple(params.scheduler, max_num_seqs=max_num_seqs,
+                     max_num_batched_tokens=9),
+      patch.multiple(params.cache, block_size=4),
+      patch("evo_infer.engine.engine._auto_num_blocks",
+            return_value=num_blocks),
+    ):
+      return LLMEngine(self.model)
 
-  def reference(self, prompt, count, sampling=None, eos=None):
+  def test_auto_num_blocks_uses_free_cuda_memory(self):
+    from evo_infer.engine.engine import _auto_num_blocks
+
+    device = type("Device", (), {"type": "cuda"})()
+    free, total = 3 << 30, 4 << 30
+    with (
+      patch.multiple(
+        constant, num_hidden_layers=4, block=4, kv_shape=(2, 8),
+        conv_shape=(40, 3), recur_shape=(6, 4, 4),
+      ),
+      patch.object(torch.cuda, "mem_get_info", return_value=(free, total)),
+    ):
+      actual = _auto_num_blocks(device, torch.bfloat16, 4, 2, 0.5)
+    # One attention layer (i % 4 == 3), three GDN layers.
+    gdn = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
+    block = 2 * 4 * 16 * 2
+    budget = int(total * 0.5) - (total - free) - gdn
+    self.assertEqual(actual, max(1, budget // block))
+
+  def reference(self, prompt, count, eos=None):
     cache = Cache(len(prompt) + count, device="cpu")
-    return generate_with_copy(
-      self.model, cache, prompt, count, eos, propose=None, sampling=sampling,
-    )
+    return generate_with_copy(self.model, cache, prompt, count, eos)
 
   def assert_released(self, engine, num_blocks, num_slots):
     self.assertTrue(engine.scheduler.is_finished())
@@ -88,29 +110,6 @@ class InferEngineTest(unittest.TestCase):
       self.assertEqual(seq.completion_token_ids, self.reference(prompt, count))
     self.assert_released(engine, 16, 3)
 
-  def test_sampled_batch_matches_autoregressive_rng(self):
-    def params(seed):
-      return SamplingParams(
-        temperature=0.8, top_k=12, top_p=0.95,
-        generator=torch.Generator().manual_seed(seed),
-      )
-
-    ref_params = [params(1234 + i) for i in range(len(self.prompts))]
-    batch_params = [params(1234 + i) for i in range(len(self.prompts))]
-    count = 7
-    expected = [
-      self.reference(prompt, count, sampling)
-      for prompt, sampling in zip(self.prompts, ref_params)
-    ]
-    engine = self.engine()
-    actual = engine.generate(self.prompts, batch_params, count)
-    self.assertEqual(actual, expected)
-    for ref, batched in zip(ref_params, batch_params):
-      self.assertTrue(torch.equal(
-        ref.generator.get_state(), batched.generator.get_state(),
-      ))
-    self.assert_released(engine, 16, 3)
-
   def test_preemption_replays_and_releases_resources(self):
     prompts = [[2, 7, 9], [4, 10, 6]]
     # With two blocks the head evicts the tail; with three the tail evicts
@@ -122,7 +121,7 @@ class InferEngineTest(unittest.TestCase):
         with patch.object(
           scheduler, "preempt", wraps=scheduler.preempt,
         ) as evict:
-          actual = engine.generate(prompts, SamplingParams(), count)
+          actual = engine.generate(prompts, max_tokens=count)
         evict.assert_called()
         evicted = evict.call_args_list[0].args[0]
         self.assertEqual(
@@ -135,15 +134,17 @@ class InferEngineTest(unittest.TestCase):
     prompt = self.prompts[0]
     eos = self.reference(prompt, 1)[0]
     count = 5
-    engine = LLMEngine(
-      self.model, EngineConfig(block_size=4, max_num_seqs=2),
-      eos_token_id=[eos], device="cpu",
-    )
+    with (
+      patch.multiple(params.cache, block_size=4),
+      patch.multiple(params.scheduler, max_num_seqs=2),
+    ):
+      engine = LLMEngine(self.model)
     prompts = [prompt, self.prompts[1]]
     expected = [self.reference(p, count, eos=eos) for p in prompts]
     self.assertEqual(expected[0], [eos])
     self.assertGreater(len(expected[1]), 1)
-    self.assertEqual(engine.generate(prompts, max_tokens=count), expected)
+    with patch.object(constant, "eos_token_id", eos):
+      self.assertEqual(engine.generate(prompts, max_tokens=count), expected)
 
   def test_gdn_snapshot_restores_only_selected_slots(self):
     cache = PagedCache(2, 4, 3, device="cpu")

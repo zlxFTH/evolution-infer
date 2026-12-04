@@ -14,15 +14,19 @@ import torch.nn.functional as F
 from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-from copy_locator import HIDDEN_LAYERS, VERSIONS, create_locator, get_loss_fn
-from copy_locator import train as locator_train
-from copy_locator.cache import token_ids
-from copy_locator.train import backward_row, microbatch_size, prompt_length
-from copy_locator.train import sample_anchors
-from copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
-from copygen.train import train_loss, training_example, validate
+from evo_infer.copy_locator import (
+  HIDDEN_LAYERS, VERSIONS, create_locator, get_loss_fn,
+)
+from evo_infer.copy_locator import train as locator_train
+from evo_infer.copy_locator.cache import token_ids
+from evo_infer.copy_locator.train import (
+  backward_row, microbatch_size, prompt_length, sample_anchors,
+)
+from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
+from evo_infer.copygen.train import train_loss, training_example, validate
 
 DIMS = {"d_model": 8, "d": 8, "d_span": 4}
 

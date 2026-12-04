@@ -225,7 +225,8 @@ class CopyGenHeads(nn.Module):
 
 ## 5. 数据准备与训练流程
 
-当前入口为 `src/copygen/train.py`，运行 `PYTHONPATH=src python -m copygen.train`。当前实现使用冻结的主模型在线提取特征；下文为离线训练方案。
+从仓库根目录运行 `PYTHONPATH=. python -m evo_infer.copygen.train`。
+当前实现使用冻结的主模型在线提取特征；下文为离线训练方案。
 
 ### 5.1 离线特征与标签提取
 1. 读取 `data/copygen/code/train.jsonl`（821 条），按 `f"{row['context']}\n\n{row['instruction']}"` 拼装并用 `Qwen3.8-27B` 的 `apply_chat_template(..., enable_thinking=False)` 编码为 `prompt_ids`。

@@ -9,18 +9,19 @@ from time import perf_counter
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-DOMAINS = ("code", "contract", "literature")
-sys.path.insert(0, str(ROOT / "src"))
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-from copygen import CopyGenHeads, generate_copygen
-from copy_locator import VERSION_CHOICES, create_locator, generate_copy_locator
-from infer.cache.cache import Cache
-from infer.decode.sampling import SamplingParams
-from infer.decode.spec_decode import DecodeStats
-from infer.model.load import load_model
-from infer.model.qwen import LLM
-from pld import generate_pld
-from sam_decoding import generate_sam
+from evo_infer.cache.cache import Cache
+from evo_infer.copy_locator import (
+  VERSION_CHOICES, create_locator, generate_copy_locator,
+)
+from evo_infer.copygen import CopyGenHeads, generate_copygen
+from evo_infer.decode.spec_decode import DecodeStats
+from evo_infer.model.load import load_model
+from evo_infer.model.qwen import QwenForCausalLM
+
+DOMAINS = ("code", "contract", "literature")
 
 def think_prompt(ids, enabled, open_suffix, closed_suffix):
   for suffix in (closed_suffix, open_suffix):
@@ -38,7 +39,7 @@ def split_thinking(tokens, enabled, delimiter):
   end = marker + (len(delimiter) if formatted else 1)
   return end, tokens[end:], True, formatted
 
-def sample_rows(path, domains, limit, seed):
+def sample_rows(path, domains, limit):
   paths = [
     (domain, path.parent / f"copygen_test_{domain}.jsonl") for domain in domains
   ] if domains else [(None, path)]
@@ -46,7 +47,7 @@ def sample_rows(path, domains, limit, seed):
   for domain, file in paths:
     with file.open(encoding="utf-8") as stream:
       rows = list(map(json.loads, stream))
-    for row in random.Random(seed).sample(rows, min(limit, len(rows))):
+    for row in random.Random(42).sample(rows, min(limit, len(rows))):
       row["domain"] = domain
       selected.append(row)
   return selected
@@ -67,26 +68,20 @@ def main():
     "--locator-version", choices=VERSION_CHOICES, default="v2",
   )
   parser.add_argument("--limit", type=int, default=8)
-  parser.add_argument("--seed", type=int, default=42)
   parser.add_argument("--max-new-tokens", type=int, default=1024)
-  parser.add_argument("--temperature", type=float, default=0.0)
-  parser.add_argument("--top-k", type=int, default=0)
-  parser.add_argument("--top-p", type=float, default=1.0)
   parser.add_argument("--trigger-threshold", type=float, default=0.5)
   parser.add_argument("--min-start-prob", type=float)
   parser.add_argument(
     "--cot", action=argparse.BooleanOptionalAction, default=None,
   )
   parser.add_argument("--skip-ar", action="store_true")
-  parser.add_argument("--pld", action="store_true")
-  parser.add_argument("--sam", action="store_true")
   parser.add_argument("--chunked-gdn", action="store_true")
   parser.add_argument("--out", type=Path, required=True)
   args = parser.parse_args()
 
   from transformers import AutoTokenizer
 
-  rows = sample_rows(args.data, args.domains, args.limit, args.seed)
+  rows = sample_rows(args.data, args.domains, args.limit)
   tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
   open_suffix = tokenizer.encode("<think>\n", add_special_tokens=False)
   closed_suffix = tokenizer.encode(
@@ -105,7 +100,7 @@ def main():
   print(f"loading Qwen for {len(rows)} rows", flush=True)
   torch.set_default_dtype(torch.bfloat16)
   with torch.device("cuda"):
-    model = LLM(chunked_gdn=args.chunked_gdn).eval()
+    model = QwenForCausalLM(chunked_gdn=args.chunked_gdn).eval()
   torch.set_default_dtype(torch.float32)
   load_model(model, str(args.model))
   locator = create_locator(args.locator_version).cuda().eval()
@@ -129,10 +124,6 @@ def main():
     modes.insert(0, ("copygen", generate_copygen, (heads,)))
   if not args.skip_ar:
     modes.insert(0, ("ar", generate_copygen, (None,)))
-  if args.pld:
-    modes.append(("pld", generate_pld, ()))
-  if args.sam:
-    modes.append(("sam", generate_sam, ()))
   args.out.parent.mkdir(parents=True, exist_ok=True)
   with args.out.open("w", encoding="utf-8") as out:
     for i, row in enumerate(rows, start=1):
@@ -144,25 +135,15 @@ def main():
           flush=True,
         )
         stats = DecodeStats(accepted_spans=[] if cot else None)
-        kwargs = (
-          {"cot_end_ids": cot_end_ids if cot else ()} if plugin_args else {}
-        )
+        kwargs = {"cot_end_ids": cot_end_ids if cot else ()}
         if mode == "locator" and args.min_start_prob is not None:
           kwargs["min_start_prob"] = args.min_start_prob
         elif mode == "copygen":
           kwargs["trigger_threshold"] = args.trigger_threshold
-        generator = (
-          torch.Generator(device="cuda").manual_seed(args.seed + i)
-          if args.temperature > 0 else None
-        )
-        sampling = SamplingParams(
-          temperature=args.temperature, top_k=args.top_k, top_p=args.top_p,
-          generator=generator,
-        )
         t0 = perf_counter()
         tokens = generate(
           model, cache, *plugin_args, row["prompt_ids"], args.max_new_tokens,
-          eos_token_id=eos, stats=stats, sampling=sampling, **kwargs,
+          eos_token_id=eos, stats=stats, **kwargs,
         )
         torch.cuda.synchronize()
         elapsed = perf_counter() - t0

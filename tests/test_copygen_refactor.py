@@ -8,9 +8,10 @@ import torch
 from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-import infer.model.constant as constant
+import evo_infer.model.constant as constant
 
 # Set the miniature model dimensions before importing the modules
 # that read them.
@@ -23,18 +24,19 @@ with patch.multiple(
   qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
 ):
-  import infer.model.qwen as qwen
-  from copygen import MIN_COPY, MIN_MATCH, SuffixMatcher, generate_copygen
-  from copygen import decoder as copygen_decoder
-  from copygen.train import training_example
-  from copy_locator import CopyLocator
-  from copy_locator import decoder as locator_decoder
-  from infer.cache.cache import Cache
-  from infer.decode.sampling import SamplingParams
-  from infer.decode.spec_decode import (
+  import evo_infer.model.qwen as qwen
+  from evo_infer.cache.cache import Cache
+  from evo_infer.copy_locator import CopyLocator
+  from evo_infer.copy_locator import decoder as locator_decoder
+  from evo_infer.copygen import (
+    MIN_COPY, MIN_MATCH, SuffixMatcher, generate_copygen,
+  )
+  from evo_infer.copygen import decoder as copygen_decoder
+  from evo_infer.copygen.train import training_example
+  from evo_infer.decode.spec_decode import (
     DecodeStats, _build_prefix_tree, generate_with_copy,
   )
-  from infer.decode.tree import build_tree_mask, build_tree_conv_idx
+  from evo_infer.decode.tree import build_tree_mask, build_tree_conv_idx
 
 def fp32_cache(max_len):
   # Production caches store KV and conv buffers in BF16. Use FP32 here to
@@ -112,7 +114,7 @@ class CopyGenRefactorTest(unittest.TestCase):
   def test_tree_logits_and_cache_isolation(self):
     torch.manual_seed(42)
     # Enabling chunking must not turn the tree recurrence into a linear scan.
-    model = qwen.LLM(chunked_gdn=True).eval()
+    model = qwen.QwenForCausalLM(chunked_gdn=True).float().eval()
     paths = [[11, 12, 13, 14, 15], [11, 12, 16, 17], [11, 18, 19, 20]]
     nodes, parents, depths, children = _build_prefix_tree(paths)
     # No cache, in-cache scratch, and scratch overflow.
@@ -165,116 +167,78 @@ class CopyGenRefactorTest(unittest.TestCase):
             tree_logits[indices], logits, atol=1e-4, rtol=1e-4,
           )
 
-  def test_sampling_filters(self):
-    logits = torch.tensor([0.50, 0.20, 0.15, 0.10, 0.05]).log()
-    generator = torch.Generator().manual_seed(1234)
-    initial = generator.get_state()
-    self.assertEqual(SamplingParams(generator=generator).sample(logits), 0)
-    self.assertTrue(torch.equal(initial, generator.get_state()))
-    with patch("torch.multinomial", return_value=torch.tensor([1])) as sample:
-      self.assertEqual(
-        SamplingParams(
-          temperature=1.0, top_k=3, top_p=0.8, generator=generator,
-        ).sample(logits),
-        1,
-      )
-      torch.testing.assert_close(
-        sample.call_args.args[0], torch.tensor([5/7, 2/7, 0., 0., 0.]),
-      )
-      self.assertIs(sample.call_args.kwargs["generator"], generator)
-    self.assertEqual(
-      SamplingParams(
-        temperature=0.8, top_p=1e-8, generator=generator,
-      ).sample(logits),
-      0,
-    )
-
   def test_lossless_decode(self):
     torch.manual_seed(23)
-    model = qwen.LLM().to(torch.bfloat16).eval()
+    model = qwen.QwenForCausalLM().to(torch.bfloat16).eval()
     prompt, count = [2, 7, 9, 4], 16
     cache = Cache(len(prompt) + count, device="cpu")
-    for temperature, top_k, top_p in ((0.0, 0, 1.0), (0.8, 12, 0.95)):
-      ref_rng = torch.Generator().manual_seed(1234)
-      reference = SamplingParams(temperature, top_k, top_p, ref_rng)
-      expected = generate_with_copy(
-        model, cache, prompt, count, sampling=reference,
-      )
-      for multi in (False, True):
-        with self.subTest(temperature=temperature, multi=multi):
-          def other(token):
-            return (token + 1) % qwen.vocab_size
+    expected = generate_with_copy(model, cache, prompt, count)
 
-          def propose(history, hidden, next_id, budget):
-            start = len(history) - len(prompt)
-            self.assertEqual(history[len(prompt):], expected[:start])
-            self.assertEqual(next_id, expected[start])
-            if start == 8:
-              return [next_id]
-            if start == 9:
-              # Filter before verification, not a zero-accept proposal.
-              return [other(next_id)] * 5
-            draft = expected[start : start + (budget if start == 10 else 5)]
-            if start == 5:
-              # Roll back after accepting two tokens.
-              draft[2] = other(draft[2])
-            if start == 10:
-              draft += [63, 62]  # Discarded by the generation budget.
-            if not multi:
-              return draft
-            alternative = [next_id, other(draft[1]), *draft[2:]]
-            return [alternative, draft, draft[:2], draft, [other(next_id)]]
+    def other(token):
+      return (token + 1) % qwen.vocab_size
 
-          rng = torch.Generator().manual_seed(1234)
-          sampling = SamplingParams(temperature, top_k, top_p, rng)
-          stats = DecodeStats(accepted_spans=[])
-          with patch.object(model, "forward", wraps=model.forward) as forward:
-            actual = generate_with_copy(
-              model, cache, prompt, count, propose=propose,
-              min_copy_len=1, stats=stats, sampling=sampling,
-            )
-          self.assertEqual(actual, expected)
-          self.assertTrue(torch.equal(rng.get_state(), ref_rng.get_state()))
-          self.assertEqual(cache.seq_len, len(prompt) + count)
-          self.assertEqual(
-            sum(
-              c.kwargs.get("tree_parents") is not None
-              for c in forward.call_args_list
-            ),
-            3 if multi else 0,
+    for multi in (False, True):
+      with self.subTest(multi=multi):
+        def propose(history, hidden, next_id, budget):
+          start = len(history) - len(prompt)
+          self.assertEqual(history[len(prompt):], expected[:start])
+          self.assertEqual(next_id, expected[start])
+          if start == 8:
+            return [next_id]
+          if start == 9:
+            # Filter before verification, not a zero-accept proposal.
+            return [other(next_id)] * 5
+          draft = expected[start : start + (budget if start == 10 else 5)]
+          if start == 5:
+            # Roll back after accepting two tokens.
+            draft[2] = other(draft[2])
+          if start == 10:
+            draft += [63, 62]  # Discarded by the generation budget.
+          if not multi:
+            return draft
+          alternative = [next_id, other(draft[1]), *draft[2:]]
+          return [alternative, draft, draft[:2], draft, [other(next_id)]]
+
+        stats = DecodeStats(accepted_spans=[])
+        with patch.object(model, "forward", wraps=model.forward) as forward:
+          actual = generate_with_copy(
+            model, cache, prompt, count, propose=propose,
+            min_copy_len=1, stats=stats,
           )
-          self.assertEqual(stats.steps, 8 if multi else 6)
-          self.assertEqual(stats.rollbacks, 0 if multi else 1)
-          self.assertEqual(stats.proposals, 4)
-          self.assertEqual(stats.zero_accept_proposals, 0)
-          self.assertEqual(stats.drafted_tokens, 30 if multi else 17)
-          self.assertEqual(stats.accepted_tokens, 14)
-          self.assertEqual(
-            stats.accepted_spans, [(0, 5), (5, 2), (8, 1), (10, 6)],
-          )
+        self.assertEqual(actual, expected)
+        self.assertEqual(cache.seq_len, len(prompt) + count)
+        self.assertEqual(
+          sum(
+            c.kwargs.get("tree_parents") is not None
+            for c in forward.call_args_list
+          ),
+          3 if multi else 0,
+        )
+        self.assertEqual(stats.steps, 8 if multi else 6)
+        self.assertEqual(stats.rollbacks, 0 if multi else 1)
+        self.assertEqual(stats.proposals, 4)
+        self.assertEqual(stats.zero_accept_proposals, 0)
+        self.assertEqual(stats.drafted_tokens, 30 if multi else 17)
+        self.assertEqual(stats.accepted_tokens, 14)
+        self.assertEqual(
+          stats.accepted_spans, [(0, 5), (5, 2), (8, 1), (10, 6)],
+        )
 
-  def test_eos_truncates_drafts_and_stops_sampling(self):
+  def test_eos_truncates_drafts_and_stops_generation(self):
     prompt, output = [1], [7, 2, 3, 4]
     model = ScriptedModel(prompt, output)
     cache = Cache(8, device="cpu")
-    ref_rng, rng = (torch.Generator().manual_seed(1234) for _ in range(2))
-    reference = SamplingParams(temperature=0.8, generator=ref_rng)
-    sampling = SamplingParams(temperature=0.8, generator=rng)
-    expected = generate_with_copy(
-      model, cache, prompt, 7, (3, 55), sampling=reference,
-    )
+    expected = generate_with_copy(model, cache, prompt, 7, (3, 55))
     for extra in ([], [[7, 6, 55, 9]]):
       with self.subTest(tree=bool(extra)):
-        rng.manual_seed(1234)
         stats = DecodeStats()
         result = generate_with_copy(
           model, cache, prompt, 7, (3, 55), min_copy_len=1,
           propose=lambda *_: [[7, 2, 3, 9], [7, 2, 3, 10], *extra],
-          sampling=sampling, stats=stats,
+          stats=stats,
         )
         self.assertEqual(result, expected)
         self.assertEqual(result, [7, 2, 3])
-        self.assertTrue(torch.equal(rng.get_state(), ref_rng.get_state()))
         self.assertEqual(stats.drafted_tokens, 5 if extra else 3)
         self.assertEqual(stats.accepted_tokens, 3)
 
@@ -369,25 +333,6 @@ class CopyGenRefactorTest(unittest.TestCase):
         )
         self.assertEqual(skipped.proposals, 0)
         self.assertEqual(skipped.zero_accept_proposals, 0)
-
-  def test_decoders_forward_sampling(self):
-    rng = torch.Generator().manual_seed(1234)
-    sampling = SamplingParams(
-      temperature=0.8, top_k=12, top_p=0.95, generator=rng,
-    )
-    for heads in (None, FixedHeads()):
-      with patch.object(copygen_decoder, "generate_with_copy") as generate:
-        generate_copygen(None, None, heads, [1], 2, sampling=sampling)
-        self.assertIs(generate.call_args.kwargs["sampling"], sampling)
-
-    locator = CopyLocator(
-      d_model=qwen.hidden_size, d=8, d_span=4, min_copy=2,
-    ).eval()
-    with patch.object(locator_decoder, "generate_with_copy") as generate:
-      locator_decoder.generate_copy_locator(
-        None, None, locator, [1], 2, sampling=sampling,
-      )
-      self.assertIs(generate.call_args.kwargs["sampling"], sampling)
 
   def test_training_example_lengths_and_trigger_labels(self):
     pattern = [1, 2, 3, 4, 5]

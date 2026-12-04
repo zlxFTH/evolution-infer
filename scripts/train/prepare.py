@@ -7,10 +7,12 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dp import mark_interval
-
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
+
+from scripts.train.dp import mark_interval
+
 MODEL = str(ROOT / "model/qwen")
 SOURCES = (
   ROOT / "data/copygen/copygen.jsonl",

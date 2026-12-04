@@ -3,16 +3,17 @@ from pathlib import Path
 import torch
 from tqdm import tqdm # 进度条
 
-root = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(root / "src")) # 0 的意思是插入在最前面避免重名
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-from constant_random import *
-from infer.model.load import load_model
-from infer.model.qwen import LLM
+from evo_infer.model.load import load_model
+from evo_infer.model.qwen import QwenForCausalLM
+from scripts.constant_random import case
 
 def main():
-  data_path = root / "data" / "random"
-  model_path = root / "model" / "qwen"
+  data_path = ROOT / "data" / "random"
+  model_path = ROOT / "model" / "qwen"
 
   inputs = torch.load(
     data_path / "inputs.pt", map_location="cpu", weights_only=True,
@@ -21,7 +22,7 @@ def main():
 
   torch.set_default_dtype(torch.bfloat16)
   with torch.device("cuda"): # 用 with 临时切换到 gpu
-    model = LLM()
+    model = QwenForCausalLM()
   load_model(model, model_path)
 
   with torch.inference_mode():

@@ -10,18 +10,20 @@ import torch
 from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
-from copy_locator import BLOCK_SIZE, HIDDEN_LAYERS, VERSIONS, CopyLocator
-from copy_locator import create_locator, generate_copy_locator, get_loss_fn
-from copy_locator import summarize_blocks, train, v3
-from copy_locator.common import MIN_COPY, FeatureEncoder, StageTracker
-from copy_locator.common import StartIndex, right_window_mean
-from copy_locator.v3.session import RIGHT_WINDOW, Session
-from copy_locator.v5.session import Session as V5Session
-from copy_locator.v6.session import Session as V6Session
-from infer.decode.sampling import SamplingParams
-from infer.decode.spec_decode import DecodeStats, generate_with_copy
+from evo_infer.copy_locator import (
+  BLOCK_SIZE, HIDDEN_LAYERS, VERSIONS, CopyLocator, create_locator,
+  generate_copy_locator, get_loss_fn, summarize_blocks, train, v3,
+)
+from evo_infer.copy_locator.common import (
+  MIN_COPY, FeatureEncoder, StageTracker, StartIndex, right_window_mean,
+)
+from evo_infer.copy_locator.v3.session import RIGHT_WINDOW, Session
+from evo_infer.copy_locator.v5.session import Session as V5Session
+from evo_infer.copy_locator.v6.session import Session as V6Session
+from evo_infer.decode.spec_decode import DecodeStats, generate_with_copy
 
 DIMS = {"d_model": 32, "d": 16, "d_span": 8}
 
@@ -44,9 +46,6 @@ class TinyBackbone(nn.Module):
     following = torch.tensor((prompt + target + [0])[1:])
     logits = torch.full((len(following), vocab), -torch.inf)
     logits.scatter_(1, following[:, None], 0.)
-    # Sample between plausible alternatives during verification and in AR.
-    logits[len(prompt), target[1] + 1] = -1.4
-    logits[len(following) - 2, target[-1] + 1] = -0.1
     self.register_buffer("logits", logits)
 
   def forward(
@@ -67,51 +66,39 @@ class CopyLocatorVersionsTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(7)
 
-  def test_lossless_greedy_and_sampling_with_rollback(self):
+  def test_lossless_greedy_with_rollback(self):
     pattern = list(range(1, MIN_COPY + 1))
     prompt = pattern + [40, 41]
     target = pattern + [9, 10, 1, 30, 31, 32, 33, 34, 35, 36]
     model = TinyBackbone(prompt, target).eval()
-    for temp, top_k, top_p in ((0., 0, 1.), (0.8, 12, 0.95)):
-      ref_rng = torch.Generator().manual_seed(1234)
-      expected = generate_with_copy(
-        model, TinyCache(), prompt, len(target),
-        sampling=SamplingParams(temp, top_k, top_p, ref_rng),
-      )
-      accepted_prefix = next(
-        (i for i, (a, b) in enumerate(zip(pattern, expected)) if a != b),
-        len(pattern),
-      )
-      for version in VERSIONS:
-        with self.subTest(version=version, temperature=temp):
-          locator = create_locator(version, **DIMS).eval()
-          # Prefer a copy while leaving the start and end logits tied.
-          with torch.no_grad():
-            for weight in locator.parameters():
-              weight.zero_()
+    expected = generate_with_copy(model, TinyCache(), prompt, len(target))
 
-          def no_copy(features):
-            return features.new_full((len(features), 1), -4.)
+    def no_copy(features):
+      return features.new_full((len(features), 1), -4.)
 
-          rng = torch.Generator().manual_seed(1234)
-          stats = DecodeStats(accepted_spans=[])
-          cache = TinyCache()
-          with ExitStack() as stack:
-            if hasattr(locator, "mlp_no_copy"):
-              stack.enter_context(
-                patch.object(locator.mlp_no_copy, "forward", no_copy),
-              )
-            tokens = generate_copy_locator(
-              model, cache, locator, prompt, len(target),
-              sampling=SamplingParams(temp, top_k, top_p, rng),
-              stats=stats,
+    for version in VERSIONS:
+      with self.subTest(version=version):
+        locator = create_locator(version, **DIMS).eval()
+        # Prefer a copy while leaving the start and end logits tied.
+        with torch.no_grad():
+          for weight in locator.parameters():
+            weight.zero_()
+
+        stats = DecodeStats(accepted_spans=[])
+        cache = TinyCache()
+        with ExitStack() as stack:
+          if hasattr(locator, "mlp_no_copy"):
+            stack.enter_context(
+              patch.object(locator.mlp_no_copy, "forward", no_copy),
             )
-          self.assertEqual(tokens, expected)
-          self.assertTrue(torch.equal(ref_rng.get_state(), rng.get_state()))
-          self.assertEqual(cache.seq_len, len(prompt) + len(target))
-          self.assertIn((0, accepted_prefix), stats.accepted_spans)
-          self.assertIn((7, 1), stats.accepted_spans)
-          self.assertLess(stats.accepted_tokens, stats.drafted_tokens)
+          tokens = generate_copy_locator(
+            model, cache, locator, prompt, len(target), stats=stats,
+          )
+        self.assertEqual(tokens, expected)
+        self.assertEqual(cache.seq_len, len(prompt) + len(target))
+        self.assertIn((0, len(pattern)), stats.accepted_spans)
+        self.assertIn((7, 1), stats.accepted_spans)
+        self.assertLess(stats.accepted_tokens, stats.drafted_tokens)
 
   def test_v0_u_uses_feature_dimension(self):
     locator = create_locator("v0", **DIMS)
