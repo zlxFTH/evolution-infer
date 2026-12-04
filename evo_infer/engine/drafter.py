@@ -77,7 +77,7 @@ class CopyDrafter:
   def commit(self, seq, hidden, by_layer, start, end):
     if seq.seq_id not in self.states:
       self.states[seq.seq_id] = (
-        self.model.new_session(seq.token_ids, seq.max_tokens)
+        self.model.new_session(seq.token_ids, seq.max_gen_tokens)
         if self.is_locator else _CopyGenState(self.model, seq.token_ids)
       )
     cached = seq.num_cached_tokens
@@ -95,7 +95,7 @@ class CopyDrafter:
     for seq in seqs:
       state = self.states[seq.seq_id]
       last = seq.token_ids[-1]
-      remaining = seq.max_tokens - seq.num_completion_tokens
+      remaining = seq.max_gen_tokens - seq.num_gen_tokens
       draft = (
         state.propose(seq.token_ids[:-1], None, last, remaining)
         if self.is_locator
@@ -144,7 +144,7 @@ class DSparkDrafter:
     )
     drafts, conf_probs = self.model.draft(hiddens, tokens, lm_head)
     max_lens = [
-      seq.max_tokens - seq.num_completion_tokens - 1 for seq in seqs
+      seq.max_gen_tokens - seq.num_gen_tokens - 1 for seq in seqs
     ]
     lengths = self.conf_scheduler.schedule(conf_probs, max_lens)
     extras = {}

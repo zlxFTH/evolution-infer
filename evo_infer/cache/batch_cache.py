@@ -10,7 +10,7 @@ class BatchContext:
   context_lens: list[int]
   slot_mapping: torch.Tensor
   block_tables: list[list[int]]
-  gdn_slots: list[int]
+  gdn_ids: list[int]
 
 class PagedCache:
   def __init__(self, num_blocks, params):
@@ -44,9 +44,9 @@ class PagedCache:
       torch.float32,
     )
 
-  def reset_gdn_slot(self, slot):
-    self.conv_buf[:, slot].zero_()
-    self.recur_buf[:, slot].zero_()
+  def reset_gdn(self, gdn_id):
+    self.conv_buf[:, gdn_id].zero_()
+    self.recur_buf[:, gdn_id].zero_()
 
   def gather_kv(self, layer_id, block_table, ctx_len):
     k, v = self.k_cache[layer_id], self.v_cache[layer_id]
@@ -58,8 +58,8 @@ class PagedCache:
       v.index_select(0, ids).flatten(0, 1)[:ctx_len],
     )
 
-  def snapshot_gdn(self, slots):
-    return self.conv_buf[:, slots], self.recur_buf[:, slots]
+  def snapshot_gdn(self, gdn_ids):
+    return self.conv_buf[:, gdn_ids], self.recur_buf[:, gdn_ids]
 
-  def restore_gdn(self, slots, snap):
-    self.conv_buf[:, slots], self.recur_buf[:, slots] = snap
+  def restore_gdn(self, gdn_ids, snap):
+    self.conv_buf[:, gdn_ids], self.recur_buf[:, gdn_ids] = snap

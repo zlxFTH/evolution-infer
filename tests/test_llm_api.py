@@ -39,10 +39,10 @@ class LLMTest(unittest.TestCase):
     self.model_cfg = model_cfg()
     self.model = QwenForCausalLM(self.model_cfg).eval()
 
-  def params(self, max_tokens=16384):
+  def params(self, max_gen_tokens=16384):
     params = Params(model=self.model_cfg)
     params.runtime.device = torch.device("cpu")
-    params.runtime.max_tokens = max_tokens
+    params.runtime.max_gen_tokens = max_gen_tokens
     params.cache.block_size = 4
     return params
 
@@ -75,7 +75,7 @@ class LLMTest(unittest.TestCase):
     )
 
   def test_single_and_batch(self):
-    llm = self.llm(params=self.params(max_tokens=3))
+    llm = self.llm(params=self.params(max_gen_tokens=3))
     prompts = ["ABC", "DE"]
     batch = llm.generate(prompts)
     single = llm.generate(prompts[:1])
@@ -100,8 +100,8 @@ class LLMTest(unittest.TestCase):
     prompts = ["ABCABC", "DE", "FGH"]
     layers = (0, 1, 2, 3)
     with patch("evo_infer.copy_locator.HIDDEN_LAYERS", layers):
-      for max_tokens in (0, 8):
-        params = self.params(max_tokens)
+      for max_gen_tokens in (0, 8):
+        params = self.params(max_gen_tokens)
         ar = self.llm(params=params)
         variants = [
           (name, self.llm(copy, dspark, params))
@@ -109,9 +109,9 @@ class LLMTest(unittest.TestCase):
         ]
         expected = ar.generate(prompts)
         lengths = [len(text) for text in expected]
-        self.assertEqual(lengths, [max_tokens] * len(prompts))
+        self.assertEqual(lengths, [max_gen_tokens] * len(prompts))
         for name, llm in variants:
-          with self.subTest(variant=name, max_tokens=max_tokens):
+          with self.subTest(variant=name, max_gen_tokens=max_gen_tokens):
             self.assertEqual(llm.generate(prompts), expected)
             self.assertEqual(llm.generate(prompts[:1]), expected[:1])
 
@@ -152,11 +152,11 @@ class LLMTest(unittest.TestCase):
             ))
             engine.step()
           restore.assert_called_once()
-          self.assertEqual(restore.call_args.args[0], [running[1].gdn_slot])
+          self.assertEqual(restore.call_args.args[0], [running[1].gdn_id])
           while not engine.scheduler.is_finished():
             engine.step()
           for seq, want in zip(seqs, expected):
-            self.assertEqual(seq.completion_token_ids, want)
+            self.assertEqual(seq.gen_token_ids, want)
           self.assertFalse(engine.copy_drafter.states)
 
   def test_copy_plus_dspark_cascade_and_rollback(self):
@@ -204,11 +204,11 @@ class LLMTest(unittest.TestCase):
             draft.call_args.args[1].tolist(), last[1:],
           )
           restore.assert_called_once()
-          self.assertEqual(restore.call_args.args[0], [running[0].gdn_slot])
+          self.assertEqual(restore.call_args.args[0], [running[0].gdn_id])
           while not engine.scheduler.is_finished():
             engine.step()
           for seq, want in zip(seqs, expected):
-            self.assertEqual(seq.completion_token_ids, want)
+            self.assertEqual(seq.gen_token_ids, want)
           self.assertFalse(engine.copy_drafter.states)
           self.assertFalse(engine.dspark_drafter.anchor_hiddens)
 

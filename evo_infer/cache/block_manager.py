@@ -36,19 +36,19 @@ class BlockManager:
   def __init__(self, num_blocks: int, params: Params):
     self.params = params
     self.free_block_ids: deque[int] = deque(range(num_blocks))
-    self.free_gdn_slots: deque[int] = deque(
+    self.free_gdn_ids: deque[int] = deque(
       range(self.params.scheduler.max_num_seqs),
     )
 
   def can_allocate(self, seq: Sequence) -> bool:
     return (
-      bool(self.free_gdn_slots)
+      bool(self.free_gdn_ids)
       and len(self.free_block_ids)
-      >= seq.num_blocks(self.params.cache.block_size)
+      >= seq.num_blocks
     )
 
   def allocate(self, seq: Sequence):
-    seq.gdn_slot = self.free_gdn_slots.popleft()
+    seq.gdn_id = self.free_gdn_ids.popleft()
     self.may_append(seq, 0)
 
   def _blocks_to_append(self, seq: Sequence, num_tokens: int) -> int:
@@ -65,7 +65,7 @@ class BlockManager:
 
   def deallocate(self, seq: Sequence):
     self.free_block_ids.extend(seq.block_table)
-    self.free_gdn_slots.append(seq.gdn_slot)
+    self.free_gdn_ids.append(seq.gdn_id)
     seq.block_table.clear()
-    seq.gdn_slot = -1
+    seq.gdn_id = -1
     seq.num_cached_tokens = 0

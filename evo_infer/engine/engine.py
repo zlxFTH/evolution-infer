@@ -26,18 +26,22 @@ class LLMEngine:
       d for d in (self.copy_drafter, self.dspark_drafter) if d is not None
     )
 
-  def add_request(self, prompt_ids, max_tokens=None) -> Sequence:
+  def add_request(self, prompt_ids, max_gen_tokens=None) -> Sequence:
     if torch.is_tensor(prompt_ids):
       prompt_ids = prompt_ids.tolist()
-    if max_tokens is None:
-      max_tokens = self.params.runtime.max_tokens
-    seq = Sequence(prompt_ids, max_tokens)
-    if max_tokens <= 0:
+    if max_gen_tokens is None:
+      max_gen_tokens = self.params.runtime.max_gen_tokens
+    max_gen_tokens = min(
+      max_gen_tokens,
+      max(0, self.params.runtime.max_tot_tokens - len(prompt_ids)),
+    )
+    seq = Sequence(prompt_ids, max_gen_tokens, self.params)
+    if max_gen_tokens <= 0:
       seq.status = SequenceStatus.FINISHED
       return seq
     if not seq.num_tokens:
       raise ValueError("prompt_ids must not be empty")
-    if seq.num_blocks(self.params.cache.block_size) > self.num_kvcache_blocks:
+    if seq.num_blocks > self.num_kvcache_blocks:
       raise ValueError("prompt does not fit in the KV cache")
     self.scheduler.add(seq)
     return seq
@@ -51,7 +55,7 @@ class LLMEngine:
       length = seq.num_scheduled_tokens
       end = start + length
       if start == 0:
-        self.cache.reset_gdn_slot(seq.gdn_slot)
+        self.cache.reset_gdn(seq.gdn_id)
       input_ids.extend(seq.token_ids[start:end])
       positions.extend(range(start, end))
       for pos in range(start, end):
@@ -68,7 +72,7 @@ class LLMEngine:
 
     ctx = BatchContext(
       is_prefill, offsets, lengths, contexts, tensor(slots),
-      [seq.block_table for seq in seqs], [seq.gdn_slot for seq in seqs],
+      [seq.block_table for seq in seqs], [seq.gdn_id for seq in seqs],
     )
     return tensor(positions), tensor(input_ids), ctx
 
@@ -111,9 +115,9 @@ class LLMEngine:
 
   def _decode(self, seqs):
     extras = self._propose(seqs)
-    slots = [seq.gdn_slot for seq in seqs if seq.num_scheduled_tokens > 1]
-    snap = self.cache.snapshot_gdn(slots) if slots else None
-    slot_index = {slot: i for i, slot in enumerate(slots)}
+    gdn_ids = [seq.gdn_id for seq in seqs if seq.num_scheduled_tokens > 1]
+    snap = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
+    gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
     logits, hidden, by_layer, offsets = self._forward(seqs, False, 0)
     emitted, replay = [], []
     for i, seq in enumerate(seqs):
@@ -132,10 +136,10 @@ class LLMEngine:
     # Release verification logits before projecting the replay batch.
     del logits, hidden, by_layer
     if replay:
-      replay_slots = [seq.gdn_slot for seq in replay]
-      indices = [slot_index[slot] for slot in replay_slots]
+      replay_ids = [seq.gdn_id for seq in replay]
+      indices = [gdn_index[gdn_id] for gdn_id in replay_ids]
       self.cache.restore_gdn(
-        replay_slots, tuple(s[:, indices] for s in snap),
+        replay_ids, tuple(s[:, indices] for s in snap),
       )
       _, hidden, by_layer, offsets = self._forward(replay, False, 1)
       for seq, end in zip(replay, offsets[1:]):
@@ -211,8 +215,8 @@ class LLMEngine:
         drafter.drop(seq.seq_id)
     return finished
 
-  def generate(self, prompts, max_tokens=None) -> list[list[int]]:
-    seqs = [self.add_request(ids, max_tokens) for ids in prompts]
+  def generate(self, prompts, max_gen_tokens=None) -> list[list[int]]:
+    seqs = [self.add_request(ids, max_gen_tokens) for ids in prompts]
     while any(seq.status is not SequenceStatus.FINISHED for seq in seqs):
       self.step()
-    return [seq.completion_token_ids for seq in seqs]
+    return [seq.gen_token_ids for seq in seqs]

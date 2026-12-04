@@ -100,7 +100,7 @@ class EngineTest(unittest.TestCase):
     self.assertFalse(engine.dspark_drafter.anchor_hiddens)
     blocks = engine.block_manager
     self.assertCountEqual(blocks.free_block_ids, range(num_blocks))
-    self.assertCountEqual(blocks.free_gdn_slots, range(num_seqs))
+    self.assertCountEqual(blocks.free_gdn_ids, range(num_seqs))
 
   @torch.inference_mode()
   def test_packed_hidden_and_logits(self):
@@ -139,8 +139,10 @@ class EngineTest(unittest.TestCase):
 
   def test_full_accept_partial_replay_and_confidence_truncation(self):
     engine = self.engine()
-    expected = self.base().generate(self.prompts, max_tokens=8)
-    seqs = [engine.add_request(prompt, max_tokens=8) for prompt in self.prompts]
+    expected = self.base().generate(self.prompts, max_gen_tokens=8)
+    seqs = [
+      engine.add_request(prompt, max_gen_tokens=8) for prompt in self.prompts
+    ]
     engine.step()
     drafts = [output[1:5] for output in expected]
     drafts[1][1] = (drafts[1][1] + 1) % self.drafter.cfg.vocab_size
@@ -158,25 +160,29 @@ class EngineTest(unittest.TestCase):
       for c in forward.call_args_list
     ], [([3, 5, 1], 0), ([2], 1)])
     restore.assert_called_once()
-    self.assertEqual(restore.call_args.args[0], [seqs[1].gdn_slot])
-    self.assertEqual([s.num_completion_tokens for s in seqs], [4, 3, 2])
+    self.assertEqual(restore.call_args.args[0], [seqs[1].gdn_id])
+    self.assertEqual([s.num_gen_tokens for s in seqs], [4, 3, 2])
     for seq in seqs:
       self.assertEqual(seq.num_cached_tokens, seq.num_tokens - 1)
       self.assertEqual(len(seq.block_table), (seq.num_cached_tokens + 3) // 4)
     while not engine.scheduler.is_finished():
       engine.step()
-    self.assertEqual([s.completion_token_ids for s in seqs], expected)
+    self.assertEqual([s.gen_token_ids for s in seqs], expected)
     self.assert_released(engine)
 
   def test_eos_inside_an_accepted_prefix(self):
     count = 8
-    full = self.base().generate(self.prompts, max_tokens=count)
+    full = self.base().generate(self.prompts, max_gen_tokens=count)
     output = full[0]
     eos = next(token for token in output[1:4] if token != output[0])
     cfg = replace(self.model_cfg, eos_token_id=eos)
     engine = self.engine(model=cfg)
-    expected = self.base(model=cfg).generate(self.prompts, max_tokens=count)
-    seqs = [engine.add_request(p, max_tokens=count) for p in self.prompts]
+    expected = self.base(model=cfg).generate(
+      self.prompts, max_gen_tokens=count,
+    )
+    seqs = [
+      engine.add_request(p, max_gen_tokens=count) for p in self.prompts
+    ]
     engine.step()
     self.assertIn(seqs[0], engine.scheduler.running)
     outputs = dict(zip(seqs, full))
@@ -186,23 +192,25 @@ class EngineTest(unittest.TestCase):
     with patch.object(self.drafter, "draft", return_value=result):
       self.assertIn(seqs[0], engine.step())
     self.assertEqual(
-      seqs[0].completion_token_ids, output[:output.index(eos) + 1],
+      seqs[0].gen_token_ids, output[:output.index(eos) + 1],
     )
     while not engine.scheduler.is_finished():
       engine.step()
-    self.assertEqual([s.completion_token_ids for s in seqs], expected)
+    self.assertEqual([s.gen_token_ids for s in seqs], expected)
     self.assert_released(engine)
 
   def test_kv_pressure_chunked_prefill_and_preemption(self):
     overrides = dict(num_kvcache_blocks=4, max_num_batched_tokens=4)
     prompts = self.prompts[:2]
     count = 7
-    expected = self.base(**overrides).generate(prompts, max_tokens=count)
+    expected = self.base(**overrides).generate(
+      prompts, max_gen_tokens=count,
+    )
     engine = self.engine(**overrides)
     engine.dspark_drafter.conf_scheduler.min_survival = 0
     scheduler = engine.scheduler
     with patch.object(scheduler, "preempt", wraps=scheduler.preempt) as evict:
-      actual = engine.generate(prompts, max_tokens=count)
+      actual = engine.generate(prompts, max_gen_tokens=count)
     evict.assert_called()
     self.assertEqual(actual, expected)
     self.assert_released(engine, num_blocks=4)

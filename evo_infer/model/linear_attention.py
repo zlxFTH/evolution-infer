@@ -118,11 +118,11 @@ class LinearAttention(nn.Module):
       states = cache.recur_state[self.layer_id]
       for i, (start, end) in enumerate(pairwise(batch_ctx.cu_seqlens_q)):
         span = slice(start, end)
-        slot = batch_ctx.gdn_slots[i]
+        gdn_id = batch_ctx.gdn_ids[i]
         out[span], state = self._recur(
-          q[span], k[span], v[span], g[span], beta[span], states[slot],
+          q[span], k[span], v[span], g[span], beta[span], states[gdn_id],
         )
-        states[slot].copy_(state)
+        states[gdn_id].copy_(state)
     else:
       state = (
         torch.zeros(
@@ -148,7 +148,7 @@ class LinearAttention(nn.Module):
     for i, (start, end) in enumerate(pairwise(ctx.cu_seqlens_q)):
       q_len = end - start
       qkv_i = qkv[:, start:end]
-      state = states[ctx.gdn_slots[i]]
+      state = states[ctx.gdn_ids[i]]
       if ctx.context_lens[i] == q_len:
         out[:, start:end] = self.conv1d(qkv_i)[:, :q_len]
         window = F.pad(qkv_i, (width - q_len, 0)) if q_len < width else qkv_i

@@ -83,19 +83,19 @@ class InferEngineTest(unittest.TestCase):
     self.assertTrue(engine.scheduler.is_finished())
     blocks = engine.block_manager
     self.assertCountEqual(blocks.free_block_ids, range(num_blocks))
-    self.assertCountEqual(blocks.free_gdn_slots, range(num_slots))
+    self.assertCountEqual(blocks.free_gdn_ids, range(num_slots))
 
   def test_greedy_continuous_batch(self):
     engine = self.engine()
     limits = [6, 3, 5, 2]
     seqs = [
-      engine.add_request(prompt, max_tokens=count)
+      engine.add_request(prompt, max_gen_tokens=count)
       for prompt, count in zip(self.prompts, limits)
     ]
     self.assertEqual(engine.step(), [])
     self.assertEqual(seqs[0].status, SequenceStatus.WAITING)
     self.assertEqual(seqs[0].num_cached_tokens, 9)
-    self.assertEqual(seqs[0].num_completion_tokens, 0)
+    self.assertEqual(seqs[0].num_gen_tokens, 0)
     self.assertEqual(len(seqs[0].block_table), 4)
     completed = []
     batches = []
@@ -120,7 +120,7 @@ class InferEngineTest(unittest.TestCase):
     self.assertGreater(len(completed), 1)
     self.assertCountEqual([seq for batch in completed for seq in batch], seqs)
     for seq, prompt, count in zip(seqs, self.prompts, limits):
-      self.assertEqual(seq.completion_token_ids, self.reference(prompt, count))
+      self.assertEqual(seq.gen_token_ids, self.reference(prompt, count))
     self.assert_released(engine, 16, 3)
 
   def test_preemption_replays_and_releases_resources(self):
@@ -134,7 +134,7 @@ class InferEngineTest(unittest.TestCase):
         with patch.object(
           scheduler, "preempt", wraps=scheduler.preempt,
         ) as evict:
-          actual = engine.generate(prompts, max_tokens=count)
+          actual = engine.generate(prompts, max_gen_tokens=count)
         evict.assert_called()
         evicted = evict.call_args_list[0].args[0]
         self.assertEqual(
@@ -161,7 +161,24 @@ class InferEngineTest(unittest.TestCase):
     expected = [self.reference(p, count, eos=eos) for p in prompts]
     self.assertEqual(expected[0], [eos])
     self.assertGreater(len(expected[1]), 1)
-    self.assertEqual(engine.generate(prompts, max_tokens=count), expected)
+    self.assertEqual(
+      engine.generate(prompts, max_gen_tokens=count), expected,
+    )
+
+  def test_max_tot_tokens_caps_total_length(self):
+    prompt = self.prompts[0]
+    for max_tot_tokens, expected in ((16, 3), (len(prompt), 0)):
+      with self.subTest(max_tot_tokens=max_tot_tokens):
+        params = self.params()
+        params.runtime.max_tot_tokens = max_tot_tokens
+        with patch(
+          "evo_infer.engine.engine.auto_num_blocks", return_value=16,
+        ):
+          engine = LLMEngine(self.model, params=params)
+        seq = engine.add_request(prompt, max_gen_tokens=8)
+        self.assertEqual(seq.max_gen_tokens, expected)
+        generated = engine.generate([prompt], max_gen_tokens=8)
+        self.assertEqual(len(generated[0]), expected)
 
   def test_gdn_snapshot_restores_only_selected_slots(self):
     cache = PagedCache(
@@ -173,7 +190,7 @@ class InferEngineTest(unittest.TestCase):
     snapshot = cache.snapshot_gdn(slots)
     expected = cache.snapshot_gdn([0, 1, 2])
     for slot in slots:
-      cache.reset_gdn_slot(slot)
+      cache.reset_gdn(slot)
     for buf in (cache.conv_buf, cache.recur_buf):
       self.assertEqual(buf[:, slots].count_nonzero().item(), 0)
       buf[:, 1].fill_(1)

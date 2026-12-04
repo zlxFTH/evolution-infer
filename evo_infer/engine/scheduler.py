@@ -25,7 +25,7 @@ class Scheduler:
       and len(self.running) < self.params.scheduler.max_num_seqs
     ):
       seq = self.waiting[0]
-      if seq.gdn_slot == -1:
+      if seq.gdn_id == -1:
         if not blocks.can_allocate(seq):
           break
         blocks.allocate(seq)
@@ -73,7 +73,7 @@ class Scheduler:
       seq.append_token(tok)
       if (
         tok == self.params.model.eos_token_id
-        or seq.num_completion_tokens >= seq.max_tokens
+        or seq.num_gen_tokens >= seq.max_gen_tokens
       ):
         seq.status = SequenceStatus.FINISHED
         self.block_manager.deallocate(seq)
