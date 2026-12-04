@@ -1,25 +1,19 @@
-from . import LLMEngine, QwenForCausalLM, load_model
-from . import params
-from .dspark import DSparkEngine
-from .engine.copy_engine import CopyEngine
+from . import LLMEngine, QwenForCausalLM
+from .params import Params
 
 def _load_tokenizer(path: str):
   from transformers import AutoTokenizer
   return AutoTokenizer.from_pretrained(path, local_files_only=True)
 
 class LLM:
-  def __init__(self, model_path, draft="ar", drafter=None):
+  def __init__(self, model_path, copy=None, dspark=None, params=None):
+    self.params = params or Params()
     path = str(model_path)
     self.tokenizer = _load_tokenizer(path)
-    model = QwenForCausalLM()
-    load_model(model, path)
-    model = model.to(params.runtime.device).eval()
-    if draft == "ar":
-      self.engine = LLMEngine(model)
-    elif draft == "dspark":
-      self.engine = DSparkEngine(model, drafter)
-    else:
-      self.engine = CopyEngine(model, draft, drafter)
+    model = QwenForCausalLM.from_pretrained(path, self.params.runtime.device)
+    self.engine = LLMEngine(
+      model, self.params, copy=copy, dspark=dspark,
+    )
 
   def generate(self, prompts: list[str]) -> list[str]:
     ids = [self.tokenizer.encode(p, add_special_tokens=False) for p in prompts]

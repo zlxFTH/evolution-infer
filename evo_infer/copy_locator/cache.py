@@ -7,32 +7,23 @@ from tempfile import TemporaryDirectory
 
 import torch
 
+from ..model import constant
 from ..train_utils import ROOT, load_backbone
 from . import HIDDEN_LAYERS, VERSION_CHOICES
 
 class HiddenExtractor:
   def __init__(self, model):
     self.backbone = load_backbone(model)
-    self.d_model = getattr(
-      getattr(self.backbone, "config", None), "hidden_size", 5120,
-    )
-    self.states = states = []
+    self.d_model = constant.hidden_size
 
-    def capture(_layer, _inputs, output):
-      hidden = output if torch.is_tensor(output) else output[0]
-      states.append(hidden.reshape(-1, hidden.size(-1)))
-
-    for layer in HIDDEN_LAYERS:
-      self.backbone.layers[layer].register_forward_hook(capture)
-
-  @torch.no_grad()
+  @torch.inference_mode()
   def __call__(self, ids):
-    tokens = torch.as_tensor(ids, dtype=torch.long, device="cuda")[None, :]
-    try:
-      self.backbone(tokens, use_cache=False)
-      return tuple(self.states)
-    finally:
-      self.states.clear()
+    tokens = torch.as_tensor(ids, dtype=torch.long, device='cuda')
+    positions = torch.arange(tokens.numel(), device='cuda')
+    _, selected = self.backbone.model(
+      positions, tokens, None, hidden_layers=HIDDEN_LAYERS,
+    )
+    return selected
 
 def token_ids(row):
   turns = row["turns"] if "turns" in row else [row]

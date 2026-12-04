@@ -8,7 +8,6 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from .. import QwenForCausalLM, load_model
 from ..train_utils import ROOT, load_backbone, save_checkpoint
 from . import DSparkConfig, DSparkModel
 
@@ -89,14 +88,7 @@ def main():
 
   torch.manual_seed(42)
   rng = random.Random(42)
-  dtype = torch.get_default_dtype()
-  try:
-    torch.set_default_dtype(torch.bfloat16)
-    with torch.device("cuda"):
-      target = QwenForCausalLM(chunked_gdn=True).eval().requires_grad_(False)
-  finally:
-    torch.set_default_dtype(dtype)
-  load_model(target, args.model)
+  target = load_backbone(args.model)
   drafter = DSparkModel(cfg).to("cuda").train()
   params = list(drafter.parameters())
   opt = torch.optim.AdamW(params, lr=args.lr)

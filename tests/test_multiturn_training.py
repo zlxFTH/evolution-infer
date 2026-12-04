@@ -6,7 +6,6 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import torch
@@ -150,8 +149,8 @@ class TinyBackbone(nn.Module):
     super().__init__()
     self.embedding = nn.Embedding(10, 8)
 
-  def forward(self, ids, *, use_cache):
-    return SimpleNamespace(last_hidden_state=self.embedding(ids))
+  def model(self, positions, ids, cache):
+    return self.embedding(ids)
 
 class MultiTurnCopyGenTest(unittest.TestCase):
   def setUp(self):

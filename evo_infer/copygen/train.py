@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+from ..model import constant
 from ..train_utils import ROOT, load_backbone, save_checkpoint
 from . import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
 
@@ -48,9 +49,10 @@ def training_example(row):
 
 def train_loss(backbone, heads, example, device="cuda"):
   ids, p_len, matched, lengths, gen_mask = example
-  tokens = torch.tensor([ids], device=device)
+  tokens = torch.tensor(ids, dtype=torch.long, device=device)
+  positions = torch.arange(tokens.numel(), device=device)
   with torch.no_grad():
-    hidden = backbone(tokens, use_cache=False).last_hidden_state[0]
+    hidden = backbone.model(positions, tokens, None)
 
   # The hidden state at t - 1 predicts the token at t.
   start, skip = max(p_len - 1, 0), max(1 - p_len, 0)
@@ -126,7 +128,7 @@ def main():
   torch.manual_seed(42)
   rng = random.Random(42)
   backbone = load_backbone(args.model)
-  heads = CopyGenHeads(backbone.config.hidden_size).to("cuda").train()
+  heads = CopyGenHeads(constant.hidden_size).to("cuda").train()
   params = list(heads.parameters())
   opt = torch.optim.AdamW(params, lr=args.lr)
   steps = args.epochs * math.ceil(len(examples) / args.grad_accum)

@@ -22,9 +22,9 @@ with patch.multiple(
 ):
   from evo_infer import Cache, LLMEngine, PagedCache
   from evo_infer import QwenForCausalLM, generate_with_copy
-  from evo_infer import params
   from evo_infer.cache.kv_store import store_kvcache
   from evo_infer.engine.sequence import SequenceStatus
+  from evo_infer.params import Cache as CacheParams, Params, Scheduler
 
 class InferEngineTest(unittest.TestCase):
   prompts = [list(range(1, 14)), [6, 3], list(range(15, 22)), [8, 7, 5, 3]]
@@ -33,15 +33,20 @@ class InferEngineTest(unittest.TestCase):
     torch.manual_seed(23)
     self.model = QwenForCausalLM(chunked_gdn=True).bfloat16().eval()
 
+  def params(self, *, max_num_seqs=3, max_num_batched_tokens=9,
+             block_size=4):
+    return Params(
+      scheduler=Scheduler(
+        max_num_seqs=max_num_seqs,
+        max_num_batched_tokens=max_num_batched_tokens,
+      ),
+      cache=CacheParams(block_size=block_size),
+    )
+
   def engine(self, *, num_blocks=16, max_num_seqs=3):
-    with (
-      patch.multiple(params.scheduler, max_num_seqs=max_num_seqs,
-                     max_num_batched_tokens=9),
-      patch.multiple(params.cache, block_size=4),
-      patch("evo_infer.engine.engine._auto_num_blocks",
-            return_value=num_blocks),
-    ):
-      return LLMEngine(self.model)
+    with patch("evo_infer.engine.engine._auto_num_blocks",
+               return_value=num_blocks):
+      return LLMEngine(self.model, self.params(max_num_seqs=max_num_seqs))
 
   def test_auto_num_blocks_uses_free_cuda_memory(self):
     from evo_infer.engine.engine import _auto_num_blocks
@@ -55,7 +60,11 @@ class InferEngineTest(unittest.TestCase):
       ),
       patch.object(torch.cuda, "mem_get_info", return_value=(free, total)),
     ):
-      actual = _auto_num_blocks(device, torch.bfloat16, 4, 2, 0.5)
+      cfg = Params(
+        scheduler=Scheduler(max_num_seqs=2),
+        cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
+      )
+      actual = _auto_num_blocks(device, torch.bfloat16, cfg)
     # One attention layer (i % 4 == 3), three GDN layers.
     gdn = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
     block = 2 * 4 * 16 * 2
@@ -134,11 +143,10 @@ class InferEngineTest(unittest.TestCase):
     prompt = self.prompts[0]
     eos = self.reference(prompt, 1)[0]
     count = 5
-    with (
-      patch.multiple(params.cache, block_size=4),
-      patch.multiple(params.scheduler, max_num_seqs=2),
-    ):
-      engine = LLMEngine(self.model)
+    engine = LLMEngine(
+      self.model,
+      self.params(max_num_seqs=2, max_num_batched_tokens=4096),
+    )
     prompts = [prompt, self.prompts[1]]
     expected = [self.reference(p, count, eos=eos) for p in prompts]
     self.assertEqual(expected[0], [eos])

@@ -1,7 +1,6 @@
 import random
 import sys
 import unittest
-from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,11 +21,12 @@ with patch.multiple(
   qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
 ):
-  from evo_infer import LLMEngine, QwenForCausalLM, params
+  from evo_infer import LLMEngine, QwenForCausalLM
   from evo_infer.dspark import (
-    ConfidenceScheduler, DSparkConfig, DSparkEngine, DSparkModel, verify_draft,
+    ConfidenceScheduler, DSparkConfig, DSparkModel, verify_draft,
   )
   from evo_infer.dspark.train import dspark_loss, train_loss, training_example
+  from evo_infer.params import Cache, Params, Scheduler
 
 def draft_config():
   return DSparkConfig(
@@ -61,35 +61,38 @@ class EngineTest(unittest.TestCase):
     self.model = QwenForCausalLM(chunked_gdn=True).bfloat16().eval()
     self.drafter = DSparkModel(draft_config()).eval()
 
-  def limits(self, **overrides):
-    blocks = overrides.pop("num_kvcache_blocks", 16)
+  def params(self, **overrides):
     values = dict(
       max_num_seqs=3, max_num_batched_tokens=16, block_size=4,
     ) | overrides
-    stack = ExitStack()
-    stack.enter_context(patch.multiple(
-      params.scheduler, max_num_seqs=values["max_num_seqs"],
-      max_num_batched_tokens=values["max_num_batched_tokens"],
-    ))
-    stack.enter_context(patch.multiple(
-      params.cache, block_size=values["block_size"],
-    ))
-    stack.enter_context(patch(
+    return Params(
+      scheduler=Scheduler(
+        max_num_seqs=values["max_num_seqs"],
+        max_num_batched_tokens=values["max_num_batched_tokens"],
+      ),
+      cache=Cache(block_size=values["block_size"]),
+    )
+
+  def limits(self, **overrides):
+    blocks = overrides.get("num_kvcache_blocks", 16)
+    return patch(
       "evo_infer.engine.engine._auto_num_blocks", return_value=blocks,
-    ))
-    return stack
+    )
 
   def base(self, **overrides):
     with self.limits(**overrides):
-      return LLMEngine(self.model)
+      return LLMEngine(self.model, self.params(**overrides))
 
   def engine(self, confidence=None, **overrides):
     with self.limits(**overrides):
-      return DSparkEngine(self.model, self.drafter, confidence)
+      return LLMEngine(
+        self.model, self.params(**overrides), dspark=self.drafter,
+        conf_scheduler=confidence,
+      )
 
   def assert_released(self, engine, num_blocks=16, num_seqs=3):
     self.assertTrue(engine.scheduler.is_finished())
-    self.assertFalse(engine.anchor_hiddens)
+    self.assertFalse(engine.dspark_drafter.anchor_hiddens)
     blocks = engine.block_manager
     self.assertCountEqual(blocks.free_block_ids, range(num_blocks))
     self.assertCountEqual(blocks.free_gdn_slots, range(num_seqs))
@@ -109,13 +112,16 @@ class EngineTest(unittest.TestCase):
     layers = (3, 0)
     full, selected = forward(hidden_layers=layers)
     last, hiddens = forward(hidden_layers=layers, logits_to_keep=1)
-    logits, hidden = forward(return_hidden=True, logits_to_keep=1)
+    logits, hidden, both = forward(
+      hidden_layers=layers, return_hidden=True, logits_to_keep=1,
+    )
     packed_len = sum(map(len, self.prompts))
     self.assertEqual(full.shape, (packed_len, self.drafter.cfg.vocab_size))
     self.assertEqual(hidden.shape, (packed_len, self.drafter.cfg.hidden_size))
     torch.testing.assert_close(last, full[[4, 6, 10]])
     torch.testing.assert_close(logits, last, rtol=0, atol=0)
     torch.testing.assert_close(selected, hiddens, rtol=0, atol=0)
+    torch.testing.assert_close(both, selected, rtol=0, atol=0)
     start = 0
     for prompt in self.prompts:
       _, single = self.model(

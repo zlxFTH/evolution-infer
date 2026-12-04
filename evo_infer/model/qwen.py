@@ -7,6 +7,7 @@ from ..decode.tree import build_tree_mask, build_tree_conv_idx
 from .attention import Attention
 from .constant import *
 from .linear_attention import LinearAttention
+from .load import load_model
 from .mlp import MLP
 from .norm import RMSNorm
 
@@ -103,6 +104,16 @@ class QwenForCausalLM(nn.Module):
       for m in self.model.modules():
         if isinstance(m, LinearAttention):
           m.chunked_gdn = True
+    self.eval()
+
+  @classmethod
+  def from_pretrained(
+    cls, path: str, device: str = 'cuda', chunked_gdn: bool = False,
+  ):
+    with torch.device(device):
+      model = cls(chunked_gdn=chunked_gdn)
+    load_model(model, str(path))
+    return model
 
   def forward(
     self, positions: torch.Tensor, input_ids: torch.Tensor,
@@ -125,6 +136,8 @@ class QwenForCausalLM(nn.Module):
       logits = self.lm_head(
         hidden[-logits_to_keep:] if logits_to_keep else hidden,
       )
+    if hidden_layers and return_hidden:
+      return logits, hidden, selected
     if hidden_layers:
       return logits, selected
     return (logits, hidden) if return_hidden else logits

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 @dataclass
 class Runtime:
@@ -15,6 +15,8 @@ class Cache:
   block_size            : int   = 256
   gpu_memory_utilization: float = 0.9
 
-runtime   = Runtime()
-scheduler = Scheduler()
-cache     = Cache()
+@dataclass
+class Params:
+  runtime  : Runtime   = field(default_factory=Runtime)
+  scheduler: Scheduler = field(default_factory=Scheduler)
+  cache    : Cache     = field(default_factory=Cache)

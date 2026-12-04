@@ -2,16 +2,14 @@ from pathlib import Path
 
 import torch
 
+from .model.qwen import QwenForCausalLM
+
 ROOT = Path(__file__).resolve().parents[1]
 
-def load_backbone(path):
-  from transformers import AutoModelForImageTextToText
-
-  model = AutoModelForImageTextToText.from_pretrained(
-    path, dtype=torch.bfloat16, device_map={"": "cuda"},
-    attn_implementation="sdpa", local_files_only=True,
-  )
-  return model.model.language_model.eval().requires_grad_(False)
+def load_backbone(path, device='cuda'):
+  return QwenForCausalLM.from_pretrained(
+    path, device=device, chunked_gdn=True,
+  ).requires_grad_(False)
 
 def save_checkpoint(model, path):
   tmp = path.with_suffix(".tmp")

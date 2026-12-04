@@ -7,6 +7,7 @@ _EXPORTS = {
   "LLM": ".llm",
   "LLMEngine": ".engine.engine",
   "PagedCache": ".cache.batch_cache",
+  "Params": ".params",
   "QwenForCausalLM": ".model.qwen",
   "RMSNorm": ".model.norm",
   "Sequence": ".engine.sequence",
