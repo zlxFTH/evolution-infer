@@ -8,13 +8,12 @@ from tempfile import TemporaryDirectory
 import torch
 
 from evo_infer.copy_locator import HIDDEN_LAYERS, VERSION_CHOICES
-from evo_infer.model import constant
 from ..utils import ROOT, load_backbone
 
 class HiddenExtractor:
   def __init__(self, model):
     self.backbone = load_backbone(model)
-    self.d_model = constant.hidden_size
+    self.d_model = self.backbone.cfg.hidden_size
 
   @torch.inference_mode()
   def __call__(self, ids):

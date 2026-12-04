@@ -4,9 +4,12 @@ import torch
 
 @dataclass
 class Runtime:
-  device    : str = "cuda"
-  max_tokens: int = 16384
-  dtype     : torch.dtype = torch.bfloat16
+  device    : torch.device = torch.device('cuda')
+  max_tokens: int          = 16384
+  dtype     : torch.dtype  = torch.bfloat16
+
+  def __post_init__(self):
+    self.device = torch.device(self.device)
 
 @dataclass
 class Scheduler:
@@ -19,7 +22,52 @@ class Cache:
   gpu_memory_utilization: float = 0.9
 
 @dataclass
+class Model:
+  hidden_size        : int   = 5120
+  intermediate_size  : int   = 17408
+  rms_norm_eps       : float = 1e-6
+  max_positions      : int   = 262144
+  base               : float = 10000000.0
+  rotary_dim         : int   = 64
+  num_heads          : int   = 24
+  num_kv_heads       : int   = 4
+  head_dim           : int   = 256
+  linear_num_kernel  : int   = 4
+  linear_num_kq_heads: int   = 16
+  linear_num_v_heads : int   = 48
+  linear_head_dim    : int   = 128
+  block              : int   = 4
+  vocab_size         : int   = 248320
+  eos_token_id       : int   = 248044
+  num_hidden_layers  : int   = 64
+
+  @property
+  def qk_dim(self):
+    return self.linear_num_kq_heads * self.linear_head_dim
+
+  @property
+  def v_dim(self):
+    return self.linear_num_v_heads * self.linear_head_dim
+
+  @property
+  def conv_dim(self):
+    return self.qk_dim * 2 + self.v_dim
+
+  @property
+  def kv_shape(self):
+    return (self.num_kv_heads, self.head_dim)
+
+  @property
+  def conv_shape(self):
+    return (self.conv_dim, self.linear_num_kernel - 1)
+
+  @property
+  def recur_shape(self):
+    return (self.linear_num_v_heads, self.linear_head_dim, self.linear_head_dim)
+
+@dataclass
 class Params:
   runtime  : Runtime   = field(default_factory=Runtime)
   scheduler: Scheduler = field(default_factory=Scheduler)
   cache    : Cache     = field(default_factory=Cache)
+  model    : Model     = field(default_factory=Model)

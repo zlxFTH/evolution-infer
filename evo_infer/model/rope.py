@@ -1,7 +1,7 @@
 import torch
 from torch import nn
 
-from . import constant
+from ..params import Model
 
 def rotate_half(x: torch.Tensor):
   x1 = x[..., : x.shape[-1] // 2]
@@ -9,14 +9,15 @@ def rotate_half(x: torch.Tensor):
   return torch.cat((-x2, x1), dim=-1)
 
 class RoPE(nn.Module):
-  def __init__(self):
+  def __init__(self, cfg: Model | None = None):
     super().__init__()
 
-    inv_freq = 1.0 / (constant.base ** (
-      torch.arange(0, constant.rotary_dim, 2, dtype=torch.float32)
-      / constant.rotary_dim
+    self.cfg = cfg or Model()
+    inv_freq = 1.0 / (self.cfg.base ** (
+      torch.arange(0, self.cfg.rotary_dim, 2, dtype=torch.float32)
+      / self.cfg.rotary_dim
     ))
-    t = torch.arange(constant.max_positions, dtype=torch.float32)
+    t = torch.arange(self.cfg.max_positions, dtype=torch.float32)
     freq = torch.outer(t, inv_freq)
     emb = torch.cat((freq, freq), dim=-1)
 
@@ -32,10 +33,10 @@ class RoPE(nn.Module):
     sin = self.sin_cached[positions].unsqueeze(1).to(q.dtype)
 
     q_rot, q_pass = (
-      q[..., : constant.rotary_dim], q[..., constant.rotary_dim :]
+      q[..., : self.cfg.rotary_dim], q[..., self.cfg.rotary_dim :]
     )
     k_rot, k_pass = (
-      k[..., : constant.rotary_dim], k[..., constant.rotary_dim :]
+      k[..., : self.cfg.rotary_dim], k[..., self.cfg.rotary_dim :]
     )
 
     q_rot = q_rot * cos + rotate_half(q_rot) * sin

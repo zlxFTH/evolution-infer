@@ -4,25 +4,25 @@ from collections import deque
 import torch
 
 from ..engine.sequence import Sequence
-from ..model import constant
 from ..params import Params
 
 def auto_num_blocks(params: Params) -> int:
-  device = torch.device(params.runtime.device)
+  device = params.runtime.device
   dtype = params.runtime.dtype
   block_size = params.cache.block_size
+  m = params.model
   if device.type != "cuda":
     return (params.runtime.max_tokens + block_size - 1) // block_size
   free, total = torch.cuda.mem_get_info(device)
-  layers = range(constant.num_hidden_layers)
-  num_full = sum(1 for i in layers if i % constant.block == 3)
-  num_gdn = constant.num_hidden_layers - num_full
+  layers = range(m.num_hidden_layers)
+  num_full = sum(1 for i in layers if i % m.block == 3)
+  num_gdn = m.num_hidden_layers - num_full
   gdn_bytes = num_gdn * params.scheduler.max_num_seqs * (
-    math.prod(constant.conv_shape) * dtype.itemsize
-    + math.prod(constant.recur_shape) * 4
+    math.prod(m.conv_shape) * dtype.itemsize
+    + math.prod(m.recur_shape) * 4
   )
   block_bytes = (
-    2 * num_full * block_size * math.prod(constant.kv_shape)
+    2 * num_full * block_size * math.prod(m.kv_shape)
     * dtype.itemsize
   )
   budget = (

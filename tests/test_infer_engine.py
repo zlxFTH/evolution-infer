@@ -1,5 +1,6 @@
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-import evo_infer.model.constant as constant
 from evo_infer.cache.batch_cache import PagedCache
 from evo_infer.cache.block_manager import auto_num_blocks
 from evo_infer.cache.cache import Cache
@@ -18,33 +18,30 @@ from evo_infer.decode.spec_decode import generate_with_copy
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import SequenceStatus
 from evo_infer.model.qwen import QwenForCausalLM
-from evo_infer.params import Cache as CacheParams, Params, Runtime, Scheduler
-
-DIMS = dict(
-  hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-  num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-  linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-  vocab_size=64, num_hidden_layers=4, qk_dim=8, v_dim=24, conv_dim=40,
-  kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
+from evo_infer.params import (
+  Cache as CacheParams, Model, Params, Runtime, Scheduler,
 )
 
-class MiniModelTest(unittest.TestCase):
-  @classmethod
-  def setUpClass(cls):
-    super().setUpClass()
-    patcher = patch.multiple(constant, **DIMS)
-    patcher.start()
-    cls.addClassCleanup(patcher.stop)
+def model_cfg():
+  return Model(
+    hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, num_hidden_layers=4,
+  )
 
-class InferEngineTest(MiniModelTest):
+class InferEngineTest(unittest.TestCase):
   prompts = [list(range(1, 14)), [6, 3], list(range(15, 22)), [8, 7, 5, 3]]
 
   def setUp(self):
     torch.manual_seed(23)
-    self.model = QwenForCausalLM(chunked_gdn=True).bfloat16().eval()
+    self.model_cfg = model_cfg()
+    self.model = QwenForCausalLM(
+      self.model_cfg, chunked_gdn=True,
+    ).bfloat16().eval()
 
   def params(self, *, max_num_seqs=3, max_num_batched_tokens=9,
-             block_size=4, device="cpu"):
+             block_size=4, device="cpu", cfg=None):
     return Params(
       runtime=Runtime(device=device),
       scheduler=Scheduler(
@@ -52,6 +49,7 @@ class InferEngineTest(MiniModelTest):
         max_num_batched_tokens=max_num_batched_tokens,
       ),
       cache=CacheParams(block_size=block_size),
+      model=cfg or self.model_cfg,
     )
 
   def engine(self, *, num_blocks=16, max_num_seqs=3):
@@ -63,18 +61,13 @@ class InferEngineTest(MiniModelTest):
 
   def test_auto_num_blocks_uses_free_cuda_memory(self):
     free, total = 3 << 30, 4 << 30
-    with (
-      patch.multiple(
-        constant, num_hidden_layers=4, block=4, kv_shape=(2, 8),
-        conv_shape=(40, 3), recur_shape=(6, 4, 4),
-      ),
-      patch.object(torch.cuda, "mem_get_info", return_value=(free, total)),
-    ):
-      params = Params(
-        runtime=Runtime(device="cuda:0"),
-        scheduler=Scheduler(max_num_seqs=2),
-        cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
-      )
+    params = Params(
+      runtime=Runtime(device="cuda:0"),
+      scheduler=Scheduler(max_num_seqs=2),
+      cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
+      model=self.model_cfg,
+    )
+    with patch.object(torch.cuda, "mem_get_info", return_value=(free, total)):
       actual = auto_num_blocks(params)
     # One attention layer (i % 4 == 3), three GDN layers.
     gdn = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
@@ -83,7 +76,7 @@ class InferEngineTest(MiniModelTest):
     self.assertEqual(actual, max(1, budget // block))
 
   def reference(self, prompt, count, eos=None):
-    cache = Cache(len(prompt) + count, device="cpu")
+    cache = Cache(len(prompt) + count, device="cpu", cfg=self.model_cfg)
     return generate_with_copy(self.model, cache, prompt, count, eos)
 
   def assert_released(self, engine, num_blocks, num_slots):
@@ -154,18 +147,18 @@ class InferEngineTest(MiniModelTest):
     prompt = self.prompts[0]
     eos = self.reference(prompt, 1)[0]
     count = 5
+    cfg = replace(self.model_cfg, eos_token_id=eos)
     engine = LLMEngine(
       self.model,
       params=self.params(
-        max_num_seqs=2, max_num_batched_tokens=4096,
+        max_num_seqs=2, max_num_batched_tokens=4096, cfg=cfg,
       ),
     )
     prompts = [prompt, self.prompts[1]]
     expected = [self.reference(p, count, eos=eos) for p in prompts]
     self.assertEqual(expected[0], [eos])
     self.assertGreater(len(expected[1]), 1)
-    with patch.object(constant, "eos_token_id", eos):
-      self.assertEqual(engine.generate(prompts, max_tokens=count), expected)
+    self.assertEqual(engine.generate(prompts, max_tokens=count), expected)
 
   def test_gdn_snapshot_restores_only_selected_slots(self):
     cache = PagedCache(

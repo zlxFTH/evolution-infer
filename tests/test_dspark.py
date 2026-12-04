@@ -1,6 +1,7 @@
 import random
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,30 +11,21 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-import evo_infer.model.constant as constant
 from evo_infer.dspark import (
   ConfidenceScheduler, DSparkConfig, DSparkModel, verify_draft,
 )
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import QwenForCausalLM
 from train.dspark import dspark_loss, train_loss, training_example
-from evo_infer.params import Cache, Params, Runtime, Scheduler
+from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
 
-DIMS = dict(
-  hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-  num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-  linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-  vocab_size=64, num_hidden_layers=4, qk_dim=8, v_dim=24, conv_dim=40,
-  kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
-)
-
-class MiniModelTest(unittest.TestCase):
-  @classmethod
-  def setUpClass(cls):
-    super().setUpClass()
-    patcher = patch.multiple(constant, **DIMS)
-    patcher.start()
-    cls.addClassCleanup(patcher.stop)
+def model_cfg():
+  return Model(
+    hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, num_hidden_layers=4,
+  )
 
 def draft_config():
   return DSparkConfig(
@@ -41,7 +33,7 @@ def draft_config():
     vocab_size=64, hidden_layers=(0, 1, 2, 3),
   )
 
-class SchedulerTest(MiniModelTest):
+class SchedulerTest(unittest.TestCase):
   def test_global_priority_min_survival_and_limits(self):
     probs = torch.tensor([[0.9, 0.8, 0.1], [0.8, 0.8, 0.9], [1, 1, 1]])
     scheduler = ConfidenceScheduler(max_verify_tokens=4, min_survival=0.1)
@@ -52,7 +44,7 @@ class SchedulerTest(MiniModelTest):
     scheduler.max_verify_tokens = 1
     self.assertEqual(scheduler.schedule(probs, [0, 0, 3]), [0, 0, 1])
 
-class VerifyTest(MiniModelTest):
+class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
     logits = torch.eye(3)
     self.assertEqual(verify_draft(logits, [0, 1]), ([0, 1, 2], 2))
@@ -60,12 +52,15 @@ class VerifyTest(MiniModelTest):
     self.assertEqual(verify_draft(logits, [1, 2]), ([0], 0))
     self.assertEqual(verify_draft(logits, []), ([0], 0))
 
-class EngineTest(MiniModelTest):
+class EngineTest(unittest.TestCase):
   prompts = [[1, 2, 3, 4, 5], [6, 3], [8, 7, 5, 3]]
 
   def setUp(self):
     torch.manual_seed(23)
-    self.model = QwenForCausalLM(chunked_gdn=True).bfloat16().eval()
+    self.model_cfg = model_cfg()
+    self.model = QwenForCausalLM(
+      self.model_cfg, chunked_gdn=True,
+    ).bfloat16().eval()
     self.drafter = DSparkModel(draft_config()).eval()
 
   def params(self, **overrides):
@@ -81,6 +76,7 @@ class EngineTest(MiniModelTest):
         max_num_batched_tokens=values["max_num_batched_tokens"],
       ),
       cache=Cache(block_size=values["block_size"]),
+      model=values.get("model", self.model_cfg),
     )
 
   def limits(self, **overrides):
@@ -177,25 +173,25 @@ class EngineTest(MiniModelTest):
     full = self.base().generate(self.prompts, max_tokens=count)
     output = full[0]
     eos = next(token for token in output[1:4] if token != output[0])
-    engine = self.engine()
-    with patch.object(constant, "eos_token_id", eos):
-      expected = self.base().generate(self.prompts, max_tokens=count)
-      seqs = [engine.add_request(p, max_tokens=count) for p in self.prompts]
+    cfg = replace(self.model_cfg, eos_token_id=eos)
+    engine = self.engine(model=cfg)
+    expected = self.base(model=cfg).generate(self.prompts, max_tokens=count)
+    seqs = [engine.add_request(p, max_tokens=count) for p in self.prompts]
+    engine.step()
+    self.assertIn(seqs[0], engine.scheduler.running)
+    outputs = dict(zip(seqs, full))
+    drafts = [outputs[seq][1:5] for seq in engine.scheduler.running]
+    n = len(drafts)
+    result = drafts, torch.ones(n, self.drafter.cfg.block_size)
+    with patch.object(self.drafter, "draft", return_value=result):
+      self.assertIn(seqs[0], engine.step())
+    self.assertEqual(
+      seqs[0].completion_token_ids, output[:output.index(eos) + 1],
+    )
+    while not engine.scheduler.is_finished():
       engine.step()
-      self.assertIn(seqs[0], engine.scheduler.running)
-      outputs = dict(zip(seqs, full))
-      drafts = [outputs[seq][1:5] for seq in engine.scheduler.running]
-      n = len(drafts)
-      result = drafts, torch.ones(n, self.drafter.cfg.block_size)
-      with patch.object(self.drafter, "draft", return_value=result):
-        self.assertIn(seqs[0], engine.step())
-      self.assertEqual(
-        seqs[0].completion_token_ids, output[:output.index(eos) + 1],
-      )
-      while not engine.scheduler.is_finished():
-        engine.step()
-      self.assertEqual([s.completion_token_ids for s in seqs], expected)
-      self.assert_released(engine)
+    self.assertEqual([s.completion_token_ids for s in seqs], expected)
+    self.assert_released(engine)
 
   def test_kv_pressure_chunked_prefill_and_preemption(self):
     overrides = dict(num_kvcache_blocks=4, max_num_batched_tokens=4)
@@ -211,7 +207,7 @@ class EngineTest(MiniModelTest):
     self.assertEqual(actual, expected)
     self.assert_released(engine, num_blocks=4)
 
-class ModelTest(MiniModelTest):
+class ModelTest(unittest.TestCase):
   @torch.inference_mode()
   def test_greedy_drafts_match_teacher_forced_logits(self):
     torch.manual_seed(18)
@@ -228,10 +224,11 @@ class ModelTest(MiniModelTest):
     torch.testing.assert_close(confidence, expected_conf, rtol=0, atol=0)
     self.assertEqual(tokens, logits.argmax(dim=-1).tolist())
 
-class TrainTest(MiniModelTest):
+class TrainTest(unittest.TestCase):
   def test_distillation_gradients_reach_all_draft_parameters(self):
     torch.manual_seed(12)
-    target = QwenForCausalLM().bfloat16().eval().requires_grad_(False)
+    target = QwenForCausalLM(model_cfg()).bfloat16().eval()
+    target.requires_grad_(False)
     drafter = DSparkModel(draft_config())
     row = {
       "prompt_ids": [1, 2], "cot_ids": [3, 4], "output_ids": list(range(5, 14)),

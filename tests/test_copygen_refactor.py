@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-import evo_infer.model.constant as constant
 from evo_infer.cache.cache import Cache
 from evo_infer.copy_locator import CopyLocator
 from evo_infer.copy_locator import decoder as locator_decoder
@@ -26,28 +25,20 @@ from evo_infer.decode.spec_decode import (
 from evo_infer.decode.tree import build_tree_mask, build_tree_conv_idx
 from evo_infer.model import qwen
 from evo_infer.model.qwen import QwenForCausalLM
+from evo_infer.params import Model
 
-# Miniature model dimensions, patched for every test case.
-DIMS = dict(
-  hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-  num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-  linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-  vocab_size=64, num_hidden_layers=4, qk_dim=8, v_dim=24, conv_dim=40,
-  kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
-)
+def model_cfg():
+  return Model(
+    hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, num_hidden_layers=4,
+  )
 
-class MiniModelTest(unittest.TestCase):
-  @classmethod
-  def setUpClass(cls):
-    super().setUpClass()
-    patcher = patch.multiple(constant, **DIMS)
-    patcher.start()
-    cls.addClassCleanup(patcher.stop)
-
-def fp32_cache(max_len):
+def fp32_cache(max_len, cfg):
   # Production caches store KV and conv buffers in BF16. Use FP32 here to
   # compare logits at a tighter tolerance; decode tests also use native BF16.
-  cache = Cache(max_len, device="cpu")
+  cache = Cache(max_len, device="cpu", cfg=cfg)
   for name in ("k_cache", "v_cache"):
     buffers = getattr(cache, name)
     buffers[3] = buffers[3].float()
@@ -58,6 +49,7 @@ def fp32_cache(max_len):
 class ScriptedModel(nn.Module):
   def __init__(self, prompt, output):
     super().__init__()
+    self.cfg = model_cfg()
     self.anchor = nn.Parameter(torch.zeros(()))
     self.register_buffer(
       "following", torch.tensor((prompt + output + [0])[1:]),
@@ -71,11 +63,11 @@ class ScriptedModel(nn.Module):
     self.calls.append((input_ids.tolist(), tree_parents, hidden_layers))
     if tree_parents is None:
       cache.seq_len += len(input_ids)
-    logits = torch.full((len(input_ids), constant.vocab_size), -1000.0)
+    logits = torch.full((len(input_ids), self.cfg.vocab_size), -1000.0)
     logits.scatter_(1, self.following[positions, None], 0.0)
     if logits_to_keep:
       logits = logits[-logits_to_keep:]
-    hidden = torch.zeros(len(input_ids), constant.hidden_size)
+    hidden = torch.zeros(len(input_ids), self.cfg.hidden_size)
     if hidden_layers:
       return logits, (hidden,) * len(hidden_layers)
     return (logits, hidden) if return_hidden else logits
@@ -90,7 +82,10 @@ class FixedHeads:
   def log_length(self, feat):
     return torch.tensor(1000.0)  # Would overflow exp without the budget guard.
 
-class CopyGenRefactorTest(MiniModelTest):
+class CopyGenRefactorTest(unittest.TestCase):
+  def setUp(self):
+    self.model_cfg = model_cfg()
+
   def test_tree_helpers(self):
     paths = [[5, 6], [5, 6, 7], [5, 8], [5, 6, 7]]
     self.assertEqual(_build_prefix_tree(paths), (
@@ -120,13 +115,16 @@ class CopyGenRefactorTest(MiniModelTest):
   def test_tree_logits_and_cache_isolation(self):
     torch.manual_seed(42)
     # Enabling chunking must not turn the tree recurrence into a linear scan.
-    model = QwenForCausalLM(chunked_gdn=True).float().eval()
+    model = QwenForCausalLM(self.model_cfg, chunked_gdn=True).float().eval()
     paths = [[11, 12, 13, 14, 15], [11, 12, 16, 17], [11, 18, 19, 20]]
     nodes, parents, depths, children = _build_prefix_tree(paths)
     # No cache, in-cache scratch, and scratch overflow.
     for capacity in (None, 32, 7):
       with self.subTest(capacity=capacity):
-        cache = None if capacity is None else fp32_cache(capacity)
+        cache = (
+          None if capacity is None
+          else fp32_cache(capacity, self.model_cfg)
+        )
         prefix = [3, 4] if cache is not None else []
         if cache is not None:
           model(torch.arange(len(prefix)), torch.tensor(prefix), cache)
@@ -175,13 +173,13 @@ class CopyGenRefactorTest(MiniModelTest):
 
   def test_lossless_decode(self):
     torch.manual_seed(23)
-    model = QwenForCausalLM().to(torch.bfloat16).eval()
+    model = QwenForCausalLM(self.model_cfg).to(torch.bfloat16).eval()
     prompt, count = [2, 7, 9, 4], 16
-    cache = Cache(len(prompt) + count, device="cpu")
+    cache = Cache(len(prompt) + count, device="cpu", cfg=self.model_cfg)
     expected = generate_with_copy(model, cache, prompt, count)
 
     def other(token):
-      return (token + 1) % constant.vocab_size
+      return (token + 1) % self.model_cfg.vocab_size
 
     for multi in (False, True):
       with self.subTest(multi=multi):
@@ -233,7 +231,7 @@ class CopyGenRefactorTest(MiniModelTest):
   def test_eos_truncates_drafts_and_stops_generation(self):
     prompt, output = [1], [7, 2, 3, 4]
     model = ScriptedModel(prompt, output)
-    cache = Cache(8, device="cpu")
+    cache = Cache(8, device="cpu", cfg=self.model_cfg)
     expected = generate_with_copy(model, cache, prompt, 7, (3, 55))
     for extra in ([], [[7, 6, 55, 9]]):
       with self.subTest(tree=bool(extra)):
@@ -291,7 +289,9 @@ class CopyGenRefactorTest(MiniModelTest):
         cot = pattern + [6, 60, 62] + end
         target = cot + output
         model = ScriptedModel(prompt, target)
-        cache = Cache(len(prompt) + len(target), device="cpu")
+        cache = Cache(
+          len(prompt) + len(target), device="cpu", cfg=self.model_cfg,
+        )
         stats = DecodeStats()
         drafts = {}
 
@@ -377,9 +377,9 @@ class CopyGenRefactorTest(MiniModelTest):
   def test_copy_locator_legacy_call(self):
     prompt, output = [7, 8, 9], [7, 8, 10]
     model = ScriptedModel(prompt, output)
-    cache = Cache(len(prompt) + len(output), device="cpu")
+    cache = Cache(len(prompt) + len(output), device="cpu", cfg=self.model_cfg)
     locator = CopyLocator(
-      d_model=constant.hidden_size, d=8, d_span=4, min_copy=2,
+      d_model=self.model_cfg.hidden_size, d=8, d_span=4, min_copy=2,
     ).eval()
     stats = DecodeStats()
     with patch.object(locator, "locate", return_value=(0, 2)) as locate:

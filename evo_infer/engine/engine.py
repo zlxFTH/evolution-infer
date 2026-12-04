@@ -3,7 +3,6 @@ import torch
 from ..cache.batch_cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..dspark.verify import verify_draft
-from ..model import constant
 from ..params import Params
 from .drafter import CopyDrafter, DSparkDrafter
 from .scheduler import Scheduler
@@ -168,7 +167,7 @@ class LLMEngine:
       # The accepted prefix is already in token_ids. Stop at the first EOS,
       # which may be in that prefix rather than the correction/bonus token.
       for i, tok in enumerate(output):
-        if tok == constant.eos_token_id:
+        if tok == self.params.model.eos_token_id:
           del seq.token_ids[seq.num_cached_tokens + 1 + i:]
           break
       final_tokens.append(tok)

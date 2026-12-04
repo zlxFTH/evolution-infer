@@ -10,21 +10,21 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-import evo_infer.model.constant as constant
 from evo_infer import LLM, Params
 from evo_infer.copy_locator import create_locator
 from evo_infer.copygen import CopyGenHeads
 from evo_infer.dspark import DSparkConfig, DSparkModel
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import QwenForCausalLM
+from evo_infer.params import Model
 
-DIMS = dict(
-  hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-  num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-  linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-  vocab_size=64, num_hidden_layers=4, qk_dim=8, v_dim=24, conv_dim=40,
-  kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
-)
+def model_cfg():
+  return Model(
+    hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, num_hidden_layers=4,
+  )
 
 class Tokenizer:
   def encode(self, text, *, add_special_tokens):
@@ -34,20 +34,14 @@ class Tokenizer:
     return "".join(chr(i + 32) for i in ids)
 
 class LLMTest(unittest.TestCase):
-  @classmethod
-  def setUpClass(cls):
-    super().setUpClass()
-    patcher = patch.multiple(constant, **DIMS)
-    patcher.start()
-    cls.addClassCleanup(patcher.stop)
-
   def setUp(self):
     torch.manual_seed(23)
-    self.model = QwenForCausalLM().eval()
+    self.model_cfg = model_cfg()
+    self.model = QwenForCausalLM(self.model_cfg).eval()
 
   def params(self, max_tokens=16384):
-    params = Params()
-    params.runtime.device = "cpu"
+    params = Params(model=self.model_cfg)
+    params.runtime.device = torch.device("cpu")
     params.runtime.max_tokens = max_tokens
     params.cache.block_size = 4
     return params

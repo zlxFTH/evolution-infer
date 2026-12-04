@@ -8,7 +8,7 @@ from torch.nn.attention.bias import causal_lower_right
 from ..cache.batch_cache import BatchContext, PagedCache
 from ..cache.cache import Cache
 from ..cache.kv_store import store_kvcache
-from . import constant
+from ..params import Model
 from .norm import RMSNorm
 from .rope import RoPE
 
@@ -20,31 +20,32 @@ def _sdpa(q, k, v, mask, is_causal=False):
   return out.squeeze(0).transpose(0, 1)
 
 class Attention(nn.Module):
-  def __init__(self, layer_id: int):
+  def __init__(self, layer_id: int, cfg: Model | None = None):
     super().__init__()
 
     self.layer_id = layer_id
+    self.cfg = cfg or Model()
 
     self.q_proj = nn.Linear(
-      constant.hidden_size, constant.num_heads * constant.head_dim * 2,
+      self.cfg.hidden_size, self.cfg.num_heads * self.cfg.head_dim * 2,
       bias=False,
     )
     self.k_proj = nn.Linear(
-      constant.hidden_size, constant.num_kv_heads * constant.head_dim,
+      self.cfg.hidden_size, self.cfg.num_kv_heads * self.cfg.head_dim,
       bias=False,
     )
     self.v_proj = nn.Linear(
-      constant.hidden_size, constant.num_kv_heads * constant.head_dim,
+      self.cfg.hidden_size, self.cfg.num_kv_heads * self.cfg.head_dim,
       bias=False,
     )
     self.o_proj = nn.Linear(
-      constant.num_heads * constant.head_dim, constant.hidden_size,
+      self.cfg.num_heads * self.cfg.head_dim, self.cfg.hidden_size,
       bias=False,
     )
 
-    self.q_norm = RMSNorm(constant.head_dim)
-    self.k_norm = RMSNorm(constant.head_dim)
-    self.rope = RoPE()
+    self.q_norm = RMSNorm(self.cfg.head_dim, self.cfg.rms_norm_eps)
+    self.k_norm = RMSNorm(self.cfg.head_dim, self.cfg.rms_norm_eps)
+    self.rope = RoPE(self.cfg)
 
   def forward(
     self, positions: torch.Tensor, x: torch.Tensor,
@@ -55,15 +56,15 @@ class Attention(nn.Module):
 
     q, gate = torch.chunk(
       self.q_proj(x).view(
-        seq_len, constant.num_heads, constant.head_dim * 2,
+        seq_len, self.cfg.num_heads, self.cfg.head_dim * 2,
       ), 2, dim=-1,
     )
     gate = gate.reshape(seq_len, -1)
     k = self.k_proj(x).view(
-      seq_len, constant.num_kv_heads, constant.head_dim,
+      seq_len, self.cfg.num_kv_heads, self.cfg.head_dim,
     )
     v = self.v_proj(x).view(
-      seq_len, constant.num_kv_heads, constant.head_dim,
+      seq_len, self.cfg.num_kv_heads, self.cfg.head_dim,
     )
 
     q = self.q_norm(q)

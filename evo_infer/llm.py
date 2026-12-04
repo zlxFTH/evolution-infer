@@ -11,7 +11,9 @@ class LLM:
     params = params or Params()
     path = str(model_path)
     self.tokenizer = _load_tokenizer(path)
-    model = QwenForCausalLM.from_pretrained(path, params.runtime.device)
+    model = QwenForCausalLM.from_pretrained(
+      path, params.runtime.device, cfg=params.model,
+    )
     self.engine = LLMEngine(
       model, params=params, copy=copy, dspark=dspark,
     )

@@ -2,20 +2,21 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from . import constant
+from ..params import Model
 
 class MLP(nn.Module):
-  def __init__(self):
+  def __init__(self, cfg: Model | None = None):
     super().__init__()
 
+    m = cfg or Model()
     self.gate_proj = nn.Linear(
-      constant.hidden_size, constant.intermediate_size, bias=False,
+      m.hidden_size, m.intermediate_size, bias=False,
     )
     self.up_proj = nn.Linear(
-      constant.hidden_size, constant.intermediate_size, bias=False,
+      m.hidden_size, m.intermediate_size, bias=False,
     )
     self.down_proj = nn.Linear(
-      constant.intermediate_size, constant.hidden_size, bias=False,
+      m.intermediate_size, m.hidden_size, bias=False,
     )
 
   def forward(self, x: torch.Tensor):

@@ -9,7 +9,6 @@ import torch
 import torch.nn.functional as F
 
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
-from evo_infer.model import constant
 from .utils import ROOT, load_backbone, save_checkpoint
 
 def training_example(row):
@@ -128,7 +127,7 @@ def main():
   torch.manual_seed(42)
   rng = random.Random(42)
   backbone = load_backbone(args.model)
-  heads = CopyGenHeads(constant.hidden_size).to("cuda").train()
+  heads = CopyGenHeads(backbone.cfg.hidden_size).to("cuda").train()
   params = list(heads.parameters())
   opt = torch.optim.AdamW(params, lr=args.lr)
   steps = args.epochs * math.ceil(len(examples) / args.grad_accum)

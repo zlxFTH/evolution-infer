@@ -1,7 +1,6 @@
 from collections import deque
 
 from ..cache.block_manager import BlockManager
-from ..model import constant
 from .sequence import Sequence, SequenceStatus
 
 class Scheduler:
@@ -73,7 +72,7 @@ class Scheduler:
       assert tok is not None
       seq.append_token(tok)
       if (
-        tok == constant.eos_token_id
+        tok == self.params.model.eos_token_id
         or seq.num_completion_tokens >= seq.max_tokens
       ):
         seq.status = SequenceStatus.FINISHED

@@ -2,8 +2,6 @@ from dataclasses import dataclass
 
 import torch
 
-from ..model import constant
-
 @dataclass(slots=True)
 class BatchContext:
   is_prefill: bool
@@ -17,31 +15,32 @@ class BatchContext:
 class PagedCache:
   def __init__(self, num_blocks, params):
     self.params = params
+    m = params.model
     device = params.runtime.device
     dtype = params.runtime.dtype
 
     def alloc(full, shape, dtype):
       ids = [
-        i for i in range(constant.num_hidden_layers)
-        if (i % constant.block == 3) == full
+        i for i in range(m.num_hidden_layers)
+        if (i % m.block == 3) == full
       ]
       buf = torch.empty((len(ids), *shape), dtype=dtype, device=device)
-      layers = [None] * constant.num_hidden_layers
+      layers = [None] * m.num_hidden_layers
       for j, i in enumerate(ids):
         layers[i] = buf[j]
       return buf, layers
 
     paged_shape = (
-      num_blocks, self.params.cache.block_size, *constant.kv_shape,
+      num_blocks, self.params.cache.block_size, *m.kv_shape,
     )
     _, self.k_cache = alloc(True, paged_shape, dtype)
     _, self.v_cache = alloc(True, paged_shape, dtype)
     self.conv_buf, self.conv_state = alloc(
-      False, (self.params.scheduler.max_num_seqs, *constant.conv_shape),
+      False, (self.params.scheduler.max_num_seqs, *m.conv_shape),
       dtype,
     )
     self.recur_buf, self.recur_state = alloc(
-      False, (self.params.scheduler.max_num_seqs, *constant.recur_shape),
+      False, (self.params.scheduler.max_num_seqs, *m.recur_shape),
       torch.float32,
     )
 

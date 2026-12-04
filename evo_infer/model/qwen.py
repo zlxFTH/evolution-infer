@@ -4,7 +4,7 @@ from torch import nn
 from ..cache.batch_cache import BatchContext, PagedCache
 from ..cache.cache import Cache
 from ..decode.tree import build_tree_mask, build_tree_conv_idx
-from . import constant
+from ..params import Model
 from .attention import Attention
 from .linear_attention import LinearAttention
 from .load import load_model
@@ -12,18 +12,21 @@ from .mlp import MLP
 from .norm import RMSNorm
 
 class DecoderBlock(nn.Module):
-  def __init__(self, id: int):
+  def __init__(self, id: int, cfg: Model | None = None):
     super().__init__()
 
-    self.is_full = (id % constant.block == 3)
+    self.cfg = cfg or Model()
+    self.is_full = (id % self.cfg.block == 3)
     if self.is_full:
-      self.self_attn = Attention(id)
+      self.self_attn = Attention(id, self.cfg)
     else:
-      self.linear_attn = LinearAttention(id)
+      self.linear_attn = LinearAttention(id, self.cfg)
 
-    self.mlp = MLP()
-    self.input_layernorm = RMSNorm(constant.hidden_size)
-    self.post_attention_layernorm = RMSNorm(constant.hidden_size)
+    self.mlp = MLP(self.cfg)
+    self.input_layernorm = RMSNorm(self.cfg.hidden_size, self.cfg.rms_norm_eps)
+    self.post_attention_layernorm = RMSNorm(
+      self.cfg.hidden_size, self.cfg.rms_norm_eps,
+    )
 
   def forward(
     self, positions: torch.Tensor, x: torch.Tensor,
@@ -52,16 +55,17 @@ class DecoderBlock(nn.Module):
 
     return x
 
-class Model(nn.Module):
-  def __init__(self):
+class QwenModel(nn.Module):
+  def __init__(self, cfg: Model | None = None):
     super().__init__()
+    self.cfg = cfg or Model()
     self.embed_tokens = nn.Embedding(
-      constant.vocab_size, constant.hidden_size,
+      self.cfg.vocab_size, self.cfg.hidden_size,
     )
     self.layers = nn.ModuleList(
-      [DecoderBlock(i) for i in range(constant.num_hidden_layers)],
+      [DecoderBlock(i, self.cfg) for i in range(self.cfg.num_hidden_layers)],
     )
-    self.norm = RMSNorm(constant.hidden_size)
+    self.norm = RMSNorm(self.cfg.hidden_size, self.cfg.rms_norm_eps)
 
   def forward(
     self, positions: torch.Tensor, input_ids: torch.Tensor,
@@ -75,7 +79,7 @@ class Model(nn.Module):
       prefix_len = cache.seq_len if cache is not None else 0
       tree_mask = build_tree_mask(tree_parents, prefix_len, x.device)
       tree_conv_idx = build_tree_conv_idx(
-        tree_parents, constant.linear_num_kernel - 1, x.device,
+        tree_parents, self.cfg.linear_num_kernel - 1, x.device,
       )
     selected = {}
     for i, layer in enumerate(self.layers):
@@ -93,14 +97,15 @@ class Model(nn.Module):
     )
 
 class QwenForCausalLM(nn.Module):
-  def __init__(self, *, chunked_gdn: bool = False):
+  def __init__(self, cfg: Model | None = None, *, chunked_gdn: bool = False):
     super().__init__()
+    self.cfg = cfg or Model()
     prev = torch.get_default_dtype()
     torch.set_default_dtype(torch.bfloat16)
     try:
-      self.model = Model()
+      self.model = QwenModel(self.cfg)
       self.lm_head = nn.Linear(
-        constant.hidden_size, constant.vocab_size, bias=False,
+        self.cfg.hidden_size, self.cfg.vocab_size, bias=False,
       )
     finally:
       torch.set_default_dtype(prev)
@@ -113,9 +118,10 @@ class QwenForCausalLM(nn.Module):
   @classmethod
   def from_pretrained(
     cls, path: str, device: str = 'cuda', chunked_gdn: bool = False,
+    cfg: Model | None = None,
   ):
     with torch.device(device):
-      model = cls(chunked_gdn=chunked_gdn)
+      model = cls(cfg, chunked_gdn=chunked_gdn)
     load_model(model, str(path))
     return model
 
