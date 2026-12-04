@@ -10,29 +10,22 @@ from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
 
 class LLMEngine:
-  def __init__(
-    self, model, cfg: Params | None = None, *, copy=None, dspark=None,
-  ):
-    self.params = cfg or Params()
+  def __init__(self, model, params=None, copy=None, dspark=None):
+    self.params = params or Params()
     self.model = model
-    weight = next(model.parameters())
-    self.device = weight.device
-    self.block_size = self.params.cache.block_size
-    seqs = self.params.scheduler.max_num_seqs
+    _ = next(model.parameters())
+    self.device = _.device
     self.num_kvcache_blocks = auto_num_blocks(
-      self.device, weight.dtype, self.params,
+      self.device, _.dtype, self.params,
     )
     self.cache = PagedCache(
-      self.num_kvcache_blocks, self.block_size, seqs,
-      device=self.device, dtype=weight.dtype,
+      self.num_kvcache_blocks, self.params,
+      device=self.device, dtype=_.dtype,
     )
     self.block_manager = BlockManager(
-      self.num_kvcache_blocks, self.block_size, seqs,
+      self.num_kvcache_blocks, self.params,
     )
-    self.scheduler = Scheduler(
-      seqs, self.params.scheduler.max_num_batched_tokens,
-      self.block_manager,
-    )
+    self.scheduler = Scheduler(self.params, self.block_manager)
     self.copy_drafter = CopyDrafter(copy) if copy is not None else None
     self.dspark_drafter = (
       DSparkDrafter(dspark) if dspark is not None else None
@@ -52,7 +45,7 @@ class LLMEngine:
       return seq
     if not seq.num_tokens:
       raise ValueError("prompt_ids must not be empty")
-    if seq.num_blocks(self.block_size) > self.num_kvcache_blocks:
+    if seq.num_blocks(self.params.cache.block_size) > self.num_kvcache_blocks:
       raise ValueError("prompt does not fit in the KV cache")
     self.scheduler.add(seq)
     return seq
@@ -60,6 +53,7 @@ class LLMEngine:
   def _pack(self, seqs: list[Sequence], is_prefill: bool):
     input_ids, positions, slots = [], [], []
     offsets, lengths, contexts = [0], [], []
+    block_size = self.params.cache.block_size
     for seq in seqs:
       start = seq.num_cached_tokens
       length = seq.num_scheduled_tokens
@@ -69,8 +63,8 @@ class LLMEngine:
       input_ids.extend(seq.token_ids[start:end])
       positions.extend(range(start, end))
       for pos in range(start, end):
-        page, offset = divmod(pos, self.block_size)
-        slots.append(seq.block_table[page] * self.block_size + offset)
+        page, offset = divmod(pos, block_size)
+        slots.append(seq.block_table[page] * block_size + offset)
       offsets.append(len(input_ids))
       lengths.append(length)
       contexts.append(end)
@@ -157,7 +151,7 @@ class LLMEngine:
 
   def _propose(self, seqs):
     extras = {}
-    budget = self.scheduler.max_num_batched_tokens - len(seqs)
+    budget = self.params.scheduler.max_num_batched_tokens - len(seqs)
     if self.copy_drafter:
       copy_extras, budget = self.copy_drafter.propose(
         seqs, budget, self.block_manager,
@@ -186,7 +180,8 @@ class LLMEngine:
     self.scheduler.postprocess(seqs, final_tokens, False)
     for seq in seqs:
       # A rejected suffix can have occupied entirely unused KV pages.
-      keep = (seq.num_cached_tokens + self.block_size - 1) // self.block_size
+      block_size = self.params.cache.block_size
+      keep = (seq.num_cached_tokens + block_size - 1) // block_size
       self.block_manager.free_block_ids.extend(seq.block_table[keep:])
       del seq.block_table[keep:]
 

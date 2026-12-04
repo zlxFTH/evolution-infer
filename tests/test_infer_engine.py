@@ -56,7 +56,9 @@ class InferEngineTest(MiniModelTest):
   def engine(self, *, num_blocks=16, max_num_seqs=3):
     with patch("evo_infer.engine.engine.auto_num_blocks",
                return_value=num_blocks):
-      return LLMEngine(self.model, self.params(max_num_seqs=max_num_seqs))
+      return LLMEngine(
+        self.model, params=self.params(max_num_seqs=max_num_seqs),
+      )
 
   def test_auto_num_blocks_uses_free_cuda_memory(self):
     device = type("Device", (), {"type": "cuda"})()
@@ -68,11 +70,11 @@ class InferEngineTest(MiniModelTest):
       ),
       patch.object(torch.cuda, "mem_get_info", return_value=(free, total)),
     ):
-      cfg = Params(
+      params = Params(
         scheduler=Scheduler(max_num_seqs=2),
         cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
       )
-      actual = auto_num_blocks(device, torch.bfloat16, cfg)
+      actual = auto_num_blocks(device, torch.bfloat16, params)
     # One attention layer (i % 4 == 3), three GDN layers.
     gdn = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
     block = 2 * 4 * 16 * 2
@@ -153,7 +155,9 @@ class InferEngineTest(MiniModelTest):
     count = 5
     engine = LLMEngine(
       self.model,
-      self.params(max_num_seqs=2, max_num_batched_tokens=4096),
+      params=self.params(
+        max_num_seqs=2, max_num_batched_tokens=4096,
+      ),
     )
     prompts = [prompt, self.prompts[1]]
     expected = [self.reference(p, count, eos=eos) for p in prompts]
@@ -163,7 +167,9 @@ class InferEngineTest(MiniModelTest):
       self.assertEqual(engine.generate(prompts, max_tokens=count), expected)
 
   def test_gdn_snapshot_restores_only_selected_slots(self):
-    cache = PagedCache(2, 4, 3, device="cpu")
+    cache = PagedCache(
+      2, self.params(max_num_seqs=3, block_size=4), device="cpu",
+    )
     for buf in (cache.conv_buf, cache.recur_buf):
       buf.normal_()
     slots = [2, 0]
@@ -183,7 +189,9 @@ class InferEngineTest(MiniModelTest):
     devices = ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
     for device in devices:
       with self.subTest(device=device):
-        cache = PagedCache(3, 4, 1, device=device)
+        cache = PagedCache(
+          3, self.params(max_num_seqs=1, block_size=4), device=device,
+        )
         k, v = cache.k_cache[3].zero_(), cache.v_cache[3].zero_()
         key = torch.arange(6, device=device)[:, None, None].expand(6, 2, 8)
         slots = torch.tensor([8, 9, -1, 10, 11, 0], device=device)

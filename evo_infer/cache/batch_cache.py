@@ -16,10 +16,9 @@ class BatchContext:
 
 class PagedCache:
   def __init__(
-    self, num_blocks, block_size, max_num_seqs, device="cuda",
-    *, dtype=torch.bfloat16,
+    self, num_blocks, params, device="cuda", *, dtype=torch.bfloat16,
   ):
-    self.block_size = block_size
+    self.params = params
 
     def alloc(full, shape, dtype):
       ids = [
@@ -32,14 +31,18 @@ class PagedCache:
         layers[i] = buf[j]
       return buf, layers
 
-    paged_shape = (num_blocks, block_size, *constant.kv_shape)
+    paged_shape = (
+      num_blocks, self.params.cache.block_size, *constant.kv_shape,
+    )
     _, self.k_cache = alloc(True, paged_shape, dtype)
     _, self.v_cache = alloc(True, paged_shape, dtype)
     self.conv_buf, self.conv_state = alloc(
-      False, (max_num_seqs, *constant.conv_shape), dtype,
+      False, (self.params.scheduler.max_num_seqs, *constant.conv_shape),
+      dtype,
     )
     self.recur_buf, self.recur_state = alloc(
-      False, (max_num_seqs, *constant.recur_shape), torch.float32,
+      False, (self.params.scheduler.max_num_seqs, *constant.recur_shape),
+      torch.float32,
     )
 
   def reset_gdn_slot(self, slot):
@@ -48,7 +51,8 @@ class PagedCache:
 
   def gather_kv(self, layer_id, block_table, ctx_len):
     k, v = self.k_cache[layer_id], self.v_cache[layer_id]
-    pages = (ctx_len + self.block_size - 1) // self.block_size
+    block_size = self.params.cache.block_size
+    pages = (ctx_len + block_size - 1) // block_size
     ids = torch.tensor(block_table[:pages], dtype=torch.long, device=k.device)
     return (
       k.index_select(0, ids).flatten(0, 1)[:ctx_len],

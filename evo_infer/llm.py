@@ -7,13 +7,13 @@ def _load_tokenizer(path: str):
   return AutoTokenizer.from_pretrained(path, local_files_only=True)
 
 class LLM:
-  def __init__(self, model_path, copy=None, dspark=None, params=None):
+  def __init__(self, model_path, params=None, copy=None, dspark=None):
     self.params = params or Params()
     path = str(model_path)
     self.tokenizer = _load_tokenizer(path)
     model = QwenForCausalLM.from_pretrained(path, self.params.runtime.device)
     self.engine = LLMEngine(
-      model, self.params, copy=copy, dspark=dspark,
+      model, params=self.params, copy=copy, dspark=dspark,
     )
 
   def generate(self, prompts: list[str]) -> list[str]:

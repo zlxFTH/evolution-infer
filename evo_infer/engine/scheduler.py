@@ -5,12 +5,8 @@ from ..model import constant
 from .sequence import Sequence, SequenceStatus
 
 class Scheduler:
-  def __init__(
-    self, max_num_seqs: int, max_num_batched_tokens: int,
-    block_manager: BlockManager,
-  ):
-    self.max_num_seqs = max_num_seqs
-    self.max_num_batched_tokens = max_num_batched_tokens
+  def __init__(self, params, block_manager: BlockManager):
+    self.params = params
     self.block_manager = block_manager
     self.waiting: deque[Sequence] = deque()
     self.running: deque[Sequence] = deque()
@@ -23,9 +19,12 @@ class Scheduler:
 
   def schedule(self) -> tuple[list[Sequence], bool]:
     batch = []
-    budget = self.max_num_batched_tokens
+    budget = self.params.scheduler.max_num_batched_tokens
     blocks = self.block_manager
-    while self.waiting and budget and len(self.running) < self.max_num_seqs:
+    while (
+      self.waiting and budget
+      and len(self.running) < self.params.scheduler.max_num_seqs
+    ):
       seq = self.waiting[0]
       if seq.gdn_slot == -1:
         if not blocks.can_allocate(seq):

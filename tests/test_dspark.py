@@ -88,12 +88,12 @@ class EngineTest(MiniModelTest):
 
   def base(self, **overrides):
     with self.limits(**overrides):
-      return LLMEngine(self.model, self.params(**overrides))
+      return LLMEngine(self.model, params=self.params(**overrides))
 
   def engine(self, **overrides):
     with self.limits(**overrides):
       return LLMEngine(
-        self.model, self.params(**overrides), dspark=self.drafter,
+        self.model, params=self.params(**overrides), dspark=self.drafter,
       )
 
   def assert_released(self, engine, num_blocks=16, num_seqs=3):
