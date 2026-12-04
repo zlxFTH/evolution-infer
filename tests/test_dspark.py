@@ -17,7 +17,7 @@ from evo_infer.dspark import (
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import QwenForCausalLM
 from train.dspark import dspark_loss, train_loss, training_example
-from evo_infer.params import Cache, Params, Scheduler
+from evo_infer.params import Cache, Params, Runtime, Scheduler
 
 DIMS = dict(
   hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
@@ -73,6 +73,9 @@ class EngineTest(MiniModelTest):
       max_num_seqs=3, max_num_batched_tokens=16, block_size=4,
     ) | overrides
     return Params(
+      runtime=Runtime(
+        device="cpu", dtype=values.get("dtype", torch.bfloat16),
+      ),
       scheduler=Scheduler(
         max_num_seqs=values["max_num_seqs"],
         max_num_batched_tokens=values["max_num_batched_tokens"],
@@ -106,7 +109,7 @@ class EngineTest(MiniModelTest):
   @torch.inference_mode()
   def test_packed_hidden_and_logits(self):
     self.model.float()
-    engine = self.base()
+    engine = self.base(dtype=torch.float32)
     for prompt in self.prompts:
       engine.add_request(prompt)
     seqs, is_prefill = engine.scheduler.schedule()

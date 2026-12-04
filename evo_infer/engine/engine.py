@@ -13,15 +13,8 @@ class LLMEngine:
   def __init__(self, model, params=None, copy=None, dspark=None):
     self.params = params or Params()
     self.model = model
-    _ = next(model.parameters())
-    self.device = _.device
-    self.num_kvcache_blocks = auto_num_blocks(
-      self.device, _.dtype, self.params,
-    )
-    self.cache = PagedCache(
-      self.num_kvcache_blocks, self.params,
-      device=self.device, dtype=_.dtype,
-    )
+    self.num_kvcache_blocks = auto_num_blocks(self.params)
+    self.cache = PagedCache(self.num_kvcache_blocks, self.params)
     self.block_manager = BlockManager(
       self.num_kvcache_blocks, self.params,
     )
@@ -70,7 +63,9 @@ class LLMEngine:
       contexts.append(end)
 
     def tensor(ids):
-      return torch.tensor(ids, dtype=torch.long, device=self.device)
+      return torch.tensor(
+        ids, dtype=torch.long, device=self.params.runtime.device,
+      )
 
     ctx = BatchContext(
       is_prefill, offsets, lengths, contexts, tensor(slots),
@@ -162,7 +157,7 @@ class LLMEngine:
       if fallback:
         ds_extras, budget = self.dspark_drafter.propose(
           fallback, self.model.lm_head, budget, self.block_manager,
-          self.device,
+          self.params.runtime.device,
         )
         extras.update(ds_extras)
     return extras

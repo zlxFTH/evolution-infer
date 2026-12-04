@@ -18,7 +18,7 @@ from evo_infer.decode.spec_decode import generate_with_copy
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import SequenceStatus
 from evo_infer.model.qwen import QwenForCausalLM
-from evo_infer.params import Cache as CacheParams, Params, Scheduler
+from evo_infer.params import Cache as CacheParams, Params, Runtime, Scheduler
 
 DIMS = dict(
   hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
@@ -44,8 +44,9 @@ class InferEngineTest(MiniModelTest):
     self.model = QwenForCausalLM(chunked_gdn=True).bfloat16().eval()
 
   def params(self, *, max_num_seqs=3, max_num_batched_tokens=9,
-             block_size=4):
+             block_size=4, device="cpu"):
     return Params(
+      runtime=Runtime(device=device),
       scheduler=Scheduler(
         max_num_seqs=max_num_seqs,
         max_num_batched_tokens=max_num_batched_tokens,
@@ -61,7 +62,6 @@ class InferEngineTest(MiniModelTest):
       )
 
   def test_auto_num_blocks_uses_free_cuda_memory(self):
-    device = type("Device", (), {"type": "cuda"})()
     free, total = 3 << 30, 4 << 30
     with (
       patch.multiple(
@@ -71,10 +71,11 @@ class InferEngineTest(MiniModelTest):
       patch.object(torch.cuda, "mem_get_info", return_value=(free, total)),
     ):
       params = Params(
+        runtime=Runtime(device="cuda:0"),
         scheduler=Scheduler(max_num_seqs=2),
         cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
       )
-      actual = auto_num_blocks(device, torch.bfloat16, params)
+      actual = auto_num_blocks(params)
     # One attention layer (i % 4 == 3), three GDN layers.
     gdn = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
     block = 2 * 4 * 16 * 2
@@ -168,7 +169,7 @@ class InferEngineTest(MiniModelTest):
 
   def test_gdn_snapshot_restores_only_selected_slots(self):
     cache = PagedCache(
-      2, self.params(max_num_seqs=3, block_size=4), device="cpu",
+      2, self.params(max_num_seqs=3, block_size=4, device="cpu"),
     )
     for buf in (cache.conv_buf, cache.recur_buf):
       buf.normal_()
@@ -190,7 +191,7 @@ class InferEngineTest(MiniModelTest):
     for device in devices:
       with self.subTest(device=device):
         cache = PagedCache(
-          3, self.params(max_num_seqs=1, block_size=4), device=device,
+          3, self.params(max_num_seqs=1, block_size=4, device=device),
         )
         k, v = cache.k_cache[3].zero_(), cache.v_cache[3].zero_()
         key = torch.arange(6, device=device)[:, None, None].expand(6, 2, 8)

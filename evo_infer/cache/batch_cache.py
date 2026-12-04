@@ -15,10 +15,10 @@ class BatchContext:
   gdn_slots: list[int]
 
 class PagedCache:
-  def __init__(
-    self, num_blocks, params, device="cuda", *, dtype=torch.bfloat16,
-  ):
+  def __init__(self, num_blocks, params):
     self.params = params
+    device = params.runtime.device
+    dtype = params.runtime.dtype
 
     def alloc(full, shape, dtype):
       ids = [

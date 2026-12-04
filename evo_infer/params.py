@@ -1,9 +1,12 @@
 from dataclasses import dataclass, field
 
+import torch
+
 @dataclass
 class Runtime:
   device    : str = "cuda"
   max_tokens: int = 16384
+  dtype     : torch.dtype = torch.bfloat16
 
 @dataclass
 class Scheduler:

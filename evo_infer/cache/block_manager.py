@@ -7,7 +7,9 @@ from ..engine.sequence import Sequence
 from ..model import constant
 from ..params import Params
 
-def auto_num_blocks(device, dtype, params: Params) -> int:
+def auto_num_blocks(params: Params) -> int:
+  device = torch.device(params.runtime.device)
+  dtype = params.runtime.dtype
   block_size = params.cache.block_size
   if device.type != "cuda":
     return (params.runtime.max_tokens + block_size - 1) // block_size
