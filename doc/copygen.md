@@ -225,7 +225,7 @@ class CopyGenHeads(nn.Module):
 
 ## 5. 数据准备与训练流程
 
-从仓库根目录运行 `PYTHONPATH=. python -m evo_infer.copygen.train`。
+从仓库根目录运行 `PYTHONPATH=. python -m train.copygen`。
 当前实现使用冻结的主模型在线提取特征；下文为离线训练方案。
 
 ### 5.1 离线特征与标签提取

@@ -11,22 +11,29 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 import evo_infer.model.constant as constant
+from evo_infer.dspark import (
+  ConfidenceScheduler, DSparkConfig, DSparkModel, verify_draft,
+)
+from evo_infer.engine.engine import LLMEngine
+from evo_infer.model.qwen import QwenForCausalLM
+from train.dspark import dspark_loss, train_loss, training_example
+from evo_infer.params import Cache, Params, Scheduler
 
-with patch.multiple(
-  constant, hidden_size=32, intermediate_size=48, max_positions=128,
-  rotary_dim=4, num_heads=4, num_kv_heads=2, head_dim=8,
-  linear_num_kernel=4, linear_num_kq_heads=2,
-  linear_num_v_heads=6, linear_head_dim=4,
-  block=4, vocab_size=64, num_hidden_layers=4,
-  qk_dim=8, v_dim=24, conv_dim=40,
+DIMS = dict(
+  hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+  num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+  linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+  vocab_size=64, num_hidden_layers=4, qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
-):
-  from evo_infer import LLMEngine, QwenForCausalLM
-  from evo_infer.dspark import (
-    ConfidenceScheduler, DSparkConfig, DSparkModel, verify_draft,
-  )
-  from evo_infer.dspark.train import dspark_loss, train_loss, training_example
-  from evo_infer.params import Cache, Params, Scheduler
+)
+
+class MiniModelTest(unittest.TestCase):
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    patcher = patch.multiple(constant, **DIMS)
+    patcher.start()
+    cls.addClassCleanup(patcher.stop)
 
 def draft_config():
   return DSparkConfig(
@@ -34,7 +41,7 @@ def draft_config():
     vocab_size=64, hidden_layers=(0, 1, 2, 3),
   )
 
-class SchedulerTest(unittest.TestCase):
+class SchedulerTest(MiniModelTest):
   def test_global_priority_min_survival_and_limits(self):
     probs = torch.tensor([[0.9, 0.8, 0.1], [0.8, 0.8, 0.9], [1, 1, 1]])
     scheduler = ConfidenceScheduler(max_verify_tokens=4, min_survival=0.1)
@@ -45,7 +52,7 @@ class SchedulerTest(unittest.TestCase):
     scheduler.max_verify_tokens = 1
     self.assertEqual(scheduler.schedule(probs, [0, 0, 3]), [0, 0, 1])
 
-class VerifyTest(unittest.TestCase):
+class VerifyTest(MiniModelTest):
   def test_greedy_prefix_and_bonus(self):
     logits = torch.eye(3)
     self.assertEqual(verify_draft(logits, [0, 1]), ([0, 1, 2], 2))
@@ -53,7 +60,7 @@ class VerifyTest(unittest.TestCase):
     self.assertEqual(verify_draft(logits, [1, 2]), ([0], 0))
     self.assertEqual(verify_draft(logits, []), ([0], 0))
 
-class EngineTest(unittest.TestCase):
+class EngineTest(MiniModelTest):
   prompts = [[1, 2, 3, 4, 5], [6, 3], [8, 7, 5, 3]]
 
   def setUp(self):
@@ -202,7 +209,7 @@ class EngineTest(unittest.TestCase):
     self.assertEqual(actual, expected)
     self.assert_released(engine, num_blocks=4)
 
-class ModelTest(unittest.TestCase):
+class ModelTest(MiniModelTest):
   @torch.inference_mode()
   def test_greedy_drafts_match_teacher_forced_logits(self):
     torch.manual_seed(18)
@@ -219,7 +226,7 @@ class ModelTest(unittest.TestCase):
     torch.testing.assert_close(confidence, expected_conf, rtol=0, atol=0)
     self.assertEqual(tokens, logits.argmax(dim=-1).tolist())
 
-class TrainTest(unittest.TestCase):
+class TrainTest(MiniModelTest):
   def test_distillation_gradients_reach_all_draft_parameters(self):
     torch.manual_seed(12)
     target = QwenForCausalLM().bfloat16().eval().requires_grad_(False)

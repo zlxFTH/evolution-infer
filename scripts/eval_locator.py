@@ -12,8 +12,8 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.copy_locator import VERSION_CHOICES, create_locator, get_loss_fn
-from evo_infer.copy_locator.cache import HiddenExtractor, cache_features
-from evo_infer.copy_locator.train import evaluation_counts, load_hidden
+from train.copy_locator.cache import HiddenExtractor, cache_features
+from train.copy_locator.train import evaluation_counts, load_hidden
 from scripts.eval_common import DOMAINS, parse_locator_pairs, read_rows
 
 def evaluate_locator(

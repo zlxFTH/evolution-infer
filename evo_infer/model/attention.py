@@ -8,7 +8,7 @@ from torch.nn.attention.bias import causal_lower_right
 from ..cache.batch_cache import BatchContext, PagedCache
 from ..cache.cache import Cache
 from ..cache.kv_store import store_kvcache
-from .constant import *
+from . import constant
 from .norm import RMSNorm
 from .rope import RoPE
 
@@ -25,13 +25,25 @@ class Attention(nn.Module):
 
     self.layer_id = layer_id
 
-    self.q_proj = nn.Linear(hidden_size, num_heads * head_dim * 2, bias=False)
-    self.k_proj = nn.Linear(hidden_size, num_kv_heads * head_dim, bias=False)
-    self.v_proj = nn.Linear(hidden_size, num_kv_heads * head_dim, bias=False)
-    self.o_proj = nn.Linear(num_heads * head_dim, hidden_size, bias=False)
+    self.q_proj = nn.Linear(
+      constant.hidden_size, constant.num_heads * constant.head_dim * 2,
+      bias=False,
+    )
+    self.k_proj = nn.Linear(
+      constant.hidden_size, constant.num_kv_heads * constant.head_dim,
+      bias=False,
+    )
+    self.v_proj = nn.Linear(
+      constant.hidden_size, constant.num_kv_heads * constant.head_dim,
+      bias=False,
+    )
+    self.o_proj = nn.Linear(
+      constant.num_heads * constant.head_dim, constant.hidden_size,
+      bias=False,
+    )
 
-    self.q_norm = RMSNorm(head_dim)
-    self.k_norm = RMSNorm(head_dim)
+    self.q_norm = RMSNorm(constant.head_dim)
+    self.k_norm = RMSNorm(constant.head_dim)
     self.rope = RoPE()
 
   def forward(
@@ -42,11 +54,17 @@ class Attention(nn.Module):
     seq_len = x.shape[0]
 
     q, gate = torch.chunk(
-      self.q_proj(x).view(seq_len, num_heads, head_dim * 2), 2, dim=-1,
+      self.q_proj(x).view(
+        seq_len, constant.num_heads, constant.head_dim * 2,
+      ), 2, dim=-1,
     )
     gate = gate.reshape(seq_len, -1)
-    k = self.k_proj(x).view(seq_len, num_kv_heads, head_dim)
-    v = self.v_proj(x).view(seq_len, num_kv_heads, head_dim)
+    k = self.k_proj(x).view(
+      seq_len, constant.num_kv_heads, constant.head_dim,
+    )
+    v = self.v_proj(x).view(
+      seq_len, constant.num_kv_heads, constant.head_dim,
+    )
 
     q = self.q_norm(q)
     k = self.k_norm(k)

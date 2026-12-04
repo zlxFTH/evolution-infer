@@ -10,11 +10,13 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from ..train_utils import ROOT, save_checkpoint
-from . import BLOCK_SIZE, VERSION_CHOICES, create_locator, get_loss_fn
+from evo_infer.copy_locator import (
+  BLOCK_SIZE, VERSION_CHOICES, create_locator, get_loss_fn,
+)
+from evo_infer.copy_locator.training import Anchors, candidate_batch_cpu
+from evo_infer.copy_locator.v0 import CopyLocator as DenseLocator
+from ..utils import ROOT, save_checkpoint
 from .cache import HiddenExtractor, cache_features
-from .training import Anchors, candidate_batch_cpu
-from .v0 import CopyLocator as DenseLocator
 
 def row_turns(row):
   return row["turns"] if "turns" in row else [row]

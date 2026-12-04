@@ -4,8 +4,8 @@ from torch import nn
 from ..cache.batch_cache import BatchContext, PagedCache
 from ..cache.cache import Cache
 from ..decode.tree import build_tree_mask, build_tree_conv_idx
+from . import constant
 from .attention import Attention
-from .constant import *
 from .linear_attention import LinearAttention
 from .load import load_model
 from .mlp import MLP
@@ -15,15 +15,15 @@ class DecoderBlock(nn.Module):
   def __init__(self, id: int):
     super().__init__()
 
-    self.is_full = (id % block == 3)
+    self.is_full = (id % constant.block == 3)
     if self.is_full:
       self.self_attn = Attention(id)
     else:
       self.linear_attn = LinearAttention(id)
 
     self.mlp = MLP()
-    self.input_layernorm = RMSNorm(hidden_size)
-    self.post_attention_layernorm = RMSNorm(hidden_size)
+    self.input_layernorm = RMSNorm(constant.hidden_size)
+    self.post_attention_layernorm = RMSNorm(constant.hidden_size)
 
   def forward(
     self, positions: torch.Tensor, x: torch.Tensor,
@@ -55,11 +55,13 @@ class DecoderBlock(nn.Module):
 class Model(nn.Module):
   def __init__(self):
     super().__init__()
-    self.embed_tokens = nn.Embedding(vocab_size, hidden_size)
-    self.layers = nn.ModuleList(
-      [DecoderBlock(i) for i in range(num_hidden_layers)],
+    self.embed_tokens = nn.Embedding(
+      constant.vocab_size, constant.hidden_size,
     )
-    self.norm = RMSNorm(hidden_size)
+    self.layers = nn.ModuleList(
+      [DecoderBlock(i) for i in range(constant.num_hidden_layers)],
+    )
+    self.norm = RMSNorm(constant.hidden_size)
 
   def forward(
     self, positions: torch.Tensor, input_ids: torch.Tensor,
@@ -73,7 +75,7 @@ class Model(nn.Module):
       prefix_len = cache.seq_len if cache is not None else 0
       tree_mask = build_tree_mask(tree_parents, prefix_len, x.device)
       tree_conv_idx = build_tree_conv_idx(
-        tree_parents, linear_num_kernel - 1, x.device,
+        tree_parents, constant.linear_num_kernel - 1, x.device,
       )
     selected = {}
     for i, layer in enumerate(self.layers):
@@ -97,7 +99,9 @@ class QwenForCausalLM(nn.Module):
     torch.set_default_dtype(torch.bfloat16)
     try:
       self.model = Model()
-      self.lm_head = nn.Linear(hidden_size, vocab_size, bias=False)
+      self.lm_head = nn.Linear(
+        constant.hidden_size, constant.vocab_size, bias=False,
+      )
     finally:
       torch.set_default_dtype(prev)
     if chunked_gdn:

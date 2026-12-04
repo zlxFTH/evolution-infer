@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 
 import torch
 
-from ..model import constant
-from ..train_utils import ROOT, load_backbone
-from . import HIDDEN_LAYERS, VERSION_CHOICES
+from evo_infer.copy_locator import HIDDEN_LAYERS, VERSION_CHOICES
+from evo_infer.model import constant
+from ..utils import ROOT, load_backbone
 
 class HiddenExtractor:
   def __init__(self, model):

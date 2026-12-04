@@ -8,9 +8,9 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from ..model import constant
-from ..train_utils import ROOT, load_backbone, save_checkpoint
-from . import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
+from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
+from evo_infer.model import constant
+from .utils import ROOT, load_backbone, save_checkpoint
 
 def training_example(row):
   turns = row["turns"] if "turns" in row else [row]

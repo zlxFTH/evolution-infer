@@ -19,13 +19,13 @@ if str(ROOT) not in sys.path:
 from evo_infer.copy_locator import (
   HIDDEN_LAYERS, VERSIONS, create_locator, get_loss_fn,
 )
-from evo_infer.copy_locator import train as locator_train
-from evo_infer.copy_locator.cache import token_ids
-from evo_infer.copy_locator.train import (
+from train.copy_locator import train as locator_train
+from train.copy_locator.cache import token_ids
+from train.copy_locator.train import (
   backward_row, microbatch_size, prompt_length, sample_anchors,
 )
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
-from evo_infer.copygen.train import train_loss, training_example, validate
+from train.copygen import train_loss, training_example, validate
 
 DIMS = {"d_model": 8, "d": 8, "d_span": 4}
 

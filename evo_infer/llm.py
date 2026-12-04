@@ -1,4 +1,5 @@
-from . import LLMEngine, QwenForCausalLM
+from .engine.engine import LLMEngine
+from .model.qwen import QwenForCausalLM
 from .params import Params
 
 def _load_tokenizer(path: str):

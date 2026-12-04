@@ -1,25 +1,28 @@
 import torch
 
-from ..model.constant import *
+from ..model import constant
 
 class Cache:
   def __init__(self, max_len, device="cuda", *, dtype=torch.bfloat16):
     self.seq_len, self.is_prefill = 0, True
 
     def alloc(full, shape, buf_dtype=dtype):
-      ids = [i for i in range(num_hidden_layers) if (i % block == 3) == full]
+      ids = [
+        i for i in range(constant.num_hidden_layers)
+        if (i % constant.block == 3) == full
+      ]
       buf = torch.zeros((len(ids), *shape), dtype=buf_dtype)
-      out = [None] * num_hidden_layers
+      out = [None] * constant.num_hidden_layers
       for j in range(len(ids)):
         out[ids[j]] = buf[j]
       return buf, out
 
     with torch.device(device):
-      _, self.k_cache                  = alloc(True,  (max_len, *kv_shape))
-      _, self.v_cache                  = alloc(True,  (max_len, *kv_shape))
-      self.conv_buf,  self.conv_state  = alloc(False, conv_shape)
+      _, self.k_cache = alloc(True, (max_len, *constant.kv_shape))
+      _, self.v_cache = alloc(True, (max_len, *constant.kv_shape))
+      self.conv_buf, self.conv_state = alloc(False, constant.conv_shape)
       self.recur_buf, self.recur_state = alloc(
-        False, recur_shape, torch.float32,
+        False, constant.recur_shape, torch.float32,
       )
 
   def upd_kv_cache(self, i, k, v, *, temporary=False):
@@ -38,7 +41,7 @@ class Cache:
       return k_buf[:end], v_buf[:end]
 
   def upd_conv_cache(self, i, qkv):
-    k_len = linear_num_kernel - 1
+    k_len = constant.linear_num_kernel - 1
     self.conv_state[i].copy_(
       torch.cat([self.conv_state[i], qkv], dim=1)[:, -k_len :],
     )

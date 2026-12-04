@@ -2,13 +2,15 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from .constant import *
+from . import constant
 
 class RMSNorm(nn.Module):
-  def __init__(self, dim: int = hidden_size):
+  def __init__(self, dim: int | None = None):
     super().__init__()
 
-    self.eps = rms_norm_eps
+    if dim is None:
+      dim = constant.hidden_size
+    self.eps = constant.rms_norm_eps
     self.weight = nn.Parameter(torch.zeros(dim)) # 支持多维度
 
   def forward(self, x: torch.Tensor):
@@ -20,7 +22,7 @@ class RMSNormGated(nn.Module):
   def __init__(self, dim: int):
     super().__init__()
 
-    self.eps = rms_norm_eps
+    self.eps = constant.rms_norm_eps
     self.weight = nn.Parameter(torch.ones(dim))
 
   def forward(self, x: torch.Tensor, gate: torch.Tensor):

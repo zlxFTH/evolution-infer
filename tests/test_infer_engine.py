@@ -10,23 +10,32 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 import evo_infer.model.constant as constant
+from evo_infer.cache.batch_cache import PagedCache
+from evo_infer.cache.cache import Cache
+from evo_infer.cache.kv_store import store_kvcache
+from evo_infer.decode.spec_decode import generate_with_copy
+from evo_infer.engine.engine import LLMEngine
+from evo_infer.engine.sequence import SequenceStatus
+from evo_infer.model.qwen import QwenForCausalLM
+from evo_infer.params import Cache as CacheParams, Params, Scheduler
 
-with patch.multiple(
-  constant, hidden_size=32, intermediate_size=48, max_positions=128,
-  rotary_dim=4, num_heads=4, num_kv_heads=2, head_dim=8,
-  linear_num_kernel=4, linear_num_kq_heads=2,
-  linear_num_v_heads=6, linear_head_dim=4,
-  block=4, vocab_size=64, num_hidden_layers=4,
-  qk_dim=8, v_dim=24, conv_dim=40,
+DIMS = dict(
+  hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+  num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+  linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+  vocab_size=64, num_hidden_layers=4, qk_dim=8, v_dim=24, conv_dim=40,
   kv_shape=(2, 8), conv_shape=(40, 3), recur_shape=(6, 4, 4),
-):
-  from evo_infer import Cache, LLMEngine, PagedCache
-  from evo_infer import QwenForCausalLM, generate_with_copy
-  from evo_infer.cache.kv_store import store_kvcache
-  from evo_infer.engine.sequence import SequenceStatus
-  from evo_infer.params import Cache as CacheParams, Params, Scheduler
+)
 
-class InferEngineTest(unittest.TestCase):
+class MiniModelTest(unittest.TestCase):
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    patcher = patch.multiple(constant, **DIMS)
+    patcher.start()
+    cls.addClassCleanup(patcher.stop)
+
+class InferEngineTest(MiniModelTest):
   prompts = [list(range(1, 14)), [6, 3], list(range(15, 22)), [8, 7, 5, 3]]
 
   def setUp(self):

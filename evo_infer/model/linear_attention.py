@@ -7,7 +7,7 @@ import torch.nn.functional as F
 
 from ..cache.batch_cache import BatchContext, PagedCache
 from ..cache.cache import Cache
-from .constant import *
+from . import constant
 from .gdn import chunk_gated_delta
 from .norm import RMSNormGated
 
@@ -18,24 +18,34 @@ class LinearAttention(nn.Module):
     self.layer_id = layer_id
     self.chunked_gdn = False
 
-    self.in_proj_qkv = nn.Linear(hidden_size, conv_dim, bias=False)
-    self.in_proj_a   = nn.Linear(hidden_size, linear_num_v_heads, bias=False)
-    self.in_proj_b   = nn.Linear(hidden_size, linear_num_v_heads, bias=False)
-    self.in_proj_z   = nn.Linear(hidden_size, v_dim, bias=False)
+    self.in_proj_qkv = nn.Linear(
+      constant.hidden_size, constant.conv_dim, bias=False,
+    )
+    self.in_proj_a = nn.Linear(
+      constant.hidden_size, constant.linear_num_v_heads, bias=False,
+    )
+    self.in_proj_b = nn.Linear(
+      constant.hidden_size, constant.linear_num_v_heads, bias=False,
+    )
+    self.in_proj_z = nn.Linear(
+      constant.hidden_size, constant.v_dim, bias=False,
+    )
 
     self.conv1d = nn.Conv1d(
-      in_channels=conv_dim,
-      out_channels=conv_dim,
-      kernel_size=linear_num_kernel,
-      groups=conv_dim,
-      padding=linear_num_kernel-1,
+      in_channels=constant.conv_dim,
+      out_channels=constant.conv_dim,
+      kernel_size=constant.linear_num_kernel,
+      groups=constant.conv_dim,
+      padding=constant.linear_num_kernel - 1,
       bias=False,
     )
 
-    self.dt_bias  = nn.Parameter(torch.ones(linear_num_v_heads))
-    self.A_log    = nn.Parameter(torch.zeros(linear_num_v_heads))
-    self.norm     = RMSNormGated(linear_head_dim)
-    self.out_proj = nn.Linear(v_dim, hidden_size, bias=False)
+    self.dt_bias = nn.Parameter(torch.ones(constant.linear_num_v_heads))
+    self.A_log = nn.Parameter(torch.zeros(constant.linear_num_v_heads))
+    self.norm = RMSNormGated(constant.linear_head_dim)
+    self.out_proj = nn.Linear(
+      constant.v_dim, constant.hidden_size, bias=False,
+    )
 
   def forward(
     self, x: torch.Tensor, cache: Cache | PagedCache | None,
@@ -46,7 +56,9 @@ class LinearAttention(nn.Module):
     seq_len = x.shape[0]
 
     qkv = self.in_proj_qkv(x)
-    z = self.in_proj_z(x).view(seq_len, linear_num_v_heads, linear_head_dim)
+    z = self.in_proj_z(x).view(
+      seq_len, constant.linear_num_v_heads, constant.linear_head_dim,
+    )
     a = self.in_proj_a(x)
     b = self.in_proj_b(x)
 
@@ -55,7 +67,7 @@ class LinearAttention(nn.Module):
       qkv = self._batch_conv(qkv_t, cache, batch_ctx)
     elif tree_parents is not None:
       conv_state = (
-        qkv_t.new_zeros(conv_shape)
+        qkv_t.new_zeros(constant.conv_shape)
         if cache is None else cache.conv_state[self.layer_id]
       )
       all_qkv = torch.cat([conv_state, qkv_t], dim=1)
@@ -73,13 +85,15 @@ class LinearAttention(nn.Module):
       window = torch.cat([cache.conv_state[self.layer_id], qkv_t], dim=1)
       cache.upd_conv_cache(self.layer_id, qkv_t)
       qkv = F.silu(
-        F.conv1d(window, self.conv1d.weight, groups=conv_dim),
+        F.conv1d(window, self.conv1d.weight, groups=constant.conv_dim),
       ).transpose(0, 1)
 
-    q, k, v = torch.split(qkv, [qk_dim, qk_dim, v_dim], dim=-1)
-    q = q.reshape(seq_len, linear_num_kq_heads, -1)
-    k = k.reshape(seq_len, linear_num_kq_heads, -1)
-    v = v.reshape(seq_len, linear_num_v_heads, -1)
+    q, k, v = torch.split(
+      qkv, [constant.qk_dim, constant.qk_dim, constant.v_dim], dim=-1,
+    )
+    q = q.reshape(seq_len, constant.linear_num_kq_heads, -1)
+    k = k.reshape(seq_len, constant.linear_num_kq_heads, -1)
+    v = v.reshape(seq_len, constant.linear_num_v_heads, -1)
 
     # 原地复制，不是拼接
     q = q.repeat_interleave(3, dim=1)
@@ -87,7 +101,8 @@ class LinearAttention(nn.Module):
 
     # 下面全部用 float32
     q = (
-      F.normalize(q.float(), p=2, dim=-1, eps=1e-6) * (linear_head_dim ** -0.5)
+      F.normalize(q.float(), p=2, dim=-1, eps=1e-6)
+      * (constant.linear_head_dim ** -0.5)
     )
     k = F.normalize(k.float(), p=2, dim=-1, eps=1e-6)
     v = v.float()
@@ -107,7 +122,9 @@ class LinearAttention(nn.Module):
         states[slot].copy_(state)
     else:
       state = (
-        torch.zeros(recur_shape, dtype=torch.float32, device=x.device)
+        torch.zeros(
+          constant.recur_shape, dtype=torch.float32, device=x.device,
+        )
         if cache is None else cache.recur_state[self.layer_id]
       )
       out, state = self._recur(q, k, v, g, beta, state, tree_parents)
@@ -116,7 +133,8 @@ class LinearAttention(nn.Module):
 
     out = out.to(x.dtype)
     out = self.norm(
-      out.reshape(-1, linear_head_dim), z.reshape(-1, linear_head_dim),
+      out.reshape(-1, constant.linear_head_dim),
+      z.reshape(-1, constant.linear_head_dim),
     )
     return self.out_proj(out.reshape(seq_len, -1))
 
@@ -134,7 +152,7 @@ class LinearAttention(nn.Module):
       else:
         window = torch.cat((state, qkv_i), dim=1)
         out[:, start:end] = F.conv1d(
-          window, self.conv1d.weight, groups=conv_dim,
+          window, self.conv1d.weight, groups=constant.conv_dim,
         )
       state.copy_(window[:, window.size(-1) - width:])
     return F.silu(out).transpose(0, 1)

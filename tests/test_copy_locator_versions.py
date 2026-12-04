@@ -15,8 +15,9 @@ if str(ROOT) not in sys.path:
 
 from evo_infer.copy_locator import (
   BLOCK_SIZE, HIDDEN_LAYERS, VERSIONS, CopyLocator, create_locator,
-  generate_copy_locator, get_loss_fn, summarize_blocks, train, v3,
+  generate_copy_locator, get_loss_fn, summarize_blocks, v3,
 )
+from train.copy_locator import train
 from evo_infer.copy_locator.common import (
   MIN_COPY, FeatureEncoder, StageTracker, StartIndex, right_window_mean,
 )

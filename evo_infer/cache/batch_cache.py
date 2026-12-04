@@ -2,9 +2,7 @@ from dataclasses import dataclass
 
 import torch
 
-from ..model.constant import (
-  block, conv_shape, kv_shape, num_hidden_layers, recur_shape,
-)
+from ..model import constant
 
 @dataclass(slots=True)
 class BatchContext:
@@ -26,21 +24,24 @@ class PagedCache:
     self.block_size = block_size
 
     def alloc(full, shape, dtype):
-      ids = [i for i in range(num_hidden_layers) if (i % block == 3) == full]
+      ids = [
+        i for i in range(constant.num_hidden_layers)
+        if (i % constant.block == 3) == full
+      ]
       buf = torch.empty((len(ids), *shape), dtype=dtype, device=device)
-      layers = [None] * num_hidden_layers
+      layers = [None] * constant.num_hidden_layers
       for j, i in enumerate(ids):
         layers[i] = buf[j]
       return buf, layers
 
-    paged_shape = (num_blocks, block_size, *kv_shape)
+    paged_shape = (num_blocks, block_size, *constant.kv_shape)
     _, self.k_cache = alloc(True, paged_shape, dtype)
     _, self.v_cache = alloc(True, paged_shape, dtype)
     self.conv_buf, self.conv_state = alloc(
-      False, (max_num_seqs, *conv_shape), dtype,
+      False, (max_num_seqs, *constant.conv_shape), dtype,
     )
     self.recur_buf, self.recur_state = alloc(
-      False, (max_num_seqs, *recur_shape), torch.float32,
+      False, (max_num_seqs, *constant.recur_shape), torch.float32,
     )
 
   def reset_gdn_slot(self, slot):

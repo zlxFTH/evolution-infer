@@ -2,7 +2,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from ..model.constant import *
+from ..model import constant
 
 def mlp(in_dim, mid_dim, out_dim, dropout):
   return nn.Sequential(
@@ -13,8 +13,10 @@ def mlp(in_dim, mid_dim, out_dim, dropout):
   )
 
 class CopyGenHeads(nn.Module):
-  def __init__(self, dim=hidden_size, dropout=0.1):
+  def __init__(self, dim=None, dropout=0.1):
     super().__init__()
+    if dim is None:
+      dim = constant.hidden_size
     in_dim = dim + 1
     self.ln = nn.LayerNorm(in_dim)
     self.trigger_head = mlp(in_dim, dim, 2, dropout)

@@ -8,8 +8,8 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from ..train_utils import ROOT, load_backbone, save_checkpoint
-from . import DSparkConfig, DSparkModel
+from evo_infer.dspark import DSparkConfig, DSparkModel
+from .utils import ROOT, load_backbone, save_checkpoint
 
 def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, cfg):
   draft_logits = draft_logits.float()

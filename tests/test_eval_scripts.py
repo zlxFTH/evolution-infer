@@ -16,8 +16,8 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.copy_locator import BLOCK_SIZE, HIDDEN_LAYERS, create_locator
-from evo_infer.copy_locator.cache import token_ids
-from evo_infer.copy_locator.train import sample_anchors
+from train.copy_locator.cache import token_ids
+from train.copy_locator.train import sample_anchors
 from scripts import bench_all
 from scripts.bench_all import extract_eval_prompt, sample_rows
 from scripts.eval_common import DOMAINS, MAX_TOKENS
@@ -89,7 +89,7 @@ class EvaluateLocatorTest(unittest.TestCase):
 
     with (
       TemporaryDirectory() as tmp,
-      patch("evo_infer.copy_locator.train.sample_anchors", side_effect=sample),
+      patch("train.copy_locator.train.sample_anchors", side_effect=sample),
       patch.object(locator, "new_session", side_effect=new_session),
       patch.object(locator, "predict_end", side_effect=predict_end),
       patch.object(locator, "start_blocks", side_effect=start_blocks),
