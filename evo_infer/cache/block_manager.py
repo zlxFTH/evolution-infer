@@ -7,20 +7,20 @@ from ..engine.sequence import Sequence
 from ..params import Params
 
 def auto_num_blocks(params: Params) -> int:
-  device = params.runtime.device
-  dtype  = params.runtime.dtype
+  device     = params.runtime.device
+  dtype      = params.runtime.dtype
   block_size = params.cache.block_size
-  m = params.model
+  m          = params.model
 
   assert device.type == "cuda"
 
   free, total = torch.cuda.mem_get_info(device)
   num_full = m.num_hidden_layers // m.block
-  num_gdn = m.num_hidden_layers - num_full
+  num_gdn  = m.num_hidden_layers - num_full
 
   gdn_bytes = num_gdn * params.scheduler.max_num_seqs * (
     math.prod(m.conv_shape) * dtype.itemsize
-    + math.prod(m.recur_shape) * 4
+    + math.prod(m.recur_shape) * torch.float32.itemsize
   )
   block_bytes = (
     2 * num_full * block_size * math.prod(m.kv_shape)
