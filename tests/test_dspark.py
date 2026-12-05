@@ -156,7 +156,7 @@ class EngineTest(unittest.TestCase):
     ):
       self.assertEqual(engine.step(), [])
     self.assertEqual([
-      (c.kwargs["batch_ctx"].seqlens_q, c.kwargs["logits_to_keep"])
+      (c.kwargs["batch_ctx"].q_lens, c.kwargs["logits_to_keep"])
       for c in forward.call_args_list
     ], [([3, 5, 1], 0), ([2], 1)])
     restore.assert_called_once()

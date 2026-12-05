@@ -8,6 +8,6 @@ BACKENDS = {
 }
 
 def paged_attention(q, k, v, k_cache, v_cache, ctx, backend):
-  store_kvcache(k, v, k_cache, v_cache, ctx.slot_mapping)
+  store_kvcache(k, v, k_cache, v_cache, ctx.kv_slots)
   assert backend in BACKENDS
   return BACKENDS[backend](q, k, v, k_cache, v_cache, ctx)

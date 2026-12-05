@@ -112,7 +112,7 @@ class QwenForCausalLM(nn.Module):
     if hidden_layers:
       hidden, selected = hidden
     if batch_ctx is not None and logits_to_keep == 1:
-      last = [end - 1 for end in batch_ctx.cu_seqlens_q[1:]]
+      last = [end - 1 for end in batch_ctx.q_offsets[1:]]
       logits = self.lm_head(hidden[last])
     else:
       logits = self.lm_head(

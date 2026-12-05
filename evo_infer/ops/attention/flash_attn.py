@@ -10,12 +10,12 @@ def _block_table(block_tables, device):
 def paged_attention(q, k, v, k_cache, v_cache, ctx):
   from flash_attn import flash_attn_varlen_func, flash_attn_with_kvcache
 
-  max_q = max(ctx.seqlens_q)
-  max_k = max(ctx.context_lens)
+  max_q = max(ctx.q_lens)
+  max_k = max(ctx.kv_lens)
 
-  if ctx.is_prefill and ctx.seqlens_q == ctx.context_lens:
+  if ctx.is_prefill and ctx.q_lens == ctx.kv_lens:
     cu_q = torch.tensor(
-      ctx.cu_seqlens_q, dtype=torch.int32, device=q.device,
+      ctx.q_offsets, dtype=torch.int32, device=q.device,
     )
     return flash_attn_varlen_func(
       q, k, v, cu_q, cu_q, max_q, max_q, causal=True,
@@ -23,7 +23,7 @@ def paged_attention(q, k, v, k_cache, v_cache, ctx):
 
   if not ctx.is_prefill and max_q == 1:
     seqlens = torch.tensor(
-      ctx.context_lens, dtype=torch.int32, device=q.device,
+      ctx.kv_lens, dtype=torch.int32, device=q.device,
     )
     table = _block_table(ctx.block_tables, q.device)
     return flash_attn_with_kvcache(
@@ -31,9 +31,9 @@ def paged_attention(q, k, v, k_cache, v_cache, ctx):
       block_table=table, causal=True,
     ).squeeze(1)
 
-  cu_q = torch.tensor(ctx.cu_seqlens_q, dtype=torch.int32, device=q.device)
+  cu_q = torch.tensor(ctx.q_offsets, dtype=torch.int32, device=q.device)
   cu_k = torch.tensor(
-    list(accumulate(ctx.context_lens, initial=0)),
+    list(accumulate(ctx.kv_lens, initial=0)),
     dtype=torch.int32, device=q.device,
   )
   table = _block_table(ctx.block_tables, q.device)

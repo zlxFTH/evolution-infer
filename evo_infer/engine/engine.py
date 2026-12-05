@@ -93,13 +93,13 @@ class LLMEngine:
     )
     if not layers:
       logits, hidden = out
-      return logits, hidden, {}, ctx.cu_seqlens_q
+      return logits, hidden, {}, ctx.q_offsets
     if need_hidden:
       logits, hidden, selected = out
     else:
       logits, selected = out
       hidden = None
-    return logits, hidden, dict(zip(layers, selected)), ctx.cu_seqlens_q
+    return logits, hidden, dict(zip(layers, selected)), ctx.q_offsets
 
   def _prefill(self, seqs):
     logits, hidden, by_layer, offsets = self._forward(seqs, True, 1)
@@ -201,7 +201,7 @@ class LLMEngine:
       # Intermediate prefill chunks do not emit tokens.
       tokens = [
         logits[i].argmax().item() if end == seq.num_tokens else None
-        for i, (seq, end) in enumerate(zip(seqs, ctx.context_lens))
+        for i, (seq, end) in enumerate(zip(seqs, ctx.kv_lens))
       ]
       self.scheduler.postprocess(seqs, tokens, is_prefill)
     elif is_prefill:

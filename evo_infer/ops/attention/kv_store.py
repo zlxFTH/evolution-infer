@@ -34,7 +34,7 @@ def _store_kernel(cache_shape, k_dtype, v_dtype):
 
   return kernel()
 
-def store_kvcache(key, value, k_cache, v_cache, slot_mapping):
+def store_kvcache(key, value, k_cache, v_cache, kv_slots):
   k_flat, v_flat = k_cache.flatten(0, 1), v_cache.flatten(0, 1)
   if key.is_cuda and key.size(0):
     kernel = _store_kernel(
@@ -44,11 +44,11 @@ def store_kvcache(key, value, k_cache, v_cache, slot_mapping):
     if kernel is not None:
       kernel(
         key.to(k_flat.dtype).contiguous(), value.to(v_flat.dtype).contiguous(),
-        k_flat, v_flat, slot_mapping.contiguous(),
+        k_flat, v_flat, kv_slots.contiguous(),
       )
       return
 
-  valid = slot_mapping >= 0
-  slots = slot_mapping[valid]
+  valid = kv_slots >= 0
+  slots = kv_slots[valid]
   k_flat[slots] = key[valid].to(k_flat.dtype)
   v_flat[slots] = value[valid].to(v_flat.dtype)

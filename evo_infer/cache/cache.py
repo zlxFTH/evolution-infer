@@ -5,10 +5,10 @@ import torch
 @dataclass(slots=True)
 class BatchContext:
   is_prefill  : bool
-  cu_seqlens_q: list[int]
-  seqlens_q   : list[int]
-  context_lens: list[int]
-  slot_mapping: torch.Tensor
+  q_offsets   : list[int]
+  q_lens      : list[int]
+  kv_lens     : list[int]
+  kv_slots    : torch.Tensor
   block_tables: list[list[int]]
   gdn_ids     : list[int]
 
@@ -48,16 +48,6 @@ class PagedCache:
   def reset_gdn(self, gdn_id):
     self.conv_buf[:, gdn_id].zero_()
     self.recur_buf[:, gdn_id].zero_()
-
-  def gather_kv(self, layer_id, block_table, ctx_len):
-    k, v = self.k_cache[layer_id], self.v_cache[layer_id]
-    block_size = self.params.cache.block_size
-    pages = (ctx_len + block_size - 1) // block_size
-    ids = torch.tensor(block_table[:pages], dtype=torch.long, device=k.device)
-    return (
-      k.index_select(0, ids).flatten(0, 1)[:ctx_len],
-      v.index_select(0, ids).flatten(0, 1)[:ctx_len],
-    )
 
   def snapshot_gdn(self, gdn_ids):
     return self.conv_buf[:, gdn_ids], self.recur_buf[:, gdn_ids]

@@ -76,8 +76,8 @@ class AttnOpsTest(unittest.TestCase):
     for n in q_lens:
       cu.append(cu[-1] + n)
     ctx = BatchContext(
-      is_prefill=is_prefill, cu_seqlens_q=cu, seqlens_q=list(q_lens),
-      context_lens=list(ctx_lens), slot_mapping=torch.cat(slots),
+      is_prefill=is_prefill, q_offsets=cu, q_lens=list(q_lens),
+      kv_lens=list(ctx_lens), kv_slots=torch.cat(slots),
       block_tables=tables, gdn_ids=list(range(len(q_lens))),
     )
     return {
@@ -117,7 +117,7 @@ class AttnOpsTest(unittest.TestCase):
         out = self.dispatch(c)
         self.assertEqual(out.shape, c['q'].shape)
         for i, (q_len, ctx_len) in enumerate(zip(q_lens, ctx_lens)):
-          start = c['ctx'].cu_seqlens_q[i]
+          start = c['ctx'].q_offsets[i]
           end = start + q_len
           expect = self.reference(
             c['q'][start:end], c['keys'][i], c['values'][i],
@@ -206,8 +206,8 @@ class AttnOpsTest(unittest.TestCase):
     positions = torch.arange(5)
     x = torch.randn(5, cfg.hidden_size)
     ctx = BatchContext(
-      is_prefill=True, cu_seqlens_q=[0, 3, 5], seqlens_q=[3, 2],
-      context_lens=[3, 2], slot_mapping=torch.tensor([0, 1, 2, 4, 5]),
+      is_prefill=True, q_offsets=[0, 3, 5], q_lens=[3, 2],
+      kv_lens=[3, 2], kv_slots=torch.tensor([0, 1, 2, 4, 5]),
       block_tables=[[0], [1]], gdn_ids=[0, 1],
     )
     cache = PagedCache(2, params)

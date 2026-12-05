@@ -129,7 +129,7 @@ class InferEngineTest(unittest.TestCase):
     forward = self.model.forward
 
     def record(positions, ids, cache, *, batch_ctx, logits_to_keep):
-      batches.append((batch_ctx.is_prefill, batch_ctx.seqlens_q))
+      batches.append((batch_ctx.is_prefill, batch_ctx.q_lens))
       return forward(
         positions, ids, cache, batch_ctx=batch_ctx,
         logits_to_keep=logits_to_keep,
@@ -225,7 +225,7 @@ class InferEngineTest(unittest.TestCase):
       self.assertTrue(torch.equal(buf[:, slots], original[:, slots]))
       self.assertTrue(torch.equal(buf[:, 1], torch.ones_like(buf[:, 1])))
 
-  def test_store_ignores_padding_and_gather_respects_block_order(self):
+  def test_store_writes_slots_and_ignores_padding(self):
     devices = ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
     for device in devices:
       with self.subTest(device=device):
@@ -236,8 +236,9 @@ class InferEngineTest(unittest.TestCase):
         key = torch.arange(6, device=device)[:, None, None].expand(6, 2, 8)
         slots = torch.tensor([8, 9, -1, 10, 11, 0], device=device)
         store_kvcache(key, key + 1, k, v, slots)
-        keys, values = cache.gather_kv(3, [2, 0, 1], 5)
         valid = slots >= 0
+        keys = k.flatten(0, 1)[slots[valid]]
+        values = v.flatten(0, 1)[slots[valid]]
         self.assertTrue(torch.equal(keys, key[valid].to(k.dtype)))
         self.assertTrue(torch.equal(values, (key[valid] + 1).to(v.dtype)))
         self.assertEqual(k[1].count_nonzero().item(), 0)
