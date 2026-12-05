@@ -8,6 +8,7 @@ class Runtime:
   max_gen_tokens: int          = 16384
   max_tot_tokens: int          = 16384
   dtype         : torch.dtype  = torch.bfloat16
+  attn_backend  : str          = 'pytorch'
 
   def __post_init__(self):
     self.device = torch.device(self.device)

@@ -1,21 +1,10 @@
-from itertools import pairwise
-
 import torch
 from torch import nn
-import torch.nn.functional as F
-from torch.nn.attention.bias import causal_lower_right
 
-from ..cache.kv_store import store_kvcache
+from ..ops.attention import paged_attention, pytorch
 from ..params import Model
 from .norm import RMSNorm
 from .rope import RoPE
-
-def _sdpa(q, k, v, mask, is_causal=False):
-  q, k, v = (t.transpose(0, 1).unsqueeze(0) for t in (q, k, v))
-  out = F.scaled_dot_product_attention(
-    q, k, v, attn_mask=mask, is_causal=is_causal, enable_gqa=True,
-  )
-  return out.squeeze(0).transpose(0, 1)
 
 class Attention(nn.Module):
   def __init__(self, layer_id, cfg=None):
@@ -69,20 +58,10 @@ class Attention(nn.Module):
     q, k = self.rope(positions, q, k)
 
     if batch_ctx is not None:
-      out = self._paged_attention(q, k, v, cache, batch_ctx)
+      out = paged_attention(
+        q, k, v, cache.k_cache[self.layer_id], cache.v_cache[self.layer_id],
+        batch_ctx, backend=cache.params.runtime.attn_backend,
+      )
     else:
-      out = _sdpa(q, k, v, None, is_causal=True)
+      out = pytorch.attention(q, k, v, is_causal=True)
     return self.o_proj(out.reshape(seq_len, -1) * torch.sigmoid(gate))
-
-  def _paged_attention(self, q, k, v, cache, ctx):
-    layer = self.layer_id
-    store_kvcache(
-      k, v, cache.k_cache[layer], cache.v_cache[layer], ctx.slot_mapping,
-    )
-    out = torch.empty_like(q)
-    for i, (start, end) in enumerate(pairwise(ctx.cu_seqlens_q)):
-      q_len, ctx_len = end - start, ctx.context_lens[i]
-      k_i, v_i = cache.gather_kv(layer, ctx.block_tables[i], ctx_len)
-      mask = causal_lower_right(q_len, ctx_len) if q_len > 1 else None
-      out[start:end] = _sdpa(q[start:end], k_i, v_i, mask)
-    return out

@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from evo_infer.cache.block_manager import BlockManager, auto_num_blocks
 from evo_infer.cache.cache import PagedCache
-from evo_infer.cache.kv_store import store_kvcache
+from evo_infer.ops.attention.kv_store import store_kvcache
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence, SequenceStatus
 from evo_infer.model.qwen import QwenForCausalLM
