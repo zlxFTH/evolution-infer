@@ -3,6 +3,7 @@ from torch import nn
 import torch.nn.functional as F
 
 from ..params import Model
+from .session import CopyGenSession
 
 def mlp(in_dim, mid_dim, out_dim, dropout):
   return nn.Sequential(
@@ -13,6 +14,8 @@ def mlp(in_dim, mid_dim, out_dim, dropout):
   )
 
 class CopyGenHeads(nn.Module):
+  need_final_hidden = True
+
   def __init__(self, dim=None, dropout=0.1):
     super().__init__()
     if dim is None:
@@ -36,3 +39,12 @@ class CopyGenHeads(nn.Module):
   def forward(self, hidden, match_len):
     feat = self.features(hidden, match_len)
     return self.trigger_head(feat), self.log_length(feat)
+
+  def new_session(
+    self, prompt_ids, max_new_tokens=None, cot_end_ids=(),
+    trigger_threshold=0.5,
+  ):
+    return CopyGenSession(
+      self, prompt_ids, cot_end_ids=cot_end_ids,
+      trigger_threshold=trigger_threshold,
+    )

@@ -13,8 +13,7 @@ __all__ = [
 ]
 
 def _version_module(version):
-  if version not in VERSION_CHOICES:
-    raise ValueError(f"Unknown copy locator version: {version!r}")
+  assert version in VERSION_CHOICES
   module = "v3" if version in _V3_WINDOWS else version
   return import_module(f".{module}", __name__)
 

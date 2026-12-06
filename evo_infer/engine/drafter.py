@@ -1,10 +1,7 @@
-import math
-from collections import deque
-
 import torch
 
 from .. import copy_locator
-from ..copygen import MIN_COPY, MIN_MATCH, SuffixMatcher
+from ..copygen import MIN_COPY
 from ..dspark.scheduler import ConfidenceScheduler
 
 def _reserve(seq, extra, budget, block_manager):
@@ -18,77 +15,28 @@ def _reserve(seq, extra, budget, block_manager):
     budget -= len(extra)
   return extra, budget
 
-class _CopyGenState:
-  min_copy = MIN_COPY
-
-  def __init__(
-    self, heads, prompt_ids, cot_end_ids=(), trigger_threshold=0.5,
-  ):
-    self.heads = heads
-    self.prompt_len = len(prompt_ids)
-    self.matcher = SuffixMatcher(prompt_ids, seg=0)
-    self.ends = (
-      (cot_end_ids,) if isinstance(cot_end_ids, int) else tuple(cot_end_ids)
-    )
-    self.tail = deque(maxlen=len(self.ends))
-    self.stage = 1 if self.ends else 2
-    self.threshold = trigger_threshold
-    self.last_hidden = None
-
-  def commit(self, ids, hidden, start):
-    for tok in ids[max(0, self.prompt_len - start):]:
-      self.matcher.append(tok, self.stage)
-      if self.stage == 1:
-        self.tail.append(tok)
-        if tuple(self.tail) == self.ends:
-          self.stage = 2
-    self.last_hidden = hidden
-
-  def propose(self, history, next_id, budget):
-    matcher = self.matcher
-    if matcher.longest < MIN_MATCH:
-      return []
-    starts = [s for s in matcher.candidates() if matcher.tokens[s] == next_id]
-    if not starts:
-      starts = matcher.fallback(next_id)
-    if not starts:
-      return []
-    feat = self.heads.features(self.last_hidden, matcher.longest)
-    prob = torch.softmax(self.heads.trigger_head(feat).float(), -1)[..., 1]
-    if prob.item() < self.threshold:
-      return []
-    log_len = self.heads.log_length(feat).item()
-    length = budget if log_len >= math.log(budget) else max(
-      1, math.floor(math.exp(log_len)),
-    )
-    return matcher.slice_draft(starts[0], min(length, budget))
-
 class CopyDrafter:
   def __init__(self, model):
     self.model = model
-    self.is_locator = hasattr(model, "new_session")
-    self.need_final_hidden = not self.is_locator
+    self.need_final_hidden = getattr(model, "need_final_hidden", False)
     self.states = {}
 
   @property
   def hidden_layers(self):
-    return copy_locator.HIDDEN_LAYERS if self.is_locator else ()
+    return () if self.need_final_hidden else copy_locator.HIDDEN_LAYERS
 
   def commit(self, seq, hidden, by_layer, start, end):
     if seq.seq_id not in self.states:
-      self.states[seq.seq_id] = (
-        self.model.new_session(seq.token_ids, seq.max_gen_tokens)
-        if self.is_locator else _CopyGenState(self.model, seq.token_ids)
+      self.states[seq.seq_id] = self.model.new_session(
+        seq.token_ids, seq.max_gen_tokens,
       )
     cached = seq.num_cached_tokens
     ids = seq.token_ids[cached:cached + end - start]
-    state = self.states[seq.seq_id]
-    if self.is_locator:
-      state.commit(
-        ids, tuple(by_layer[i][start:end] for i in self.hidden_layers),
-      )
-    else:
-      state.commit(ids, hidden[end - 1], cached)
+    feat = (
+      hidden[end - 1] if self.need_final_hidden
+      else tuple(by_layer[i][start:end] for i in self.hidden_layers)
+    )
+    self.states[seq.seq_id].commit(ids, feat)
 
   def propose(self, seqs, budget, block_manager):
     extras = {}
@@ -96,11 +44,7 @@ class CopyDrafter:
       state = self.states[seq.seq_id]
       last = seq.token_ids[-1]
       remaining = seq.max_gen_tokens - seq.num_gen_tokens
-      draft = (
-        state.propose(seq.token_ids[:-1], None, last, remaining)
-        if self.is_locator
-        else state.propose(seq.token_ids[:-1], last, remaining)
-      )
+      draft = state.propose(seq.token_ids[:-1], None, last, remaining)
       min_copy = getattr(
         state, "min_copy", getattr(self.model, "min_copy", MIN_COPY),
       )
@@ -121,8 +65,10 @@ class CopyDrafter:
     self.states.pop(seq_id, None)
 
 class DSparkDrafter:
-  def __init__(self, model):
+  def __init__(self, model, lm_head, device):
     self.model = model
+    self.lm_head = lm_head
+    self.device = device
     self.conf_scheduler = ConfidenceScheduler()
     self.need_final_hidden = False
     self.anchor_hiddens = {}
@@ -136,13 +82,13 @@ class DSparkDrafter:
       by_layer[i][end - 1].clone() for i in self.hidden_layers
     )
 
-  def propose(self, seqs, lm_head, budget, block_manager, device):
+  def propose(self, seqs, budget, block_manager):
     layers = zip(*(self.anchor_hiddens[seq.seq_id] for seq in seqs))
     hiddens = tuple(torch.stack(layer) for layer in layers)
     tokens = torch.tensor(
-      [seq.token_ids[-1] for seq in seqs], device=device,
+      [seq.token_ids[-1] for seq in seqs], device=self.device,
     )
-    drafts, conf_probs = self.model.draft(hiddens, tokens, lm_head)
+    drafts, conf_probs = self.model.draft(hiddens, tokens, self.lm_head)
     max_lens = [
       seq.max_gen_tokens - seq.num_gen_tokens - 1 for seq in seqs
     ]

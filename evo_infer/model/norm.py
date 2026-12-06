@@ -1,7 +1,7 @@
 import torch
 from torch import nn
-import torch.nn.functional as F
 
+from ..ops.norm import rms_norm, rms_norm_gated
 from ..params import Model
 
 class RMSNorm(nn.Module):
@@ -14,9 +14,7 @@ class RMSNorm(nn.Module):
     self.weight = nn.Parameter(torch.zeros(dim)) # 支持多维度
 
   def forward(self, x):
-    xx = x.float()
-    rms = torch.rsqrt(xx.pow(2).mean(dim=-1, keepdim=True) + self.eps)
-    return (xx * rms * (1.0 + self.weight.float())).to(x.dtype)
+    return rms_norm(x, self.weight, self.eps)
 
 class RMSNormGated(nn.Module):
   def __init__(self, dim, eps=None):
@@ -26,7 +24,4 @@ class RMSNormGated(nn.Module):
     self.weight = nn.Parameter(torch.ones(dim))
 
   def forward(self, x, gate):
-    xx = x.float()
-    rms = torch.rsqrt(xx.pow(2).mean(dim=-1, keepdim=True) + self.eps)
-    out = (xx * rms).to(x.dtype) * self.weight
-    return (out * F.silu(gate.float())).to(x.dtype)
+    return rms_norm_gated(x, gate, self.weight, self.eps)

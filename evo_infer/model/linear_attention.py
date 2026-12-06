@@ -1,11 +1,10 @@
-from itertools import pairwise
-
 import torch
 from torch import nn
 import torch.nn.functional as F
 
+from ..ops.gdn import batch_causal_conv1d, batch_gated_delta
+from ..ops.gdn import gated_delta_recur
 from ..params import Model
-from .gdn import chunk_gated_delta
 from .norm import RMSNormGated
 
 class LinearAttention(nn.Module):
@@ -62,7 +61,10 @@ class LinearAttention(nn.Module):
 
     qkv_t = qkv.transpose(0, 1)
     if batch_ctx is not None:
-      qkv = self._batch_conv(qkv_t, cache, batch_ctx)
+      qkv = batch_causal_conv1d(
+        qkv_t, self.conv1d.weight, cache.conv_state[self.layer_id],
+        batch_ctx, cache.params.runtime.gdn_backend,
+      )
     else:
       qkv = F.silu(self.conv1d(qkv_t)[:, : seq_len]).transpose(0, 1)
 
@@ -74,8 +76,9 @@ class LinearAttention(nn.Module):
     v = v.reshape(seq_len, self.cfg.linear_num_v_heads, -1)
 
     # 原地复制，不是拼接
-    q = q.repeat_interleave(3, dim=1)
-    k = k.repeat_interleave(3, dim=1)
+    repeat = self.cfg.linear_num_v_heads // self.cfg.linear_num_kq_heads
+    q = q.repeat_interleave(repeat, dim=1)
+    k = k.repeat_interleave(repeat, dim=1)
 
     # 下面全部用 float32
     q = (
@@ -89,20 +92,17 @@ class LinearAttention(nn.Module):
     g = -self.A_log.float().exp() * F.softplus(a.float() + self.dt_bias)
 
     if batch_ctx is not None:
-      out = torch.empty_like(v)
-      states = cache.recur_state[self.layer_id]
-      for i, (start, end) in enumerate(pairwise(batch_ctx.q_offsets)):
-        span = slice(start, end)
-        gdn_id = batch_ctx.gdn_ids[i]
-        out[span], state = self._recur(
-          q[span], k[span], v[span], g[span], beta[span], states[gdn_id],
-        )
-        states[gdn_id].copy_(state)
+      out = batch_gated_delta(
+        q, k, v, g, beta, cache.recur_state[self.layer_id], batch_ctx,
+        cache.params.runtime.gdn_backend, chunked=self.chunked_gdn,
+      )
     else:
       state = torch.zeros(
         self.cfg.recur_shape, dtype=torch.float32, device=x.device,
       )
-      out, state = self._recur(q, k, v, g, beta, state)
+      out, state = gated_delta_recur(
+        q, k, v, g, beta, state, chunked=self.chunked_gdn,
+      )
 
     out = out.to(x.dtype)
     out = self.norm(
@@ -110,40 +110,3 @@ class LinearAttention(nn.Module):
       z.reshape(-1, self.cfg.linear_head_dim),
     )
     return self.out_proj(out.reshape(seq_len, -1))
-
-  def _batch_conv(self, qkv, cache, ctx):
-    out = torch.empty_like(qkv)
-    states = cache.conv_state[self.layer_id]
-    width = states.size(-1)
-    for i, (start, end) in enumerate(pairwise(ctx.q_offsets)):
-      q_len = end - start
-      qkv_i = qkv[:, start:end]
-      state = states[ctx.gdn_ids[i]]
-      if ctx.kv_lens[i] == q_len:
-        out[:, start:end] = self.conv1d(qkv_i)[:, :q_len]
-        window = F.pad(qkv_i, (width - q_len, 0)) if q_len < width else qkv_i
-      else:
-        window = torch.cat((state, qkv_i), dim=1)
-        out[:, start:end] = F.conv1d(
-          window, self.conv1d.weight, groups=self.cfg.conv_dim,
-        )
-      state.copy_(window[:, window.size(-1) - width:])
-    return F.silu(out).transpose(0, 1)
-
-  def _recur(self, q, k, v, g, beta, state):
-    if self.chunked_gdn and len(q) >= 8:
-      return chunk_gated_delta(q, k, v, g, beta, state)
-    out = torch.zeros_like(v)
-
-    def step(t, st):
-      kt = k[t][:, :, None]
-      st = st * g[t].exp()[:, None, None]
-      kv_mem = (st * kt).sum(dim=1)
-      delta = (v[t] - kv_mem) * beta[t][:, None]
-      st = st + kt * delta[:, None, :]
-      out[t] = (st * q[t][:, :, None]).sum(dim=1)
-      return st
-
-    for t in range(len(q)):
-      state = step(t, state)
-    return out, state

@@ -47,7 +47,6 @@ class Scheduler:
         self.preempt(seq)
         break
       seq.num_scheduled_tokens = 1
-      seq.is_prefill = False
       blocks.may_append(seq, 1)
       batch.append(seq)
     self.running.extendleft(reversed(batch))
@@ -56,7 +55,6 @@ class Scheduler:
   def preempt(self, seq):
     # The caller popped the request; its history will be replayed on admission.
     seq.status = SequenceStatus.WAITING
-    seq.is_prefill = True
     self.block_manager.dealloc(seq)
     self.waiting.appendleft(seq)
 

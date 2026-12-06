@@ -22,7 +22,6 @@ class Sequence:
     self.num_scheduled_tokens = 0
     self.block_table          = []
     self.gdn_id               = -1
-    self.is_prefill           = True
 
   @property
   def num_tokens(self):

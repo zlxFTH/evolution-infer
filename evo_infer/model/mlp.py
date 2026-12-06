@@ -1,6 +1,6 @@
 from torch import nn
-import torch.nn.functional as F
 
+from ..ops.activation import silu_and_mul
 from ..params import Model
 
 class MLP(nn.Module):
@@ -20,4 +20,4 @@ class MLP(nn.Module):
 
   def forward(self, x):
     # SwiGLU: down(silu(gate(x)) * up(x))
-    return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
+    return self.down_proj(silu_and_mul(self.gate_proj(x), self.up_proj(x)))

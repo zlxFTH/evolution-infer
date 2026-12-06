@@ -184,7 +184,7 @@ class AttnOpsTest(unittest.TestCase):
 
   def test_unimplemented_and_unknown_backend(self):
     c = self.make_case([3], [3], is_prefill=True)
-    with self.assertRaises(NotImplementedError):
+    with self.assertRaises(AssertionError):
       self.dispatch(c, backend='my_attn')
     with self.assertRaises(AssertionError):
       self.dispatch(c, backend='bogus')
@@ -226,7 +226,7 @@ class AttnOpsTest(unittest.TestCase):
     self.assertEqual(stub_out.count_nonzero().item(), 0)
 
     cache.params.runtime.attn_backend = 'my_attn'
-    with self.assertRaises(NotImplementedError):
+    with self.assertRaises(AssertionError):
       attn(positions, x, cache, batch_ctx=ctx)
 
     cache.params.runtime.attn_backend = 'bogus'

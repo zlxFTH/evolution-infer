@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from evo_infer.copy_locator import CopyLocator
 from evo_infer.copygen import (
-  MIN_COPY, MIN_MATCH, CopyGenHeads, SuffixMatcher,
+  MIN_COPY, MIN_MATCH, CopyGenHeads, CopyGenSession, SuffixMatcher,
 )
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import QwenForCausalLM
@@ -28,6 +28,8 @@ def model_cfg():
   )
 
 class FixedHeads:
+  need_final_hidden = True
+
   def features(self, hidden, match_len):
     return hidden
 
@@ -36,6 +38,9 @@ class FixedHeads:
 
   def log_length(self, feat):
     return torch.tensor(1000.0)
+
+  def new_session(self, prompt_ids, max_new_tokens=None):
+    return CopyGenSession(self, prompt_ids)
 
 class CopyGenRefactorTest(unittest.TestCase):
   def setUp(self):
