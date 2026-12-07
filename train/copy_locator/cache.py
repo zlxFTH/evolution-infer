@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import torch
 
-from evo_infer.copy_locator import HIDDEN_LAYERS, VERSION_CHOICES
+from evo_infer.copy_locator import HIDDEN_LAYERS
 from ..utils import ROOT, load_backbone
 
 class HiddenExtractor:
@@ -79,12 +79,7 @@ if __name__ == "__main__":
     "--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl",
   )
   parser.add_argument("--cache", type=Path, required=True)
-  parser.add_argument(
-    "--version", choices=VERSION_CHOICES, default="v2",
-    help="Locator version; all versions share the backbone feature cache.",
-  )
   args = parser.parse_args()
-  print(f"version={args.version} (shared feature cache)", flush=True)
   with args.data.open() as stream:
     rows = list(map(json.loads, stream))
   cache_features(rows, args.model, args.cache)

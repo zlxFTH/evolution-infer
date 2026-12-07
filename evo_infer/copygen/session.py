@@ -34,7 +34,7 @@ class CopyGenSession:
     self.visible += len(ids)
     self.last_hidden = hidden
 
-  def propose(self, history, hidden, next_id, budget):
+  def propose(self, history, next_id, budget):
     matcher = self.matcher
     if matcher.longest < MIN_MATCH:
       return []

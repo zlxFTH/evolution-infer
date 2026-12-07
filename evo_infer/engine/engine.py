@@ -18,7 +18,10 @@ class LLMEngine:
       self.num_kvcache_blocks, self.params,
     )
     self.scheduler = Scheduler(self.params, self.block_manager)
-    self.copy_drafter = CopyDrafter(copy) if copy is not None else None
+    self.copy_drafter = (
+      CopyDrafter(copy, self.params.runtime.dtype)
+      if copy is not None else None
+    )
     self.dspark_drafter = (
       DSparkDrafter(dspark, model.lm_head, self.params.runtime.device)
       if dspark is not None else None

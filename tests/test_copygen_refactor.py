@@ -82,7 +82,7 @@ class CopyGenRefactorTest(unittest.TestCase):
     count = 12
     expected = self.engine().generate(prompts, count)
     locator = CopyLocator(
-      d_model=self.model_cfg.hidden_size, d=8, d_span=4, min_copy=2,
+      d_model=self.model_cfg.hidden_size, d=8, min_copy=2,
     ).eval()
     with patch("evo_infer.copy_locator.HIDDEN_LAYERS", (0, 1, 2, 3)):
       actual = self.engine(locator).generate(prompts, count)

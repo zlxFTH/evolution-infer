@@ -1,7 +1,6 @@
 import torch
 
 from .. import copy_locator
-from ..copygen import MIN_COPY
 from ..dspark.scheduler import ConfidenceScheduler
 
 def _reserve(seq, extra, budget, block_manager):
@@ -16,7 +15,9 @@ def _reserve(seq, extra, budget, block_manager):
   return extra, budget
 
 class CopyDrafter:
-  def __init__(self, model):
+  def __init__(self, model, dtype=None):
+    if dtype is not None and isinstance(model, torch.nn.Module):
+      model.to(dtype)
     self.model = model
     self.need_final_hidden = getattr(model, "need_final_hidden", False)
     self.states = {}
@@ -43,16 +44,10 @@ class CopyDrafter:
     for seq in seqs:
       state = self.states[seq.seq_id]
       last = seq.token_ids[-1]
-      remaining = seq.max_gen_tokens - seq.num_gen_tokens
-      draft = state.propose(seq.token_ids[:-1], None, last, remaining)
-      min_copy = getattr(
-        state, "min_copy", getattr(self.model, "min_copy", MIN_COPY),
-      )
-      if len(draft) >= min_copy and draft[0] == last:
-        length = 1 + max(0, min(budget, remaining - 1))
-        extra, budget = _reserve(
-          seq, list(draft[1:length]), budget, block_manager,
-        )
+      limit = min(seq.max_gen_tokens - seq.num_gen_tokens, budget + 1)
+      draft = state.propose(seq.token_ids[:-1], last, limit)
+      if len(draft) >= state.min_copy and draft[0] == last:
+        extra, budget = _reserve(seq, list(draft[1:]), budget, block_manager)
         if extra:
           extras[seq.seq_id] = extra
     return extras, budget

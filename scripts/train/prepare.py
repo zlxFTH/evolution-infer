@@ -97,7 +97,7 @@ def interleave(groups):
     item for row in zip_longest(*groups) for item in row if item is not None
   ]
 
-def make_example(job, text, tok):
+def make_example(job, text, tok, finished=True):
   thinking = job.get("thinking", True)
   cot_str, out_str = "", text
   if thinking is True:
@@ -119,7 +119,8 @@ def make_example(job, text, tok):
     "output_ids": out_ids,
   }
   mark_interval([ex])
-  ex["output_ids"] = ex["output_ids"] + [tok.eos_token_id]
+  if finished:
+    ex["output_ids"] = ex["output_ids"] + [tok.eos_token_id]
   return ex
 
 def main():
@@ -128,10 +129,10 @@ def main():
   parser.add_argument("--n-train", type=int, default=100)
   parser.add_argument("--n-valid", type=int, default=100)
   parser.add_argument("--n-test", type=int, default=100)
-  parser.add_argument("--max-prompt-tokens", type=int, default=12288)
-  parser.add_argument("--max-gen-tokens", type=int, default=4096)
+  parser.add_argument("--max-tot-tokens", type=int, default=16384)
   parser.add_argument("--seed", type=int, default=1120)
   args = parser.parse_args()
+  assert args.max_tot_tokens > 1
 
   from vllm import LLM, SamplingParams
 
@@ -153,13 +154,13 @@ def main():
     splitter = split_copygen if "split" in rows[0] else split_open
     tr_pool, va_pool, te_pool = splitter(rows, rng)
     tr = collect_jobs(
-      tr_pool, args.n_train, "train", tok, rng, args.max_prompt_tokens,
+      tr_pool, args.n_train, "train", tok, rng, args.max_tot_tokens - 1,
     )
     va = collect_jobs(
-      va_pool, args.n_valid, "valid", tok, rng, args.max_prompt_tokens,
+      va_pool, args.n_valid, "valid", tok, rng, args.max_tot_tokens - 1,
     )
     te = collect_jobs(
-      te_pool, args.n_test, "test", tok, rng, args.max_prompt_tokens,
+      te_pool, args.n_test, "test", tok, rng, args.max_tot_tokens - 1,
     )
     print(
       f"{dom}: train={len(tr)} valid={len(va)} test={len(te)}", flush=True,
@@ -172,14 +173,20 @@ def main():
     interleave(tr_groups) + interleave(va_groups) + interleave(te_groups)
   )
   llm = LLM(
-    model=MODEL, dtype="bfloat16", max_model_len=16384,
+    model=MODEL, dtype="bfloat16", max_model_len=args.max_tot_tokens,
     max_num_seqs=64, max_num_batched_tokens=32768,
     gpu_memory_utilization=0.95, enable_prefix_caching=True,
     enable_chunked_prefill=True,
     limit_mm_per_prompt={"image": 0, "video": 0},
   )
-  sp = SamplingParams(temperature=0.0, max_tokens=args.max_gen_tokens)
-  outputs = llm.generate([j["prompt"] for j in jobs], sp)
+  sps = [
+    SamplingParams(
+      temperature=0.0,
+      max_tokens=args.max_tot_tokens - len(j["prompt_ids"]),
+    )
+    for j in jobs
+  ]
+  outputs = llm.generate([j["prompt"] for j in jobs], sps)
 
   args.out_dir.mkdir(parents=True, exist_ok=True)
   writers = {
@@ -188,7 +195,10 @@ def main():
   }
   try:
     for job, out in zip(jobs, outputs):
-      ex = make_example(job, out.outputs[0].text, tok)
+      ex = make_example(
+        job, out.outputs[0].text, tok,
+        finished=out.outputs[0].finish_reason == "stop",
+      )
       print(json.dumps(ex, ensure_ascii=False), file=writers[job["split"]])
   finally:
     for stream in writers.values():

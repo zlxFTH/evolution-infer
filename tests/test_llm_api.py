@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer import LLM, Params
-from evo_infer.copy_locator import create_locator
+from evo_infer.copy_locator import CopyLocator
 from evo_infer.copygen import CopyGenHeads
 from evo_infer.dspark import DSparkConfig, DSparkModel
 from evo_infer.engine.engine import LLMEngine
@@ -59,7 +59,7 @@ class LLMTest(unittest.TestCase):
       )
 
   def drafter_pairs(self):
-    locator = create_locator(d_model=32, d=16).eval()
+    locator = CopyLocator(d_model=32, d=16).eval()
     copygen = CopyGenHeads(dim=32).eval()
     dspark = DSparkModel(DSparkConfig(
       block_size=4, hidden_size=32, draft_dim=16, num_heads=4, markov_rank=8,

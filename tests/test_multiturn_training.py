@@ -6,7 +6,6 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
 
 import torch
 import torch.nn.functional as F
@@ -17,17 +16,18 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.copy_locator import (
-  HIDDEN_LAYERS, VERSIONS, create_locator, get_loss_fn,
+  HIDDEN_LAYERS, LLocator, RLocator, l_loss, r_loss,
 )
-from train.copy_locator import train as locator_train
+from evo_infer.copy_locator.training import candidate_batch_cpu
+from train.copy_locator import train_l, train_r
 from train.copy_locator.cache import token_ids
-from train.copy_locator.train import (
-  backward_row, microbatch_size, prompt_length, sample_anchors,
+from train.copy_locator.common import (
+  positive_anchors, prompt_length, sample_anchors,
 )
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
 from train.copygen import train_loss, training_example, validate
 
-DIMS = {"d_model": 8, "d": 8, "d_span": 4}
+DIMS = {"d_model": 8, "d": 8}
 
 LOCATOR_ROW = {"turns": [
   dict(
@@ -44,12 +44,14 @@ LOCATOR_ROW = {"turns": [
 class MultiTurnLocatorTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(42)
-    self.tokens, self.segments, self.anchors = sample_anchors(
+    self.tokens, self.anchors = sample_anchors(
       LOCATOR_ROW, random.Random(17), 32, 5,
     )
     self.hidden = tuple(
-      torch.randn(len(self.segments), DIMS["d_model"]) for _ in HIDDEN_LAYERS
+      torch.randn(len(self.tokens) - 1, DIMS["d_model"])
+      for _ in HIDDEN_LAYERS
     )
+    self.n_pos = len(positive_anchors(self.anchors))
 
   def test_tokens_and_anchor_offsets(self):
     first, second = LOCATOR_ROW["turns"]
@@ -59,90 +61,120 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertEqual(token_ids(LOCATOR_ROW), prefix + suffix)
     self.assertEqual(self.tokens, prefix + suffix)
     self.assertEqual(prompt_length(LOCATOR_ROW), 13)
-    self.assertEqual(self.segments, (
-      [0] * 13 + [1] * 12 + [2] + [0] * 8 + [1] * 5 + [2] * 5
-    ))
     expected = {(13 + i, i, 11) for i in range(7)}
     expected.update({
       (24, -1, -1), (25, -1, -1), (34, 13, 18), (39, 26, 31), (44, -1, -1),
     })
     self.assertEqual(len(self.anchors), len(expected))
     self.assertEqual(set(self.anchors), expected)
+    self.assertEqual(self.n_pos, 9)
 
-  def test_multiturn_losses_are_finite(self):
-    segments = torch.tensor(self.segments)
-    for version in VERSIONS:
-      with self.subTest(version=version):
-        locator = create_locator(version, **DIMS)
-        x = locator(self.hidden, segments)
-        losses = get_loss_fn(version)(
-          locator, x, self.tokens, prompt_length(LOCATOR_ROW), self.anchors,
-        )
-        self.assertTrue(all(value.isfinite() for value in losses.values()))
-        sum(losses.values()).backward()
-        grad = locator.seg_emb.weight.grad
-        self.assertTrue(grad.isfinite().all())
-        self.assertTrue((grad.abs().sum(1) > 0).all())
-
-  def test_dense_microbatch_gradients_match_full_batch(self):
-    locator = create_locator("v0", **DIMS)
-    split_locator = deepcopy(locator)
-    segments = torch.tensor(self.segments)
-    p_len = prompt_length(LOCATOR_ROW)
-    # The appended tail is never visible at any of these anchors.
-    tokens = self.tokens + [99] * (16384 - len(self.tokens))
-    n = len(self.anchors) + 9
-    n_pos = sum(left >= 0 for _, left, _ in self.anchors) + 2
-    full = backward_row(
-      locator, locator(self.hidden, segments), tokens, p_len, self.anchors,
-      get_loss_fn("v0"), n, n_pos, len(self.anchors),
+  def test_l_loss_is_finite_and_backpropagates(self):
+    locator = LLocator(**DIMS)
+    x = locator(self.hidden)
+    idx = [t - 1 for t, _, _ in self.anchors]
+    q = locator.encode_query([h[idx] for h in self.hidden])
+    losses = l_loss(
+      locator, x, self.tokens, prompt_length(LOCATOR_ROW), self.anchors,
+      q=q,
     )
-    loss_fn = Mock(wraps=get_loss_fn("v0"))
-    split = backward_row(
-      split_locator, split_locator(self.hidden, segments), tokens, p_len,
-      self.anchors, loss_fn, n, n_pos,
-      microbatch_size(tokens, self.anchors, dense=True),
-    )
-    self.assertEqual([len(c.args[-1]) for c in loss_fn.call_args_list], [8, 4])
-    torch.testing.assert_close(dict(split), dict(full))
-    for a, b in zip(locator.parameters(), split_locator.parameters()):
-      torch.testing.assert_close(a.grad, b.grad, atol=1e-6, rtol=1e-4)
+    self.assertCountEqual(losses, ("coarse", "start"))
+    for value in losses.values():
+      self.assertTrue(value.isfinite())
+    sum(losses.values()).backward()
+    for name, param in locator.named_parameters():
+      self.assertIsNotNone(param.grad, name)
+      self.assertTrue(param.grad.isfinite().all(), name)
+    key = ("projs.", "query_encoder.projs.")
+    for name, param in locator.named_parameters():
+      if name.startswith(key):
+        self.assertGreater(param.grad.abs().sum().item(), 0., name)
+    grad = locator.out_norm.weight.grad
+    self.assertIsNotNone(grad)
+    self.assertGreater(grad.abs().sum().item(), 0.)
 
-  def test_validation_uses_first_prompt_and_weights_by_anchors(self):
-    locator = create_locator("v2", **DIMS)
-    rows = [
-      dict(LOCATOR_ROW, domain=k, count=n) for k, n in (("a", 4), ("b", 8))
-    ]
+  def test_r_loss_uses_positive_anchors_only(self):
+    locator = RLocator(**DIMS)
+    x = locator(self.hidden)
+    losses = r_loss(locator, x, positive_anchors(self.anchors))
+    self.assertCountEqual(losses, ("end_block", "end_tok"))
+    for value in losses.values():
+      self.assertTrue(value.isfinite())
+      self.assertGreater(value.item(), 0.)
+    negatives = r_loss(locator, x, [(t, -1, -1) for t in (6, 18, 41)])
+    for value in negatives.values():
+      self.assertEqual(value.item(), 0.)
+    sum(losses.values()).backward()
+    for name, param in locator.end_head.named_parameters():
+      if param.grad is not None:
+        self.assertTrue(param.grad.isfinite().all(), name)
+    chunk_grad = locator.end_head.mlp_r_chunk.gate.weight.grad
+    self.assertIsNotNone(chunk_grad)
+    self.assertGreater(chunk_grad.abs().sum().item(), 0.)
 
-    def sample(row, rng, count, min_copy):
-      self.assertEqual(count, 16)
-      return sample_anchors(row, rng, row["count"], min_copy)
+  def test_backward_matches_full_batch_for_both_targets(self):
+    prompt_len = prompt_length(LOCATOR_ROW)
+    n = len(self.anchors)
+    cands = candidate_batch_cpu(self.tokens, prompt_len, self.anchors, 5)
+    for target, cls in (("l", LLocator), ("r", RLocator)):
+      with self.subTest(target=target):
+        locator, split = cls(**DIMS), None
+        split = deepcopy(locator)
 
-    def loss_fn(model, x, tokens, prompt_len, anchors):
-      self.assertEqual(prompt_len, 13)
-      factor = len(anchors) / 4
-      positives = sum(left >= 0 for _, left, _ in anchors)
-      return {
-        "start": x.new_tensor(factor * len(anchors)),
-        "end": x.new_tensor(factor * positives),
-      }
+        def run(model, batch_size):
+          x = model(self.hidden)
+          if target == "l":
+            return train_l.backward_l(
+              model, x, None, self.tokens, prompt_len, self.anchors, cands,
+              n, batch_size,
+            )
+          return train_r.backward_r(
+            model, x, self.anchors, self.n_pos, batch_size,
+          )
 
+        full = run(locator, n)
+        parts = run(split, 1)
+        torch.testing.assert_close(dict(parts), dict(full))
+        for a, b in zip(locator.parameters(), split.parameters()):
+          torch.testing.assert_close(a.grad, b.grad, atol=1e-6, rtol=1e-4)
+
+  def test_dataset_filters_by_target(self):
+    items = [(LOCATOR_ROW, self.hidden)]
+    l_item = train_l.LDataset(items, 5, 32, 7)[0]
+    r_item = train_r.RDataset(items, 5, 32, 7)[0]
+    self.assertIsNotNone(l_item["candidates"])
+    self.assertIsNone(r_item["candidates"])
+    self.assertEqual(len(l_item["anchors"]), len(self.anchors))
+    self.assertEqual(len(r_item["anchors"]), self.n_pos)
+    self.assertTrue(all(left >= 0 for _, left, _ in r_item["anchors"]))
+    no_copy = {"turns": [dict(
+      prompt_ids=list(range(1, 20)), cot_ids=list(range(1, 10)),
+      output_ids=[], copy_cot=[], copy_output=[],
+    )]}
+    self.assertIsNone(train_r.RDataset([(no_copy, self.hidden)], 5, 32, 7)[0])
+
+  def test_eval_and_validate_for_both_targets(self):
     with TemporaryDirectory() as tmp:
       path = Path(tmp) / "hidden.pt"
       torch.save(self.hidden, path)
-      with (
-        patch.object(locator_train, "sample_anchors", side_effect=sample),
-        redirect_stdout(io.StringIO()) as log,
-      ):
-        actual = locator_train.validate(
-          locator, [(row, path) for row in rows], loss_fn, anchors_per_row=16,
-        )
-    self.assertIsInstance(actual, float)
-    self.assertAlmostEqual(actual, (4 * 2 + 8 * 4) / 12)
-    for domain in ("a", "b"):
-      self.assertIn(f"val {domain} recall=", log.getvalue())
-    for metric in ("prefix_match", "oracle_l_end_exact", "end_long"):
-      self.assertIn(metric, log.getvalue())
+      cases = (
+        (LLocator, train_l.eval_l, train_l.validate_l,
+         len(self.anchors), "recall="),
+        (RLocator, train_r.eval_r, train_r.validate_r,
+         self.n_pos, "end_exact="),
+      )
+      for cls, evaluate, validate_case, used, token in cases:
+        with self.subTest(cls=cls.__name__):
+          locator = cls(**DIMS)
+          counts = evaluate(locator, [(LOCATOR_ROW, path)], 32)["data"]
+          self.assertEqual(counts["anchors"], used)
+          self.assertGreater(counts["loss"], 0.)
+          with redirect_stdout(io.StringIO()) as log:
+            value = validate_case(locator, [(LOCATOR_ROW, path)], 32)
+          self.assertIsInstance(value, float)
+          self.assertTrue(value < float("inf"))
+          self.assertIn(token, log.getvalue())
+          self.assertIn("val_loss=", log.getvalue())
 
 class TinyBackbone(nn.Module):
   def __init__(self):

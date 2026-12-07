@@ -1,27 +1,34 @@
-from importlib import import_module
+import torch.nn as nn
 
-from .common import BLOCK_SIZE, HIDDEN_LAYERS, summarize_blocks
-from .v2 import CopyLocator
+from .common import HIDDEN_LAYERS, MIN_COPY
+from .l_locator import (
+  DEFAULT_L_BACKEND, L_BACKENDS, LLocator, build_l_locator, l_loss,
+)
+from .r_locator import (
+  DEFAULT_R_BACKEND, R_BACKENDS, RLocator, build_r_locator, r_loss,
+)
+from .session import CopySession
 
-VERSIONS = ("v0", "v1", "v2", "v3_128", "v3_256", "v4", "v5", "v6")
-VERSION_CHOICES = (*VERSIONS, "v3")
-_V3_WINDOWS = {"v3_128": 128, "v3_256": 256, "v3": 256}
+class CopyLocator(nn.Module):
+  def __init__(
+    self, d_model=5120, d=512, min_copy=MIN_COPY, l_locator=None,
+    r_locator=None, l_backend=DEFAULT_L_BACKEND,
+    r_backend=DEFAULT_R_BACKEND,
+  ):
+    super().__init__()
+    self.l_locator = l_locator or build_l_locator(
+      l_backend, d_model=d_model, d=d, min_copy=min_copy,
+    )
+    self.r_locator = r_locator or build_r_locator(
+      r_backend, d_model=d_model, d=d, min_copy=min_copy,
+    )
+    self.min_copy = self.l_locator.min_copy
 
-__all__ = [
-  "VERSIONS", "VERSION_CHOICES", "create_locator", "get_loss_fn",
-  "HIDDEN_LAYERS", "BLOCK_SIZE", "summarize_blocks", "CopyLocator",
-]
-
-def _version_module(version):
-  assert version in VERSION_CHOICES
-  module = "v3" if version in _V3_WINDOWS else version
-  return import_module(f".{module}", __name__)
-
-def create_locator(version="v2", **kwargs):
-  locator = _version_module(version).CopyLocator
-  if version in _V3_WINDOWS:
-    kwargs.setdefault("right_window", _V3_WINDOWS[version])
-  return locator(**kwargs)
-
-def get_loss_fn(version="v2"):
-  return _version_module(version).loss_fn
+  def new_session(
+    self, prompt_ids, max_new_tokens, *, min_start_prob=None,
+  ):
+    l_session = self.l_locator.new_session(
+      prompt_ids, max_new_tokens, min_start_prob=min_start_prob,
+    )
+    r_session = self.r_locator.new_session(prompt_ids, max_new_tokens)
+    return CopySession(l_session, r_session, self.min_copy)

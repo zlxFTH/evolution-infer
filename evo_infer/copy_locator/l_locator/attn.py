@@ -1,26 +1,17 @@
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from ...model.norm import RMSNorm
-from ..common import MIN_COPY, CandidateStart, FeatureEncoder, GatedMLP
-from ..common import TwoStageLocator
-from .session import Session
+from ..common import MIN_COPY, ROPE_BASE, FeatureEncoder, GatedMLP
+from ..common import apply_rope
+from ..training import Anchors, candidate_batch
+from .index import StartIndex
 
 COARSE_WINDOW = MIN_COPY
 RIGHT_WINDOW = 512
 TOP_M = 16
 N_HEADS = 8
-ROPE_BASE = 1000.0
-
-def apply_rope(x, positions, base=ROPE_BASE):
-  half = x.size(-1) // 2
-  freq = torch.arange(half, device=x.device, dtype=torch.float32) / half
-  ang = positions.to(torch.float32)[..., None] / (base ** freq)
-  cos, sin = ang.cos(), ang.sin()
-  x0, x1 = x[..., 0::2].float(), x[..., 1::2].float()
-  out = torch.stack((x0 * cos - x1 * sin, x0 * sin + x1 * cos), dim=-1)
-  return out.flatten(-2).to(x.dtype)
 
 class CachedAttnBlock(nn.Module):
   def __init__(self, d, n_heads):
@@ -77,19 +68,20 @@ class SelfAttnBlock(nn.Module):
     states = states + self.o_proj(out.transpose(1, 2).reshape(b, m, seq, d))
     return states + self.ffn(states)
 
-class CopyLocator(CandidateStart, TwoStageLocator):
+class AttnLLocator(FeatureEncoder):
   start_threshold = 0.5
-  end_cost_ratio = 0.0023
   anchor_batch_size = 8
+  use_query_encoder = True
 
   def __init__(
-    self, d_model=5120, d=512, d_span=None, min_copy=MIN_COPY,
+    self, d_model=5120, d=512, min_copy=MIN_COPY,
     coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
     n_heads=N_HEADS,
   ):
-    super().__init__(d_model, d, None, min_copy)
+    super().__init__(d_model, d)
     while n_heads > 1 and (d % n_heads or (d // n_heads) % 2):
       n_heads //= 2
+    self.min_copy = min_copy
     self.query_encoder = FeatureEncoder(d_model, d)
     self.d = d
     self.n_heads = n_heads
@@ -105,13 +97,13 @@ class CopyLocator(CandidateStart, TwoStageLocator):
     )
     self.coarse_block1 = CachedAttnBlock(d, n_heads)
     self.coarse_block2 = SelfAttnBlock(d, n_heads)
-    self.coarse_head = GatedMLP(d, d)
+    self.coarse_head = GatedMLP(d, d, 1)
     self.fine_block1 = CachedAttnBlock(d, n_heads)
     self.fine_block2 = SelfAttnBlock(d, n_heads)
-    self.fine_head = GatedMLP(d, d)
+    self.fine_head = GatedMLP(d, d, 1)
 
-  def encode_query(self, hidden, seg_ids):
-    return self.query_encoder(hidden, seg_ids)
+  def encode_query(self, hidden):
+    return self.query_encoder(hidden)
 
   def project_qkv(self, x, start_pos=0):
     h = self.qkv_norm(x)
@@ -122,11 +114,14 @@ class CopyLocator(CandidateStart, TwoStageLocator):
     pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
     return apply_rope(q, pos[:, None]), apply_rope(k, pos[:, None]), v
 
+  def prepare_eval(self, x):
+    return self.project_qkv(x)
+
   def new_session(
-    self, prompt_ids, max_new_tokens, *, cot_end_ids=(), min_start_prob=None,
+    self, prompt_ids, max_new_tokens, *, min_start_prob=None,
   ):
-    return Session(
-      self, prompt_ids, max_new_tokens, cot_end_ids,
+    return LSession(
+      self, prompt_ids, max_new_tokens,
       min_start_prob=min_start_prob,
     )
 
@@ -207,15 +202,6 @@ class CopyLocator(CandidateStart, TwoStageLocator):
     )
     return coarse, fine
 
-  def start_logits(
-    self, x, visible, positions, overlaps, *, qkv=None, q=None,
-    force_include=None,
-  ):
-    return self.forward_start(
-      x, visible, positions, overlaps, qkv=qkv, q=q,
-      force_include=force_include,
-    )[1]
-
   def choose_start(self, logits, overlaps, *, min_start_prob=None):
     lim = self.start_threshold if min_start_prob is None else min_start_prob
     if not logits.numel():
@@ -225,22 +211,20 @@ class CopyLocator(CandidateStart, TwoStageLocator):
 
   @torch.no_grad()
   def locate(
-    self, x, candidates, h=None, summaries=None, *, start_kwargs=None, q=None,
-    min_start_prob=None,
+    self, x, candidates, *, qkv=None, q=None, cache=None, min_start_prob=None,
   ):
     if not candidates:
       return None
+    if qkv is None and cache is not None:
+      v = len(x)
+      qkv = tuple(p[:v] for p in cache)
     visible = x.new_tensor([len(x)], dtype=torch.long)
     positions, overlaps = x.new_tensor(candidates, dtype=torch.long).T
-    kwargs = dict(start_kwargs or {})
-    if q is not None:
-      kwargs["q"] = q
     coarse, valid, safe, virt, q_rot, k_rot, v = self._coarse(
-      x, visible, positions[None], overlaps[None], **kwargs,
+      x, visible, positions[None], overlaps[None], qkv=qkv, q=q,
     )
-    if not self.choose_start(
-      coarse[0], overlaps, min_start_prob=min_start_prob,
-    ):
+    ok = self.choose_start(coarse[0], overlaps, min_start_prob=min_start_prob)
+    if not ok:
       return None
     k = len(candidates)
     top_idx = coarse.topk(min(self.top_m, k), dim=1).indices
@@ -248,6 +232,110 @@ class CopyLocator(CandidateStart, TwoStageLocator):
       x, visible, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
     )
     idx = fine[0].argmax().item()
-    left = positions[idx : idx + 1]
-    end = self.predict_end(x, visible, left, h, summaries, q=q)
-    return candidates[idx][0], end.item()
+    return candidates[idx][0]
+
+  def loss(self, x, tokens, prompt_len, anchors, *, q=None, candidates=None):
+    batch = Anchors(x, anchors)
+    if candidates is None:
+      candidates = candidate_batch(
+        x, tokens, prompt_len, anchors, self.min_copy,
+      )
+    positions, overlaps, lengths = candidates
+    valid = (
+      (positions >= 0)
+      & (positions <= batch.visible[:, None] - self.min_copy)
+    )
+    matches = lengths == (batch.right - batch.left)[:, None]
+    pos_cands = matches & batch.positive[:, None]
+    has_match = pos_cands.any(1)
+    force = torch.where(has_match, pos_cands.to(torch.long).argmax(1), -1)
+    coarse, fine = self.forward_start(
+      x, batch.visible, positions, overlaps, q=q, force_include=force,
+    )
+    coarse_valid = valid & (~batch.positive[:, None] | has_match[:, None])
+    fine_valid = coarse_valid & torch.isfinite(fine)
+    return {
+      "coarse": _balanced_bce(
+        coarse, pos_cands, coarse_valid, batch.positive,
+      ),
+      "start": _balanced_bce(fine, pos_cands, fine_valid, batch.positive),
+    }
+
+class LSession:
+  def __init__(
+    self, model, prompt_ids, max_new_tokens, *, min_start_prob=None,
+  ):
+    self.model = model
+    self.prompt_len = len(prompt_ids)
+    self.visible = 0
+    weight = model.out_norm.weight
+    capacity = self.prompt_len + max_new_tokens
+    self.x = weight.new_empty((capacity, weight.numel()))
+    shape = (capacity, model.n_heads, model.d // model.n_heads)
+    self.q_rot = self.x.new_empty(shape)
+    self.k_rot = self.x.new_empty(shape)
+    self.v = self.x.new_empty(shape)
+    self.last_q = None
+    ids = prompt_ids.tolist() if torch.is_tensor(prompt_ids) else prompt_ids
+    self.index = StartIndex(ids, model.min_copy)
+    self.min_start_prob = min_start_prob
+
+  @torch.no_grad()
+  def commit(self, ids, hidden):
+    if not len(ids):
+      return
+    start = self.visible
+    end = start + len(ids)
+    x = self.model(hidden)
+    q = self.model.encode_query([h[-1:] for h in hidden])
+    q_rot, k_rot, v = self.model.project_qkv(x, start_pos=start)
+    self.x[start:end] = x
+    self.q_rot[start:end] = q_rot
+    self.k_rot[start:end] = k_rot
+    self.v[start:end] = v
+    n_prompt = max(0, min(len(ids), self.prompt_len - start))
+    generated = ids[n_prompt:]
+    if torch.is_tensor(generated):
+      generated = generated.tolist()
+    self.index.extend(generated)
+    self.visible = end
+    self.last_q = q[-1:]
+
+  @torch.no_grad()
+  def locate(self, next_id):
+    candidates = self.index.candidates(next_id)
+    if not candidates:
+      return None
+    v = self.visible
+    qkv = (self.q_rot[:v], self.k_rot[:v], self.v[:v])
+    return self.model.locate(
+      self.x[:v], candidates, qkv=qkv, q=self.last_q,
+      min_start_prob=self.min_start_prob,
+    )
+
+def _balanced_bce(logits, pos_mask, valid_mask, is_pos):
+  losses = []
+  for b in range(logits.size(0)):
+    v = valid_mask[b]
+    if not v.any():
+      continue
+    s = logits[b, v]
+    if is_pos[b]:
+      p = pos_mask[b, v]
+      if p.any():
+        losses.append(F.binary_cross_entropy_with_logits(
+          s[p], torch.ones_like(s[p]),
+        ))
+      if (~p).any():
+        neg = s[~p]
+        if neg.numel() > 16:
+          neg = neg.topk(16).values
+        losses.append(F.binary_cross_entropy_with_logits(
+          neg, torch.zeros_like(neg),
+        ))
+    else:
+      hard = s.topk(min(16, s.numel())).values
+      losses.append(F.binary_cross_entropy_with_logits(
+        hard, torch.zeros_like(hard),
+      ))
+  return torch.stack(losses).sum() if losses else logits.new_zeros(())
