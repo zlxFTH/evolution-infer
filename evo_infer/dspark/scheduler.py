@@ -7,11 +7,18 @@ class ConfidenceScheduler:
     survival = conf_probs.float().cumprod(dim=1).tolist()
     candidates = [
       (score, b) for b, (row, limit) in enumerate(zip(survival, max_lens))
-      for score in row[:max(0, limit)] if score >= self.min_survival
+      for score in row[:limit] if score >= self.min_survival
     ]
-    # Stable sorting keeps earlier positions first when survival scores tie.
     candidates.sort(key=lambda item: item[0], reverse=True)
     lengths = [0] * len(max_lens)
     for _, b in candidates[:self.max_verify_tokens]:
       lengths[b] += 1
     return lengths
+
+def verify_draft(target_logits, draft_tokens):
+  length = len(draft_tokens)
+  picks = target_logits[:length + 1].argmax(dim=-1).tolist()
+  for i, token in enumerate(draft_tokens):
+    if token != picks[i]:
+      return picks[:i + 1], i
+  return picks, length

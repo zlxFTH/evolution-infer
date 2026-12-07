@@ -3,8 +3,7 @@ import torch
 from ..cache.cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..copygen import CopyGenHeads
-from ..dspark import DSparkConfig, DSparkModel
-from ..dspark.verify import verify_draft
+from ..dspark import DSparkConfig, DSparkModel, verify_draft
 from ..l_locator import build_l_locator
 from ..params import COPY_MODES, Params
 from ..r_locator import build_r_locator
@@ -68,6 +67,7 @@ class LLMEngine:
       )
     self.dspark_drafter = None
     if isinstance(dspark, torch.nn.Module):
+      dspark = dspark.to(device=device, dtype=dtype).eval()
       self.dspark_drafter = DSparkDrafter(dspark, model.lm_head, device)
     else:
       use_dspark = spec.dspark if dspark is None else bool(dspark)

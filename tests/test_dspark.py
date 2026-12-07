@@ -221,11 +221,12 @@ class ModelTest(unittest.TestCase):
     torch.manual_seed(18)
     cfg = draft_config()
     drafter = DSparkModel(cfg).eval()
+    lm_head = torch.nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
     hiddens = tuple(torch.randn(2, cfg.hidden_size) for _ in cfg.hidden_layers)
     anchor = torch.tensor([1, 2])
-    tokens, confidence = drafter.draft(hiddens, anchor)
+    tokens, confidence = drafter.draft(hiddens, anchor, lm_head)
     logits, expected_conf = drafter.forward_train(
-      hiddens, anchor, torch.tensor(tokens),
+      hiddens, anchor, torch.tensor(tokens), lm_head,
     )
     self.assertEqual(logits.shape, (2, cfg.block_size, cfg.vocab_size))
     self.assertEqual(confidence.shape, (2, cfg.block_size))
