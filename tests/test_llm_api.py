@@ -212,7 +212,7 @@ class LLMTest(unittest.TestCase):
       self.assertFalse(drafter.l_states)
       self.assertFalse(drafter.r_states)
     if engine.dspark_drafter is not None:
-      self.assertFalse(engine.dspark_drafter.anchor_hiddens)
+      self.assertFalse(engine.dspark_drafter.ctx_kvs)
 
   def test_multi_sequence_copy_rollback(self):
     for copy in ("copygen", "copy_locator", "ngram"):
@@ -256,7 +256,7 @@ class LLMTest(unittest.TestCase):
       ))
       engine.step()
     draft.assert_called_once()
-    self.assertEqual(draft.call_args.args[1].tolist(), last[1:])
+    self.assertEqual(draft.call_args.args[2].tolist(), last[1:])
     restore.assert_called_once()
     self.assertEqual(restore.call_args.args[0], [running[0].gdn_id])
     while not engine.scheduler.is_finished():

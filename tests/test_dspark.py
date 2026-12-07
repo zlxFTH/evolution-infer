@@ -16,7 +16,9 @@ from evo_infer.dspark import (
 )
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import QwenForCausalLM
-from train.dspark import dspark_loss, train_loss, training_example
+from train.dspark import (
+  dspark_loss, fit_sts_temperatures, train_loss, training_example,
+)
 from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
 
 def model_cfg():
@@ -34,15 +36,20 @@ def draft_config():
   )
 
 class SchedulerTest(unittest.TestCase):
-  def test_global_priority_min_survival_and_limits(self):
-    probs = torch.tensor([[0.9, 0.8, 0.1], [0.8, 0.8, 0.9], [1, 1, 1]])
-    scheduler = ConfidenceScheduler(max_verify_tokens=4, min_survival=0.1)
-    self.assertEqual(scheduler.schedule(probs, [3, 3, 1]), [2, 1, 1])
-    scheduler.max_verify_tokens = 10
+  def test_hardware_aware_prefix_scheduling(self):
+    probs = torch.tensor([[0.9, 0.8, 0.1], [0.8, 0.8, 0.9], [1.0, 1.0, 1.0]])
+    scheduler = ConfidenceScheduler(verify_cost_ratio=0.1)
     self.assertEqual(scheduler.schedule(probs, [3, 3, 1]), [2, 3, 1])
-    self.assertEqual(scheduler.schedule(probs, [3, 0, 2]), [2, 0, 2])
-    scheduler.max_verify_tokens = 1
-    self.assertEqual(scheduler.schedule(probs, [0, 0, 3]), [0, 0, 1])
+    high_cost = ConfidenceScheduler(verify_cost_ratio=1.0)
+    self.assertEqual(high_cost.schedule(probs, [3, 3, 1]), [1, 0, 1])
+    very_high = ConfidenceScheduler(
+      latency_table=[1.0, 1.0, 1.0, 1.0, 2.0, 3.0],
+    )
+    self.assertEqual(very_high.schedule(probs, [3, 3, 1]), [0, 0, 0])
+    table = [1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 10.0]
+    table_sched = ConfidenceScheduler(latency_table=table)
+    self.assertEqual(table_sched.schedule(probs, [3, 3, 1]), [1, 0, 1])
+    self.assertEqual(scheduler.schedule(probs, [0, 0, 0]), [0, 0, 0])
 
 class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
@@ -97,7 +104,7 @@ class EngineTest(unittest.TestCase):
 
   def assert_released(self, engine, num_blocks=16, num_seqs=3):
     self.assertTrue(engine.scheduler.is_finished())
-    self.assertFalse(engine.dspark_drafter.anchor_hiddens)
+    self.assertFalse(engine.dspark_drafter.ctx_kvs)
     blocks = engine.block_manager
     self.assertCountEqual(blocks.free_block_ids, range(num_blocks))
     self.assertCountEqual(blocks.free_gdn_ids, range(num_seqs))
@@ -217,21 +224,88 @@ class EngineTest(unittest.TestCase):
 
 class ModelTest(unittest.TestCase):
   @torch.inference_mode()
-  def test_greedy_drafts_match_teacher_forced_logits(self):
+  def test_greedy_drafts_match_forward_train_and_markov_variants(self):
     torch.manual_seed(18)
+    for markov_type in ("vanilla", "gated", "rnn"):
+      with self.subTest(markov_type=markov_type):
+        cfg = replace(draft_config(), markov_type=markov_type)
+        drafter = DSparkModel(cfg).eval()
+        lm_head = torch.nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
+        t_len = 7
+        prefix = tuple(
+          torch.randn(t_len, cfg.hidden_size) for _ in cfg.hidden_layers
+        )
+        anchors = torch.tensor([3, 5])
+        anchor_toks = torch.tensor([1, 2])
+        pos = torch.arange(t_len)
+        ctx_all = drafter.encode_context(prefix, pos)
+        kvs = [
+          [(k[:int(a)], v[:int(a)]) for k, v in ctx_all]
+          for a in anchors
+        ]
+        c_max = int(anchors.max().item())
+        padded = tuple(
+          (
+            torch.stack([
+              torch.nn.functional.pad(
+                kv[l][0], (0, 0, 0, 0, 0, c_max - kv[l][0].size(0)),
+              )
+              for kv in kvs
+            ]),
+            torch.stack([
+              torch.nn.functional.pad(
+                kv[l][1], (0, 0, 0, 0, 0, c_max - kv[l][1].size(0)),
+              )
+              for kv in kvs
+            ]),
+          )
+          for l in range(cfg.num_layers)
+        )
+        tokens, confidence = drafter.draft(
+          padded, anchors, anchor_toks, lm_head,
+        )
+        logits, expected_conf = drafter.forward_train(
+          prefix, anchors, anchor_toks, torch.tensor(tokens), lm_head,
+        )
+        self.assertEqual(logits.shape, (2, cfg.block_size, cfg.vocab_size))
+        self.assertEqual(confidence.shape, (2, cfg.block_size))
+        torch.testing.assert_close(
+          confidence, expected_conf, rtol=1e-4, atol=1e-4,
+        )
+        self.assertEqual(tokens, logits.argmax(dim=-1).tolist())
+
+  @torch.inference_mode()
+  def test_forward_train_has_no_future_leakage(self):
+    torch.manual_seed(7)
     cfg = draft_config()
     drafter = DSparkModel(cfg).eval()
     lm_head = torch.nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
-    hiddens = tuple(torch.randn(2, cfg.hidden_size) for _ in cfg.hidden_layers)
-    anchor = torch.tensor([1, 2])
-    tokens, confidence = drafter.draft(hiddens, anchor, lm_head)
-    logits, expected_conf = drafter.forward_train(
-      hiddens, anchor, torch.tensor(tokens), lm_head,
+    prefix = tuple(torch.randn(8, cfg.hidden_size) for _ in cfg.hidden_layers)
+    perturbed = tuple(h.clone() for h in prefix)
+    for h in perturbed:
+      h[4:].add_(10.0)
+    anchors = torch.tensor([4, 6])
+    toks = torch.tensor([1, 2])
+    tgt = torch.tensor([[3, 4, 5, 6], [7, 8, 9, 10]])
+    l1, c1 = drafter.forward_train(prefix, anchors, toks, tgt, lm_head)
+    l2, c2 = drafter.forward_train(perturbed, anchors, toks, tgt, lm_head)
+    torch.testing.assert_close(l1[0], l2[0], rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(c1[0], c2[0], rtol=1e-5, atol=1e-5)
+
+  def test_fit_sts_temperatures_reduces_calibration_error(self):
+    torch.manual_seed(9)
+    logits = torch.full((64, 4), 3.0)
+    accepts = (torch.rand(64, 4) < 0.6).float()
+    surv = accepts.cumprod(dim=1)
+    before = torch.nn.functional.binary_cross_entropy(
+      logits.sigmoid().cumprod(dim=1), surv,
     )
-    self.assertEqual(logits.shape, (2, cfg.block_size, cfg.vocab_size))
-    self.assertEqual(confidence.shape, (2, cfg.block_size))
-    torch.testing.assert_close(confidence, expected_conf, rtol=0, atol=0)
-    self.assertEqual(tokens, logits.argmax(dim=-1).tolist())
+    temps = fit_sts_temperatures(logits, accepts, steps=150, lr=0.1)
+    after = torch.nn.functional.binary_cross_entropy(
+      (logits / temps).sigmoid().cumprod(dim=1).clamp(1e-6, 1 - 1e-6), surv,
+    )
+    self.assertTrue((temps > 1.0).all().item())
+    self.assertLess(after.item(), before.item())
 
 class TrainTest(unittest.TestCase):
   def test_distillation_gradients_reach_all_draft_parameters(self):

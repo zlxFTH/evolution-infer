@@ -1,17 +1,31 @@
 class ConfidenceScheduler:
-  def __init__(self, max_verify_tokens=64, min_survival=0.05):
-    self.max_verify_tokens = max_verify_tokens
-    self.min_survival = min_survival
+  def __init__(self, verify_cost_ratio=0.05, latency_table=None):
+    self.verify_cost_ratio = verify_cost_ratio
+    self.latency_table = latency_table
+
+  def _cost(self, total_tokens):
+    if self.latency_table is not None:
+      idx = min(total_tokens, len(self.latency_table) - 1)
+      return self.latency_table[idx]
+    return 1.0 + self.verify_cost_ratio * total_tokens
 
   def schedule(self, conf_probs, max_lens):
     survival = conf_probs.float().cumprod(dim=1).tolist()
     candidates = [
       (score, b) for b, (row, limit) in enumerate(zip(survival, max_lens))
-      for score in row[:limit] if score >= self.min_survival
+      for score in row[:max(0, limit)]
     ]
     candidates.sort(key=lambda item: item[0], reverse=True)
-    lengths = [0] * len(max_lens)
-    for _, b in candidates[:self.max_verify_tokens]:
+    num_reqs = len(max_lens)
+    best_k, best_tps = 0, num_reqs / self._cost(num_reqs)
+    expected = float(num_reqs)
+    for k, (score, _) in enumerate(candidates, start=1):
+      expected += score
+      tps = expected / self._cost(num_reqs + k)
+      if tps > best_tps:
+        best_k, best_tps = k, tps
+    lengths = [0] * num_reqs
+    for _, b in candidates[:best_k]:
       lengths[b] += 1
     return lengths
 

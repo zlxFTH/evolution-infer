@@ -1,4 +1,5 @@
 import torch
+import torch.nn.functional as F
 
 from ..dspark.scheduler import ConfidenceScheduler
 from ..ngram import NGram
@@ -176,26 +177,49 @@ class DSparkDrafter:
     self.lm_head = lm_head
     self.device = device
     self.conf_scheduler = ConfidenceScheduler()
-    self.anchor_hiddens = {}
+    self.ctx_kvs = {}
 
   @property
   def hidden_layers(self):
     return self.model.cfg.hidden_layers
 
   def commit(self, seq, by_layer, start, end):
-    self.anchor_hiddens[seq.seq_id] = tuple(
-      by_layer[i][end - 1].clone() for i in self.hidden_layers
-    )
+    cached = seq.num_cached_tokens
+    hiddens = tuple(by_layer[i][start:end] for i in self.hidden_layers)
+    positions = torch.arange(cached, cached + end - start, device=self.device)
+    new_kvs = self.model.encode_context(hiddens, positions)
+    if seq.seq_id not in self.ctx_kvs:
+      self.ctx_kvs[seq.seq_id] = list(new_kvs)
+      return
+    cur = self.ctx_kvs[seq.seq_id]
+    for i, (k_new, v_new) in enumerate(new_kvs):
+      k_old, v_old = cur[i]
+      cur[i] = (torch.cat((k_old, k_new), dim=0),
+                torch.cat((v_old, v_new), dim=0))
 
   def propose(self, seqs, budget, block_manager):
-    layers = zip(*(self.anchor_hiddens[seq.seq_id] for seq in seqs))
-    hiddens = tuple(torch.stack(layer) for layer in layers)
+    ctx_kvs = [self.ctx_kvs[seq.seq_id] for seq in seqs]
+    lens = [kv[0][0].size(0) for kv in ctx_kvs]
+    c_max = max(lens)
+
+    def pad_kv(layer, idx):
+      return torch.stack([
+        F.pad(kv[layer][idx], (0, 0, 0, 0, 0, c_max - kv[layer][idx].size(0)))
+        for kv in ctx_kvs
+      ])
+
+    padded_kvs = tuple(
+      (pad_kv(layer, 0), pad_kv(layer, 1)) for layer in range(len(ctx_kvs[0]))
+    )
+    ctx_lens = torch.tensor(lens, dtype=torch.long, device=self.device)
     tokens = torch.tensor(
       [seq.token_ids[-1] for seq in seqs], device=self.device,
     )
-    drafts, conf_probs = self.model.draft(hiddens, tokens, self.lm_head)
+    drafts, conf_probs = self.model.draft(
+      padded_kvs, ctx_lens, tokens, self.lm_head,
+    )
     max_lens = [
-      seq.max_gen_tokens - seq.num_gen_tokens - 1 for seq in seqs
+      max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in seqs
     ]
     lengths = self.conf_scheduler.schedule(conf_probs, max_lens)
     extras = {}
@@ -208,8 +232,8 @@ class DSparkDrafter:
     return extras, budget
 
   def prune(self, running):
-    for seq_id in self.anchor_hiddens.keys() - running:
-      del self.anchor_hiddens[seq_id]
+    for seq_id in self.ctx_kvs.keys() - running:
+      del self.ctx_kvs[seq_id]
 
   def drop(self, seq_id):
-    self.anchor_hiddens.pop(seq_id, None)
+    self.ctx_kvs.pop(seq_id, None)
