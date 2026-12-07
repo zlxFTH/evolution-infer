@@ -1,7 +1,7 @@
 import torch
 
 from ..dspark.scheduler import ConfidenceScheduler
-from ..ngram import NGramSession
+from ..ngram import NGram
 
 def _reserve(seq, extra, budget, block_manager):
   extra = extra[:max(0, budget)]
@@ -97,10 +97,10 @@ class CopyLocatorDrafter:
     extras = {}
     for seq in seqs:
       sid = seq.seq_id
-      max_extra = min(
+      max_draft_len = min(
         seq.max_gen_tokens - seq.num_gen_tokens - 1, budget,
       )
-      if max_extra + 1 < self.min_copy:
+      if max_draft_len + 1 < self.min_copy:
         continue
       l_state = self.l_states[sid]
       if l_state.visible < self.min_copy:
@@ -112,7 +112,7 @@ class CopyLocatorDrafter:
       right = self.r_states[sid].locate(left)
       if right - left < self.min_copy:
         continue
-      end = min(right, left + 1 + max_extra)
+      end = min(right, left + 1 + max_draft_len)
       extra, budget = _reserve(
         seq, seq.token_ids[left + 1:end], budget, block_manager,
       )
@@ -144,7 +144,7 @@ class NGramDrafter:
     sid = seq.seq_id
     cached = seq.num_cached_tokens
     if sid not in self.states:
-      self.states[sid] = NGramSession(self.ngram_size, self.draft_len)
+      self.states[sid] = NGram(self.ngram_size, self.draft_len)
     ids = seq.token_ids[cached:cached + end - start]
     self.states[sid].commit(ids)
 
@@ -152,12 +152,12 @@ class NGramDrafter:
     extras = {}
     for seq in seqs:
       state = self.states[seq.seq_id]
-      max_extra = min(
+      max_draft_len = min(
         seq.max_gen_tokens - seq.num_gen_tokens - 1, budget,
       )
-      if max_extra <= 0:
+      if max_draft_len <= 0:
         continue
-      draft = state.propose(seq.token_ids[-1], max_extra)
+      draft = state.propose(seq.token_ids[-1], max_draft_len)
       extra, budget = _reserve(seq, draft, budget, block_manager)
       if extra:
         extras[seq.seq_id] = extra

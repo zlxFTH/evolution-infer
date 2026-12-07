@@ -11,27 +11,27 @@ if str(ROOT) not in sys.path:
 
 from evo_infer.engine.drafter import NGramDrafter
 from evo_infer.engine.sequence import Sequence
-from evo_infer.ngram import NGramSession
+from evo_infer.ngram import NGram
 
 PROMPT = [1, 2, 3, 4, 1, 2, 3, 5, 1, 2]
 
-class NGramSessionTest(unittest.TestCase):
+class NGramTest(unittest.TestCase):
   def test_prompt_lookup_proposes_recent_suffix(self):
-    session = NGramSession(ngram_size=3, draft_len=3)
+    session = NGram(ngram_size=3, draft_len=3)
     session.commit(PROMPT)
-    self.assertEqual(session.visible, len(PROMPT))
+    self.assertEqual(len(session.tokens), len(PROMPT))
     self.assertEqual(session.propose(3, 5), [5, 1, 2])
     self.assertEqual(session.propose(3, 1), [5])
     self.assertEqual(session.propose(3, 0), [])
     self.assertEqual(session.propose(9, 5), [])
 
   def test_history_shorter_than_ngram_and_unigram(self):
-    session = NGramSession(ngram_size=3)
+    session = NGram(3, 16)
     self.assertEqual(session.propose(1, 4), [])
     session.commit([1])
     session.commit([2])
     self.assertEqual(session.propose(3, 4), [])
-    unigram = NGramSession(ngram_size=1, draft_len=2)
+    unigram = NGram(ngram_size=1, draft_len=2)
     unigram.commit([5, 7, 5, 7, 5])
     self.assertEqual(unigram.propose(5, 4), [7, 5])
 
