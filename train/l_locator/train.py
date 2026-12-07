@@ -5,17 +5,16 @@ from collections import Counter, defaultdict
 import torch
 from torch.utils.data import Dataset
 
-from evo_infer.copy_locator import (
-  DEFAULT_L_BACKEND, L_BACKENDS, build_l_locator,
+from evo_infer.l_locator import (
+  DEFAULT_L_BACKEND, L_BACKENDS, StartIndex, build_l_locator,
 )
-from evo_infer.copy_locator.l_locator import StartIndex
-from evo_infer.copy_locator.training import candidate_batch_cpu
-from ..utils import ROOT
-from .common import (
+from evo_infer.l_locator.training import candidate_batch_cpu
+from ..locator_common import (
   build_parser, gpu_autocast, load_hidden, load_query, load_x,
   microbatch_size, prepare_splits, prompt_length, row_turns,
   run_training, sample_anchors,
 )
+from ..utils import ROOT
 
 def backward_l(
   locator, x, q, tokens, prompt_len, anchors, candidates, n, batch_size,

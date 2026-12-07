@@ -11,24 +11,21 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.copy_locator import (
-  DEFAULT_L_BACKEND, DEFAULT_R_BACKEND, HIDDEN_LAYERS, L_BACKENDS, MIN_COPY,
-  R_BACKENDS, CopyLocator, LLocator, RLocator, build_l_locator,
-  build_r_locator, l_loss, r_loss,
+from evo_infer.engine.drafter import CopyLocatorDrafter
+from evo_infer.l_locator import (
+  DEFAULT_L_BACKEND, HIDDEN_LAYERS, L_BACKENDS, LLocator, MIN_COPY,
+  AttnLLocator, build_l_locator, l_loss,
 )
-from evo_infer.copy_locator.common import FeatureEncoder
-from evo_infer.copy_locator.l_locator import AttnLLocator
-from evo_infer.copy_locator.r_locator import (
-  BLOCK_SIZE, CausalAttnRLocator, FullAttnRLocator, GDNRLocator,
-  HazardRSession, TwoStageRLocator, summarize_blocks,
+from evo_infer.l_locator.training import Anchors
+from evo_infer.r_locator import (
+  BLOCK_SIZE, CausalAttnRLocator, DEFAULT_R_BACKEND, FullAttnRLocator,
+  GDNRLocator, HazardRSession, R_BACKENDS, RLocator, TwoStageRLocator,
+  build_r_locator, r_loss, summarize_blocks,
 )
-from evo_infer.copy_locator.r_locator.full_attn import TRAIN_WINDOWS
-from evo_infer.copy_locator.r_locator.gdn import GDNBlock
-from evo_infer.copy_locator.training import Anchors
-from evo_infer.engine.engine import LLMEngine
-from evo_infer.model.qwen import QwenForCausalLM
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
-from train.copy_locator import train_r
+from evo_infer.r_locator.encoder import FeatureEncoder
+from evo_infer.r_locator.full_attn import TRAIN_WINDOWS
+from evo_infer.r_locator.gdn import GDNBlock
+from train.r_locator import train as train_r
 
 DIMS = {"d_model": 32, "d": 16}
 PATTERN = list(range(1, MIN_COPY + 1))
@@ -293,18 +290,8 @@ class FullAttnRLocatorTest(unittest.TestCase):
     self.assertEqual(session.locate(left), expected)
     self.assertGreaterEqual(expected, left + locator.min_copy)
     self.assertLessEqual(expected, len(tokens))
-    composed = CopyLocator(**DIMS, r_backend="full_attn")
-    self.assertIsInstance(composed.r_locator, FullAttnRLocator)
-    session = composed.new_session(prompt, len(tokens) - len(prompt))
-    session.commit(tokens, hidden)
-    with (
-      patch.object(session.l_session, "locate", return_value=4),
-      patch.object(session.r_session, "locate", return_value=12),
-    ):
-      self.assertEqual(session.locate(tokens[-1]), (4, 12))
-      self.assertEqual(
-        session.propose(tokens, tokens[-1], 20), tokens[4:12],
-      )
+    drafter = CopyLocatorDrafter(LLocator(**DIMS), locator)
+    self.assertIsInstance(drafter.r_locator, FullAttnRLocator)
 
   def test_window_switch_and_overflow_slot(self):
     locator = self.build()
@@ -383,7 +370,7 @@ class FullAttnRLocatorTest(unittest.TestCase):
       return hidden
 
     with patch(
-      "train.copy_locator.train_r.sample_anchors",
+      "train.r_locator.train.sample_anchors",
       return_value=(tokens, anchors),
     ):
       counts = train_r.eval_r(locator, [({}, source)], 32)["data"]
@@ -420,18 +407,8 @@ class HazardBackendChecks:
     self.assertEqual(session.locate(left), expected)
     self.assertGreaterEqual(expected, left + locator.min_copy)
     self.assertLessEqual(expected, len(tokens))
-    composed = CopyLocator(**DIMS, r_backend=self.backend)
-    self.assertIsInstance(composed.r_locator, type(locator))
-    session = composed.new_session(prompt, len(tokens) - len(prompt))
-    session.commit(tokens, hidden)
-    with (
-      patch.object(session.l_session, "locate", return_value=4),
-      patch.object(session.r_session, "locate", return_value=12),
-    ):
-      self.assertEqual(session.locate(tokens[-1]), (4, 12))
-      self.assertEqual(
-        session.propose(tokens, tokens[-1], 20), tokens[4:12],
-      )
+    drafter = CopyLocatorDrafter(LLocator(**DIMS), locator)
+    self.assertIsInstance(drafter.r_locator, type(locator))
 
   def test_causal_prefix_invariance(self):
     locator = self.build()
@@ -491,7 +468,7 @@ class HazardBackendChecks:
       return hidden
 
     with patch(
-      "train.copy_locator.train_r.sample_anchors",
+      "train.r_locator.train.sample_anchors",
       return_value=(tokens, anchors),
     ):
       counts = train_r.eval_r(locator, [({}, source)], 32)["data"]
@@ -548,88 +525,6 @@ class GDNRLocatorTest(HazardBackendChecks, unittest.TestCase):
     torch.testing.assert_close(conv_state, conv)
     torch.testing.assert_close(recur_state, recur, atol=1e-4, rtol=1e-4)
 
-class CopyLocatorCompositionTest(unittest.TestCase):
-  def setUp(self):
-    torch.manual_seed(7)
-    self.locator = CopyLocator(**DIMS)
-    self.l_locator = self.locator.l_locator
-    self.r_locator = self.locator.r_locator
-
-  def tokens(self):
-    prompt = PATTERN * 3
-    return prompt, prompt + PATTERN + [9]
-
-  def test_composition_matches_standalone_sessions(self):
-    prompt, tokens = self.tokens()
-    hidden = hidden_states(len(tokens))
-    extra = len(tokens) - len(prompt)
-    session = self.locator.new_session(prompt, extra)
-    l_ref = self.l_locator.new_session(prompt, extra)
-    r_ref = self.r_locator.new_session(prompt, extra)
-    self.assertEqual(session.min_copy, self.l_locator.min_copy)
-    session.commit(tokens, hidden)
-    l_ref.commit(tokens, hidden)
-    r_ref.commit(tokens, hidden)
-    torch.testing.assert_close(session.l_session.x, l_ref.x)
-    torch.testing.assert_close(session.r_session.x, r_ref.x)
-    self.assertEqual(session.l_session.visible, l_ref.visible)
-    self.assertEqual(session.r_session.visible, r_ref.visible)
-    left = l_ref.locate(tokens[-1])
-    expected = None if left is None else (left, r_ref.locate(left))
-    self.assertEqual(session.locate(tokens[-1]), expected)
-
-  def test_composition_locate_and_propose_use_both_heads(self):
-    prompt, tokens = self.tokens()
-    session = self.locator.new_session(prompt, len(tokens) - len(prompt))
-    session.commit(tokens, hidden_states(len(tokens)))
-    with (
-      patch.object(session.l_session, "locate", return_value=4),
-      patch.object(session.r_session, "locate", return_value=12),
-    ):
-      self.assertEqual(session.locate(tokens[-1]), (4, 12))
-      self.assertEqual(
-        session.propose(tokens, tokens[-1], 20), tokens[4:12],
-      )
-      self.assertEqual(session.propose(tokens, tokens[-1], 4), [])
-      self.assertEqual(
-        session.propose(tokens, tokens[-1], self.locator.min_copy),
-        tokens[4:4 + self.locator.min_copy],
-      )
-    with patch.object(session.l_session, "locate", return_value=None):
-      self.assertIsNone(session.locate(tokens[-1]))
-      self.assertEqual(session.propose(tokens, tokens[-1], 20), [])
-
-  def test_short_session_never_proposes(self):
-    prompt = PATTERN[:3]
-    session = self.locator.new_session(prompt, 8)
-    session.commit(prompt, hidden_states(len(prompt)))
-    self.assertEqual(session.propose(prompt, PATTERN[0], 8), [])
-
-  def test_engine_matches_ar(self):
-    torch.manual_seed(23)
-    cfg = model_cfg()
-    model = QwenForCausalLM(cfg).bfloat16().eval()
-    params = Params(
-      runtime=Runtime(device="cpu"),
-      scheduler=Scheduler(max_num_seqs=2, max_num_batched_tokens=32),
-      cache=Cache(block_size=4),
-      model=cfg,
-    )
-    prompts = [[1] * 12 + [2, 3], [4, 5, 6]]
-    count = 12
-    with patch(
-      "evo_infer.engine.engine.auto_num_blocks", return_value=64,
-    ):
-      expected = LLMEngine(model, params).generate(prompts, count)
-      with patch("evo_infer.copy_locator.HIDDEN_LAYERS", (0, 1, 2, 3)):
-        locator = CopyLocator(
-          d_model=cfg.hidden_size, d=16, min_copy=MIN_COPY,
-        ).eval()
-        actual = LLMEngine(model, params, copy=locator).generate(
-          prompts, count,
-        )
-    self.assertEqual(actual, expected)
-
 class BackendRegistryTest(unittest.TestCase):
   def test_defaults_and_registry(self):
     self.assertEqual(L_BACKENDS, {"attn": AttnLLocator})
@@ -661,19 +556,16 @@ class BackendRegistryTest(unittest.TestCase):
     with self.assertRaises(AssertionError):
       build_r_locator("missing")
 
-  def test_copy_locator_dispatches_backends(self):
-    locator = CopyLocator(
-      **DIMS, l_backend="attn", r_backend="two_stage",
-    )
-    self.assertIsInstance(locator.l_locator, AttnLLocator)
-    self.assertIsInstance(locator.r_locator, TwoStageRLocator)
-    self.assertTrue(locator.l_locator.use_query_encoder)
-    self.assertFalse(locator.r_locator.use_query_encoder)
-    self.assertIsNone(locator.r_locator.encode_query(None))
-    with self.assertRaises(AssertionError):
-      CopyLocator(**DIMS, l_backend="missing")
-    with self.assertRaises(AssertionError):
-      CopyLocator(**DIMS, r_backend="missing")
+  def test_build_dispatches_backends(self):
+    l_locator = build_l_locator("attn", **DIMS)
+    r_locator = build_r_locator("two_stage", **DIMS)
+    self.assertIsInstance(l_locator, AttnLLocator)
+    self.assertIsInstance(r_locator, TwoStageRLocator)
+    self.assertTrue(l_locator.use_query_encoder)
+    self.assertFalse(r_locator.use_query_encoder)
+    self.assertIsNone(r_locator.encode_query(None))
+    drafter = CopyLocatorDrafter(l_locator, r_locator)
+    self.assertEqual(drafter.min_copy, l_locator.min_copy)
 
 class TinyRLocator(FeatureEncoder):
   use_query_encoder = False
@@ -721,7 +613,7 @@ class DecoupledRBackendTest(unittest.TestCase):
       return hidden
 
     with patch(
-      "train.copy_locator.train_r.sample_anchors",
+      "train.r_locator.train.sample_anchors",
       return_value=(self.tokens, self.anchors),
     ):
       counts = train_r.eval_r(self.locator, [({}, source)], 32)["data"]

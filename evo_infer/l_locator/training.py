@@ -1,6 +1,6 @@
 import torch
 
-from .l_locator.index import StartIndex
+from .index import StartIndex
 
 class Anchors:
   def __init__(self, x, anchors):

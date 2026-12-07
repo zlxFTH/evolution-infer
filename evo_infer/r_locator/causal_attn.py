@@ -4,10 +4,10 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from ...model.norm import RMSNorm
-from ..common import MIN_COPY, FeatureEncoder, GatedMLP
-from ..common import apply_rope
-from ..training import Anchors
+from ..model.mlp import GatedMLP
+from ..model.norm import RMSNorm
+from ..ops.rope import apply_interleaved_rope
+from .encoder import MIN_COPY, FeatureEncoder, Anchors
 from .hazard import (
   DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK,
   HazardRSession, build_causal_batch, chunk_survival, hazard_loss,
@@ -32,8 +32,8 @@ class CausalAttnBlock(nn.Module):
     x = self.norm(states)
     pos = torch.arange(start_pos, start_pos + s, device=states.device)
     pos = pos[None, :, None]
-    q = apply_rope(self.q_proj(x).view(b, s, h, hd), pos)
-    k = apply_rope(self.k_proj(x).view(b, s, h, hd), pos)
+    q = apply_interleaved_rope(self.q_proj(x).view(b, s, h, hd), pos)
+    k = apply_interleaved_rope(self.k_proj(x).view(b, s, h, hd), pos)
     v = self.v_proj(x).view(b, s, h, hd)
     q, k, v = (t.transpose(1, 2) for t in (q, k, v))
     if kv_cache is None:

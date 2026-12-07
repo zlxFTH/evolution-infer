@@ -4,10 +4,10 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from ...model.norm import RMSNorm, RMSNormGated
-from ...ops.gdn import gated_delta_recur
-from ..common import MIN_COPY, FeatureEncoder, GatedMLP
-from ..training import Anchors
+from ..model.mlp import GatedMLP
+from ..model.norm import RMSNorm, RMSNormGated
+from ..ops.gdn import gated_delta_recur
+from .encoder import MIN_COPY, FeatureEncoder, Anchors
 from .hazard import (
   DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK,
   HazardRSession, chunk_survival, hazard_loss, hazard_predict,

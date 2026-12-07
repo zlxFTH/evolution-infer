@@ -2,11 +2,22 @@ import torch
 
 from ..cache.cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
+from ..copygen import CopyGenHeads
+from ..dspark import DSparkConfig, DSparkModel
 from ..dspark.verify import verify_draft
-from ..params import Params
-from .drafter import CopyDrafter, DSparkDrafter
+from ..l_locator import build_l_locator
+from ..params import COPY_MODES, Params
+from ..r_locator import build_r_locator
+from .drafter import (
+  CopyGenDrafter, CopyLocatorDrafter, DSparkDrafter, NGramDrafter,
+)
 from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
+
+def _load_state(module, path, device, dtype):
+  state = torch.load(path, map_location="cpu", weights_only=True)
+  module.load_state_dict(state)
+  return module.to(device=device, dtype=dtype).eval()
 
 class LLMEngine:
   def __init__(self, model, params=None, copy=None, dspark=None):
@@ -18,17 +29,63 @@ class LLMEngine:
       self.num_kvcache_blocks, self.params,
     )
     self.scheduler = Scheduler(self.params, self.block_manager)
-    self.copy_drafter = (
-      CopyDrafter(copy, self.params.runtime.dtype)
-      if copy is not None else None
-    )
-    self.dspark_drafter = (
-      DSparkDrafter(dspark, model.lm_head, self.params.runtime.device)
-      if dspark is not None else None
-    )
-    self.drafters = tuple(
-      d for d in (self.copy_drafter, self.dspark_drafter) if d is not None
-    )
+    spec = self.params.spec
+    device = self.params.runtime.device
+    dtype = self.params.runtime.dtype
+    self.copy_mode = spec.copy if copy is None else copy
+    assert self.copy_mode in COPY_MODES
+    self.copy_drafter = None
+    if self.copy_mode == 'copygen':
+      dim = self.params.model.hidden_size
+      heads = CopyGenHeads(dim=dim)
+      if spec.copygen_ckpt is not None:
+        heads = _load_state(heads, spec.copygen_ckpt, device, dtype)
+      else:
+        heads = heads.to(device=device, dtype=dtype).eval()
+      self.copy_drafter = CopyGenDrafter(heads)
+    elif self.copy_mode == 'copy_locator':
+      dim = self.params.model.hidden_size
+      l_locator = build_l_locator(
+        spec.l_backend, d_model=dim, d=spec.locator_dim,
+        min_copy=spec.min_copy,
+      )
+      r_locator = build_r_locator(
+        spec.r_backend, d_model=dim, d=spec.locator_dim,
+        min_copy=spec.min_copy,
+      )
+      if spec.l_ckpt is not None:
+        l_locator = _load_state(l_locator, spec.l_ckpt, device, dtype)
+      else:
+        l_locator = l_locator.to(device=device, dtype=dtype).eval()
+      if spec.r_ckpt is not None:
+        r_locator = _load_state(r_locator, spec.r_ckpt, device, dtype)
+      else:
+        r_locator = r_locator.to(device=device, dtype=dtype).eval()
+      self.copy_drafter = CopyLocatorDrafter(l_locator, r_locator)
+    elif self.copy_mode == 'ngram':
+      self.copy_drafter = NGramDrafter(
+        spec.ngram_size, spec.ngram_draft,
+      )
+    self.dspark_drafter = None
+    if isinstance(dspark, torch.nn.Module):
+      self.dspark_drafter = DSparkDrafter(dspark, model.lm_head, device)
+    else:
+      use_dspark = spec.dspark if dspark is None else bool(dspark)
+      if use_dspark:
+        cfg = DSparkConfig(
+          hidden_size=self.params.model.hidden_size,
+          vocab_size=self.params.model.vocab_size,
+        )
+        drafter = DSparkModel(cfg)
+        if spec.dspark_ckpt is not None:
+          drafter = _load_state(drafter, spec.dspark_ckpt, device, dtype)
+        else:
+          drafter = drafter.to(device=device, dtype=dtype).eval()
+        self.dspark_drafter = DSparkDrafter(drafter, model.lm_head, device)
+
+  @property
+  def has_drafter(self):
+    return self.copy_drafter is not None or self.dspark_drafter is not None
 
   def add_request(self, prompt_ids, max_gen_tokens=None):
     if torch.is_tensor(prompt_ids):
@@ -78,15 +135,24 @@ class LLMEngine:
     )
     return tensor(positions), tensor(input_ids), ctx
 
-  def _commit_drafters(self, seq, hidden, by_layer, start, end):
-    for drafter in self.drafters:
-      drafter.commit(seq, hidden, by_layer, start, end)
+  def _commit_drafters(self, seq, final_hidden, by_layer, start, end):
+    if self.copy_mode == 'copygen':
+      self.copy_drafter.commit(seq, final_hidden[start:end])
+    elif self.copy_mode == 'copy_locator':
+      self.copy_drafter.commit(seq, by_layer, start, end)
+    elif self.copy_mode == 'ngram':
+      self.copy_drafter.commit(seq, start, end)
+    if self.dspark_drafter is not None:
+      self.dspark_drafter.commit(seq, by_layer, start, end)
 
   def _forward(self, seqs, is_prefill, logits_to_keep):
-    layers = tuple(
-      dict.fromkeys(i for d in self.drafters for i in d.hidden_layers)
-    )
-    need_hidden = any(d.need_final_hidden for d in self.drafters)
+    layers = []
+    if self.copy_mode == 'copy_locator':
+      layers.extend(self.copy_drafter.hidden_layers)
+    if self.dspark_drafter is not None:
+      layers.extend(self.dspark_drafter.hidden_layers)
+    layers = tuple(dict.fromkeys(layers))
+    need_hidden = self.copy_mode == 'copygen'
     positions, ids, ctx = self._pack(seqs, is_prefill)
     kw = {}
     if layers:
@@ -125,7 +191,7 @@ class LLMEngine:
     snap = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
     logits, hidden, by_layer, ctx = self._forward(
-      seqs, False, 0 if self.drafters else 1,
+      seqs, False, 0 if self.has_drafter else 1,
     )
     emitted, replay = [], []
     for i, seq in enumerate(seqs):
@@ -158,10 +224,17 @@ class LLMEngine:
   def _propose(self, seqs):
     extras = {}
     budget = self.params.scheduler.max_num_batched_tokens - len(seqs)
-    for drafter in self.drafters:
+    if self.copy_drafter is not None:
+      found, budget = self.copy_drafter.propose(
+        seqs, budget, self.block_manager,
+      )
+      extras.update(found)
+    if self.dspark_drafter is not None:
       rest = [seq for seq in seqs if seq.seq_id not in extras]
       if rest:
-        found, budget = drafter.propose(rest, budget, self.block_manager)
+        found, budget = self.dspark_drafter.propose(
+          rest, budget, self.block_manager,
+        )
         extras.update(found)
     return extras
 
@@ -185,10 +258,12 @@ class LLMEngine:
   @torch.inference_mode()
   def step(self):
     seqs, is_prefill = self.scheduler.schedule()
-    if self.drafters:
+    if self.has_drafter:
       running = {seq.seq_id for seq in self.scheduler.running}
-      for drafter in self.drafters:
-        drafter.prune(running)
+      if self.copy_drafter is not None:
+        self.copy_drafter.prune(running)
+      if self.dspark_drafter is not None:
+        self.dspark_drafter.prune(running)
     if not seqs:
       assert self.scheduler.is_finished()
       return []
@@ -198,8 +273,10 @@ class LLMEngine:
       self._decode(seqs)
     finished = [seq for seq in seqs if seq.status is SequenceStatus.FINISHED]
     for seq in finished:
-      for drafter in self.drafters:
-        drafter.drop(seq.seq_id)
+      if self.copy_drafter is not None:
+        self.copy_drafter.drop(seq.seq_id)
+      if self.dspark_drafter is not None:
+        self.dspark_drafter.drop(seq.seq_id)
     return finished
 
   def generate(self, prompts, max_gen_tokens=None):

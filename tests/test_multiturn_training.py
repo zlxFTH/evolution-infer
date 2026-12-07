@@ -15,15 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.copy_locator import (
-  HIDDEN_LAYERS, LLocator, RLocator, l_loss, r_loss,
+from evo_infer.l_locator import HIDDEN_LAYERS, LLocator, l_loss
+from evo_infer.l_locator.training import candidate_batch_cpu
+from evo_infer.r_locator import RLocator, r_loss
+from train.l_locator import train as train_l
+from train.locator_common import (
+  positive_anchors, prompt_length, sample_anchors, token_ids,
 )
-from evo_infer.copy_locator.training import candidate_batch_cpu
-from train.copy_locator import train_l, train_r
-from train.copy_locator.cache import token_ids
-from train.copy_locator.common import (
-  positive_anchors, prompt_length, sample_anchors,
-)
+from train.r_locator import train as train_r
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
 from train.copygen import train_loss, training_example, validate
 

@@ -4,7 +4,8 @@ import torch
 import torch.nn.functional as F
 
 def chunk_gated_delta(q, k, v, g, beta, state, chunk_size=64):
-  """Gated delta 递推，块内用三角求解，块间传递 recurrent state。"""
+  """Gated delta 递推，块内用三角求解，
+  块间传递 recurrent state。"""
   length = len(q)
   width = min(chunk_size, length)
   pad = (-length) % width

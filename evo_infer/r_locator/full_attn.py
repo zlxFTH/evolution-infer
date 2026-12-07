@@ -2,10 +2,10 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from ...model.norm import RMSNorm
-from ..common import MIN_COPY, FeatureEncoder, GatedMLP
-from ..common import apply_rope
-from ..training import Anchors
+from ..model.mlp import GatedMLP
+from ..model.norm import RMSNorm
+from ..ops.rope import apply_interleaved_rope
+from .encoder import MIN_COPY, FeatureEncoder, Anchors
 
 DEFAULT_WINDOW = 512
 TRAIN_WINDOWS = (32, 64, 128, 256, 512)
@@ -31,8 +31,8 @@ class FullAttnBlock(nn.Module):
     q = self.q_proj(x).view(b, s, h, hd)
     k = self.k_proj(x).view(b, s, h, hd)
     v = self.v_proj(x).view(b, s, h, hd).transpose(1, 2)
-    q = apply_rope(q, pos).transpose(1, 2)
-    k = apply_rope(k, pos).transpose(1, 2)
+    q = apply_interleaved_rope(q, pos).transpose(1, 2)
+    k = apply_interleaved_rope(k, pos).transpose(1, 2)
     if valid_mask.all():
       attn_mask = None
     else:

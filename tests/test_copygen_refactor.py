@@ -5,12 +5,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import torch
+from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.copy_locator import CopyLocator
+from evo_infer.l_locator import build_l_locator
+from evo_infer.r_locator import build_r_locator
 from evo_infer.copygen import (
   MIN_COPY, MIN_MATCH, CopyGenHeads, CopyGenSession, SuffixMatcher,
 )
@@ -27,7 +29,7 @@ def model_cfg():
     vocab_size=64, num_hidden_layers=4,
   )
 
-class FixedHeads:
+class FixedHeads(nn.Module):
   need_final_hidden = True
 
   def features(self, hidden, match_len):
@@ -56,9 +58,17 @@ class CopyGenRefactorTest(unittest.TestCase):
       model=self.model_cfg,
     )
 
-  def engine(self, copy=None):
-    with patch(
-      "evo_infer.engine.engine.auto_num_blocks", return_value=64,
+  def engine(self, copy=None, l_locator=None, r_locator=None):
+    with (
+      patch("evo_infer.engine.engine.auto_num_blocks", return_value=64),
+      patch(
+        "evo_infer.engine.engine.build_l_locator",
+        return_value=l_locator,
+      ),
+      patch(
+        "evo_infer.engine.engine.build_r_locator",
+        return_value=r_locator,
+      ),
     ):
       return LLMEngine(self.model, self.params(), copy=copy)
 
@@ -73,19 +83,33 @@ class CopyGenRefactorTest(unittest.TestCase):
     prompts = [[1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 9], [5, 6, 7]]
     count = 12
     expected = self.engine().generate(prompts, count)
-    self.assertEqual(
-      self.engine(FixedHeads()).generate(prompts, count), expected,
-    )
+    with (
+      patch("evo_infer.engine.engine.auto_num_blocks", return_value=64),
+      patch(
+        "evo_infer.engine.engine.CopyGenHeads",
+        return_value=FixedHeads(),
+      ),
+    ):
+      engine = LLMEngine(self.model, self.params(), copy="copygen")
+      actual = engine.generate(prompts, count)
+    self.assertEqual(actual, expected)
 
   def test_copy_locator_matches_ar(self):
     prompts = [[1] * 12 + [2, 3], [4, 5, 6]]
     count = 12
     expected = self.engine().generate(prompts, count)
-    locator = CopyLocator(
+    layers = (0, 1, 2, 3)
+    l_locator = build_l_locator(
       d_model=self.model_cfg.hidden_size, d=8, min_copy=2,
     ).eval()
-    with patch("evo_infer.copy_locator.HIDDEN_LAYERS", (0, 1, 2, 3)):
-      actual = self.engine(locator).generate(prompts, count)
+    r_locator = build_r_locator(
+      d_model=self.model_cfg.hidden_size, d=8, min_copy=2,
+    ).eval()
+    l_locator.hidden_layers = layers
+    r_locator.hidden_layers = layers
+    actual = self.engine(
+      "copy_locator", l_locator, r_locator,
+    ).generate(prompts, count)
     self.assertEqual(actual, expected)
 
   def test_suffix_matcher_segment_boundaries_and_self_copy(self):

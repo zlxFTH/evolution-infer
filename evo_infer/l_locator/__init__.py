@@ -1,4 +1,5 @@
 from .attn import AttnLLocator, LSession
+from .encoder import HIDDEN_LAYERS, MIN_COPY
 from .index import StartIndex
 
 L_BACKENDS = {"attn": AttnLLocator}
@@ -18,6 +19,6 @@ def l_loss(
   )
 
 __all__ = [
-  "AttnLLocator", "LSession", "StartIndex", "L_BACKENDS",
-  "DEFAULT_L_BACKEND", "LLocator", "build_l_locator", "l_loss",
+  "HIDDEN_LAYERS", "MIN_COPY", "AttnLLocator", "LSession", "StartIndex",
+  "L_BACKENDS", "DEFAULT_L_BACKEND", "LLocator", "build_l_locator", "l_loss",
 ]

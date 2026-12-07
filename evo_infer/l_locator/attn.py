@@ -2,11 +2,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ...model.norm import RMSNorm
-from ..common import MIN_COPY, ROPE_BASE, FeatureEncoder, GatedMLP
-from ..common import apply_rope
-from ..training import Anchors, candidate_batch
+from ..model.mlp import GatedMLP
+from ..model.norm import RMSNorm
+from ..ops.rope import apply_interleaved_rope
+from .encoder import MIN_COPY, FeatureEncoder
 from .index import StartIndex
+from .training import Anchors, candidate_batch
 
 COARSE_WINDOW = MIN_COPY
 RIGHT_WINDOW = 512
@@ -30,8 +31,12 @@ class CachedAttnBlock(nn.Module):
     h, hd = self.n_heads, self.head_dim
     vn = self.virt_norm(virt)
     v_pos = (positions - 1)[:, :, None]
-    vq = apply_rope(self.virt_q(vn).view(b, m, h, hd), v_pos)[:, :, :, None, :]
-    vk = apply_rope(self.virt_k(vn).view(b, m, h, hd), v_pos)[:, :, :, None, :]
+    vq = apply_interleaved_rope(
+      self.virt_q(vn).view(b, m, h, hd), v_pos,
+    )[:, :, :, None, :]
+    vk = apply_interleaved_rope(
+      self.virt_k(vn).view(b, m, h, hd), v_pos,
+    )[:, :, :, None, :]
     vv = self.virt_v(vn).view(b, m, h, 1, hd)
     q = torch.cat((vq, q_win), dim=3).reshape(b * m, h, w + 1, hd)
     k = torch.cat((vk, k_win), dim=3).reshape(b * m, h, w + 1, hd)
@@ -58,8 +63,8 @@ class SelfAttnBlock(nn.Module):
     h, hd = self.n_heads, self.head_dim
     s = self.norm(states)
     pos = torch.arange(seq, device=states.device)[None, None, :, None]
-    q = apply_rope(self.q_proj(s).view(b, m, seq, h, hd), pos)
-    k = apply_rope(self.k_proj(s).view(b, m, seq, h, hd), pos)
+    q = apply_interleaved_rope(self.q_proj(s).view(b, m, seq, h, hd), pos)
+    k = apply_interleaved_rope(self.k_proj(s).view(b, m, seq, h, hd), pos)
     v = self.v_proj(s).view(b, m, seq, h, hd)
     q = q.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
     k = k.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
@@ -112,7 +117,10 @@ class AttnLLocator(FeatureEncoder):
     k = self.k_proj(h).view(-1, self.n_heads, hd)
     v = self.v_proj(h).view(-1, self.n_heads, hd)
     pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
-    return apply_rope(q, pos[:, None]), apply_rope(k, pos[:, None]), v
+    return (
+      apply_interleaved_rope(q, pos[:, None]),
+      apply_interleaved_rope(k, pos[:, None]), v,
+    )
 
   def prepare_eval(self, x):
     return self.project_qkv(x)

@@ -5,16 +5,16 @@ from collections import Counter, defaultdict
 import torch
 from torch.utils.data import Dataset
 
-from evo_infer.copy_locator import (
+from evo_infer.r_locator import (
   DEFAULT_R_BACKEND, R_BACKENDS, build_r_locator,
 )
-from evo_infer.copy_locator.training import Anchors
-from ..utils import ROOT
-from .common import (
+from evo_infer.r_locator.encoder import Anchors
+from ..locator_common import (
   build_parser, gpu_autocast, load_hidden, load_query, load_x,
   microbatch_size, positive_anchors, prepare_splits, prompt_length,
   run_training, sample_anchors,
 )
+from ..utils import ROOT
 
 def backward_r(locator, x, anchors, n_pos, batch_size, q=None):
   totals = Counter()

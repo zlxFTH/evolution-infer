@@ -19,6 +19,23 @@ class Scheduler:
   max_num_seqs          : int = 16
   max_num_batched_tokens: int = 4096
 
+COPY_MODES = (None, 'copygen', 'copy_locator', 'ngram')
+
+@dataclass
+class Spec:
+  copy        : str | None = None
+  dspark      : bool       = False
+  l_backend   : str        = 'attn'
+  r_backend   : str        = 'two_stage'
+  locator_dim : int        = 512
+  min_copy    : int        = 5
+  copygen_ckpt: str | None = None
+  l_ckpt      : str | None = None
+  r_ckpt      : str | None = None
+  dspark_ckpt : str | None = None
+  ngram_size  : int        = 4
+  ngram_draft : int        = 16
+
 @dataclass
 class Cache:
   block_size            : int   = 256
@@ -74,3 +91,4 @@ class Params:
   scheduler: Scheduler = field(default_factory=Scheduler)
   cache    : Cache     = field(default_factory=Cache)
   model    : Model     = field(default_factory=Model)
+  spec     : Spec      = field(default_factory=Spec)

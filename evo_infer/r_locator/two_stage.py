@@ -2,8 +2,8 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from ..common import MIN_COPY, FeatureEncoder, GatedMLP
-from ..training import Anchors
+from ..model.mlp import GatedMLP
+from .encoder import MIN_COPY, FeatureEncoder, Anchors
 
 BLOCK_SIZE = 32
 

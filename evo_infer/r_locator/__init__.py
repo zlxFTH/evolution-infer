@@ -1,4 +1,5 @@
 from .causal_attn import CausalAttnRLocator
+from .encoder import HIDDEN_LAYERS, MIN_COPY
 from .full_attn import FullAttnRLocator, FullAttnRSession
 from .gdn import GDNRLocator
 from .hazard import HazardRSession
@@ -22,8 +23,8 @@ def r_loss(locator, x, anchors, *, q=None):
   return locator.loss(x, anchors, q=q)
 
 __all__ = [
-  "BLOCK_SIZE", "TwoStageRLocator", "FullAttnRLocator", "CausalAttnRLocator",
-  "GDNRLocator", "RSession", "FullAttnRSession", "HazardRSession",
-  "R_BACKENDS", "DEFAULT_R_BACKEND", "RLocator", "build_r_locator", "r_loss",
-  "summarize_blocks",
+  "BLOCK_SIZE", "HIDDEN_LAYERS", "MIN_COPY", "TwoStageRLocator",
+  "FullAttnRLocator", "CausalAttnRLocator", "GDNRLocator", "RLocator",
+  "RSession", "FullAttnRSession", "HazardRSession", "R_BACKENDS",
+  "DEFAULT_R_BACKEND", "build_r_locator", "r_loss", "summarize_blocks",
 ]
