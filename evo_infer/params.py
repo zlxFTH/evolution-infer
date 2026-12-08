@@ -10,7 +10,6 @@ class Runtime:
   dtype         : torch.dtype  = torch.bfloat16
   attn_backend  : str          = 'pytorch'
   gdn_backend   : str          = 'pytorch'
-  chunked_gdn   : bool         = True
 
   def __post_init__(self):
     self.device = torch.device(self.device)

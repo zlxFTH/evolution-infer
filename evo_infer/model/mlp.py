@@ -9,7 +9,7 @@ class MLP(nn.Module):
     super().__init__()
     m = params.model
     self.gate_proj = nn.Linear(m.hidden_size, m.intermediate_size, bias=False)
-    self.up_proj = nn.Linear(m.hidden_size, m.intermediate_size, bias=False)
+    self.up_proj   = nn.Linear(m.hidden_size, m.intermediate_size, bias=False)
     self.down_proj = nn.Linear(m.intermediate_size, m.hidden_size, bias=False)
 
   def forward(self, x):

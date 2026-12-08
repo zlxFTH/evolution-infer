@@ -296,7 +296,7 @@ class MixEnd(FeatureEncoder):
       block = src[start:end]
       if start == 0:
         block = torch.cat((q_vec, block), dim=0)
-      out, conv, recur = self.block.forward_seq(block, conv, recur, True)
+      out, conv, recur = self.block.forward_seq(block, conv, recur)
       feat = out[1:] if start == 0 else out
       q_exp = q_vec.to(feat.dtype).expand_as(feat)
       scores = self.stop_head(torch.cat((feat, q_exp), dim=-1)).squeeze(-1)

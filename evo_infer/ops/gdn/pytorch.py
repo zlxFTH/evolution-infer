@@ -46,8 +46,8 @@ def chunk_gated_delta(q, k, v, g, beta, state, chunk_size):
     state = carry[:, i] * state + k[:, i].transpose(-1, -2) @ delta
   return torch.cat(outputs, dim=1).transpose(0, 1)[:length], state
 
-def gated_delta_recur(q, k, v, g, beta, state, chunked):
-  if chunked and len(q) >= 8:
+def gated_delta_recur(q, k, v, g, beta, state):
+  if len(q) >= 8:
     return chunk_gated_delta(q, k, v, g, beta, state, CHUNK_SIZE)
   out = torch.zeros_like(v)
 
@@ -64,13 +64,13 @@ def gated_delta_recur(q, k, v, g, beta, state, chunked):
     state = step(t, state)
   return out, state
 
-def batch_gated_delta(q, k, v, g, beta, states, ctx, chunked):
+def batch_gated_delta(q, k, v, g, beta, states, ctx):
   out = torch.empty_like(v)
   for i, (start, end) in enumerate(pairwise(ctx.q_offsets)):
     span = slice(start, end)
     gdn_id = ctx.gdn_ids[i]
     out[span], state = gated_delta_recur(
-      q[span], k[span], v[span], g[span], beta[span], states[gdn_id], chunked,
+      q[span], k[span], v[span], g[span], beta[span], states[gdn_id],
     )
     states[gdn_id].copy_(state)
   return out

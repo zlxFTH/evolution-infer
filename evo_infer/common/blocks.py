@@ -95,7 +95,7 @@ class GDNBlock(nn.Module):
     self.out_proj = nn.Linear(d, d, bias=False)
     self.ffn = GatedMLP(d, d * 2, d)
 
-  def forward_seq(self, states, conv_state, recur_state, chunked):
+  def forward_seq(self, states, conv_state, recur_state):
     s, d = states.shape
     h, hd = self.n_heads, self.head_dim
     x = self.norm(states)
@@ -121,7 +121,7 @@ class GDNBlock(nn.Module):
     g = -self.A_log.float().exp() * F.softplus(a.float() + self.dt_bias)
     if recur_state is None:
       recur_state = states.new_zeros((h, hd, hd), dtype=torch.float32)
-    out, new_recur = gated_delta_recur(q, k, v, g, beta, recur_state, chunked)
+    out, new_recur = gated_delta_recur(q, k, v, g, beta, recur_state)
     out = out.to(states.dtype)
     out = self.norm_gated(out.reshape(-1, hd), z.reshape(-1, hd))
     states = states + self.out_proj(out.reshape(s, -1))

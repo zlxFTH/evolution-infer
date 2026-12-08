@@ -530,11 +530,11 @@ class GDNRLocatorTest(HazardBackendChecks, unittest.TestCase):
     block = GDNBlock(DIMS["d"], 4).eval()
     states = torch.randn(12, DIMS["d"])
     with torch.no_grad():
-      full, conv, recur = block.forward_seq(states, None, None, True)
+      full, conv, recur = block.forward_seq(states, None, None)
       outs, conv_state, recur_state = [], None, None
       for start in range(0, len(states), 4):
         out, conv_state, recur_state = block.forward_seq(
-          states[start : start + 4], conv_state, recur_state, True,
+          states[start : start + 4], conv_state, recur_state,
         )
         outs.append(out)
       streamed = torch.cat(outs)

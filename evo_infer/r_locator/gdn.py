@@ -56,7 +56,7 @@ class GDNRLocator(FeatureEncoder):
       steps = int(m[i])
       src = slice_source(x, visible[i], left[i], steps, self.x_eos)
       states = torch.cat((q[i].to(src.dtype)[None], src), dim=0)
-      out, _, _ = self.block.forward_seq(states, None, None, True)
+      out, _, _ = self.block.forward_seq(states, None, None)
       feat = out[1:]
       q_exp = q[i].to(feat.dtype)[None].expand_as(feat)
       score = self.stop_head(torch.cat((feat, q_exp), dim=-1))
@@ -98,7 +98,7 @@ class GDNRLocator(FeatureEncoder):
       block = src[start:end]
       if start == 0:
         block = torch.cat((q_vec, block), dim=0)
-      out, conv, recur = self.block.forward_seq(block, conv, recur, True)
+      out, conv, recur = self.block.forward_seq(block, conv, recur)
       feat = out[1:] if start == 0 else out
       q_exp = q_vec.to(feat.dtype).expand_as(feat)
       scores = self.stop_head(torch.cat((feat, q_exp), dim=-1)).squeeze(-1)

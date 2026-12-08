@@ -10,7 +10,7 @@ def load_backbone(path, device='cuda'):
   from evo_infer.params import Params, Runtime, Scheduler
 
   params = Params(
-    runtime=Runtime(device=device, chunked_gdn=True),
+    runtime=Runtime(device=device),
     scheduler=Scheduler(max_num_seqs=1),
   )
   return load_qwen(path, params).requires_grad_(False)

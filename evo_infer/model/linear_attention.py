@@ -71,7 +71,7 @@ class LinearAttention(nn.Module):
 
     out = batch_gated_delta(
       q, k, v, g, beta, cache.recur_state[self.layer_id], batch_ctx,
-      r.gdn_backend, r.chunked_gdn,
+      r.gdn_backend,
     )
 
     out = out.to(x.dtype)

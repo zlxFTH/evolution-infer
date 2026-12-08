@@ -7,8 +7,6 @@ def batch_causal_conv1d(qkv, weight, states, ctx, backend):
   assert backend in BACKENDS
   return BACKENDS[backend].batch_causal_conv1d(qkv, weight, states, ctx)
 
-def batch_gated_delta(q, k, v, g, beta, states, ctx, backend, chunked):
+def batch_gated_delta(q, k, v, g, beta, states, ctx, backend):
   assert backend in BACKENDS
-  return BACKENDS[backend].batch_gated_delta(
-    q, k, v, g, beta, states, ctx, chunked,
-  )
+  return BACKENDS[backend].batch_gated_delta(q, k, v, g, beta, states, ctx)
