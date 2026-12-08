@@ -4,7 +4,7 @@ from ..cache.cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..copygen import CopyGenHeads
 from ..copygen.heads import DEFAULT_DROPOUT
-from ..dspark import DSparkConfig, DSparkModel, verify_draft
+from ..dspark import DSparkModel
 from ..l_locator import (
   COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
@@ -17,6 +17,7 @@ from ..r_locator import (
 from .drafter import (
   CopyGenDrafter, CopyLocatorDrafter, DSparkDrafter, MixDrafter, NGramDrafter,
 )
+from .sampling import sample_token, verify_draft
 from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
 
@@ -24,6 +25,11 @@ def _load_state(module, path, device, dtype):
   state = torch.load(path, map_location="cpu", weights_only=True)
   module.load_state_dict(state)
   return module.to(device=device, dtype=dtype).eval()
+
+def _load_optional(path):
+  if path is None:
+    return None
+  return torch.load(path, map_location="cpu", weights_only=True)
 
 def _build_r(spec, dim):
   if spec.r_backend == 'two_stage':
@@ -99,22 +105,26 @@ class LLMEngine:
       'dspark', 'copygen+dspark', 'copy_locator+dspark',
     )
     if use_dspark:
-      cfg = DSparkConfig(
-        hidden_size=self.params.model.hidden_size,
-        vocab_size=self.params.model.vocab_size,
-        hidden_layers=spec.hidden_layers,
-      )
-      drafter = DSparkModel(cfg)
+      drafter = DSparkModel(self.params)
       if spec.dspark_ckpt is not None:
         drafter = _load_state(drafter, spec.dspark_ckpt, device, dtype)
       else:
         drafter = drafter.to(device=device, dtype=dtype).eval()
-      self.dspark_drafter = DSparkDrafter(drafter, model.lm_head, device)
+      self.dspark_drafter = DSparkDrafter(
+        drafter, model.model.embed_tokens, model.lm_head, device,
+      )
     self.mix_drafter = None
     if self.mode == 'mix':
+      d = self.params.dspark
+      assert d.draft_dim == spec.locator_dim
       cfg = MixConfig(
+        block_size=d.block_size,
+        num_draft_layers=d.num_layers,
         hidden_size=self.params.model.hidden_size,
-        dim=spec.locator_dim,
+        dim=d.draft_dim,
+        num_heads=d.num_heads,
+        markov_rank=d.markov_rank,
+        markov_type=d.markov_type,
         vocab_size=self.params.model.vocab_size,
         hidden_layers=spec.hidden_layers,
         min_copy=spec.min_copy,
@@ -123,8 +133,15 @@ class LLMEngine:
       if spec.mix_ckpt is not None:
         mix_mod = _load_state(mix_mod, spec.mix_ckpt, device, dtype)
       else:
+        mix_mod.load_components(
+          _load_optional(spec.dspark_ckpt),
+          _load_optional(spec.l_ckpt),
+          _load_optional(spec.r_ckpt),
+        )
         mix_mod = mix_mod.to(device=device, dtype=dtype).eval()
-      self.mix_drafter = MixDrafter(mix_mod, model.lm_head, device)
+      self.mix_drafter = MixDrafter(
+        mix_mod, model.model.embed_tokens, model.lm_head, device,
+      )
 
   @property
   def has_drafter(self):
@@ -203,18 +220,20 @@ class LLMEngine:
 
   def _prefill(self, seqs):
     logits, hidden, selected, ctx = self._forward(seqs, True, True)
+    temp = self.params.runtime.temperature
     tokens = []
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
       self._commit_drafters(seq, hidden, selected, start, end)
       done = ctx.kv_lens[i]
       tokens.append(
-        logits[i].argmax().item() if done == seq.num_tokens else None,
+        sample_token(logits[i], temp) if done == seq.num_tokens else None,
       )
     self.scheduler.postprocess(seqs, tokens, True)
 
   def _decode(self, seqs):
-    extras = self._propose(seqs)
+    temp = self.params.runtime.temperature
+    extras, draft_probs = self._propose(seqs)
     gdn_ids = [seq.gdn_id for seq in seqs if seq.num_scheduled_tokens > 1]
     snap = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
@@ -225,7 +244,9 @@ class LLMEngine:
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
       extra = extras.get(seq.seq_id, ())
-      output, accepted = verify_draft(logits[start:end], extra)
+      output, accepted = verify_draft(
+        logits[start:end], extra, draft_probs.get(seq.seq_id), temp,
+      )
       emitted.append(output)
       seq.num_scheduled_tokens = accepted + 1
       if accepted == len(extra):
@@ -236,7 +257,7 @@ class LLMEngine:
         del seq.token_ids[seq.num_cached_tokens + accepted + 1:]
         replay.append(seq)
     # Release verification logits before projecting the replay batch.
-    del logits, hidden, selected
+    del logits, hidden, selected, draft_probs
     if replay:
       replay_ids = [seq.gdn_id for seq in replay]
       indices = [gdn_index[gdn_id] for gdn_id in replay_ids]
@@ -250,11 +271,14 @@ class LLMEngine:
     self._commit(seqs, emitted)
 
   def _propose(self, seqs):
-    extras = {}
+    extras, draft_probs = {}, {}
+    temp = self.params.runtime.temperature
     budget = self.params.scheduler.max_num_batched_tokens - len(seqs)
     if self.mix_drafter is not None:
-      extras, _ = self.mix_drafter.propose(seqs, budget, self.block_manager)
-      return extras
+      extras, draft_probs, _ = self.mix_drafter.propose(
+        seqs, budget, self.block_manager, temp,
+      )
+      return extras, draft_probs
     if self.copy_drafter is not None:
       found, budget = self.copy_drafter.propose(
         seqs, budget, self.block_manager,
@@ -263,11 +287,12 @@ class LLMEngine:
     if self.dspark_drafter is not None:
       rest = [seq for seq in seqs if seq.seq_id not in extras]
       if rest:
-        found, budget = self.dspark_drafter.propose(
-          rest, budget, self.block_manager,
+        found, probs, budget = self.dspark_drafter.propose(
+          rest, budget, self.block_manager, temp,
         )
         extras.update(found)
-    return extras
+        draft_probs.update(probs)
+    return extras, draft_probs
 
   def _commit(self, seqs, emitted):
     final_tokens = []

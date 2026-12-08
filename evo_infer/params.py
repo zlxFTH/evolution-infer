@@ -8,9 +8,11 @@ class Runtime:
   max_gen_tokens: int          = 16384
   max_tot_tokens: int          = 16384
   dtype         : torch.dtype  = torch.bfloat16
+  temperature   : float        = 0.0
 
   def __post_init__(self):
     self.device = torch.device(self.device)
+    assert self.temperature >= 0.0
 
 @dataclass
 class Scheduler:
@@ -40,6 +42,18 @@ class Spec:
 
   def __post_init__(self):
     assert isinstance(self.mode, str) and self.mode in SPEC_MODES
+
+@dataclass
+class DSpark:
+  block_size      : int   = 8
+  num_layers      : int   = 2
+  draft_dim       : int   = 512
+  num_heads       : int   = 8
+  markov_rank     : int   = 256
+  markov_type     : str   = 'vanilla'
+  loss_decay_gamma: float = 4.0
+  tv_weight       : float = 1.0
+  conf_weight     : float = 1.0
 
 @dataclass
 class Cache:
@@ -101,3 +115,4 @@ class Params:
   cache    : Cache     = field(default_factory=Cache)
   model    : Model     = field(default_factory=Model)
   spec     : Spec      = field(default_factory=Spec)
+  dspark   : DSpark    = field(default_factory=DSpark)

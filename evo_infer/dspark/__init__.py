@@ -1,2 +1,2 @@
-from .model import DSparkConfig, DSparkModel
+from .model import DSparkModel
 from .scheduler import ConfidenceScheduler, verify_draft

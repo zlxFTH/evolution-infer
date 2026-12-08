@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -9,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.dspark import DSparkConfig, DSparkModel
+from evo_infer.dspark import DSparkModel
 from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence
@@ -18,7 +19,9 @@ from evo_infer.l_locator import (
 )
 from evo_infer.mix import Mix, MixConfig, MixSession, propose_mix
 from evo_infer.model.qwen import Qwen
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
+from evo_infer.params import (
+  Cache, DSpark, Model, Params, Runtime, Scheduler, Spec,
+)
 from evo_infer.r_locator import (
   DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, build_r_locator,
 )
@@ -55,6 +58,7 @@ class MixTest(unittest.TestCase):
     torch.manual_seed(13)
     self.cfg = mix_config()
     self.mix = Mix(self.cfg).eval()
+    self.embed_tokens = torch.nn.Embedding(64, 32)
     self.lm_head = torch.nn.Linear(32, 64, bias=False)
 
   def _commit_tokens(self, tokens):
@@ -64,9 +68,10 @@ class MixTest(unittest.TestCase):
     return sess
 
   def test_load_components_from_standalone_models(self):
-    dspark = DSparkModel(DSparkConfig(
-      block_size=4, hidden_size=32, draft_dim=16, num_heads=4, markov_rank=8,
-      vocab_size=64, hidden_layers=LAYERS,
+    dspark = DSparkModel(Params(
+      model=Model(hidden_size=32, vocab_size=64),
+      spec=Spec(hidden_layers=LAYERS),
+      dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
     ))
     start = build_l_locator(
       "attn", d_model=32, d=16, min_copy=4, coarse_window=4,
@@ -79,7 +84,7 @@ class MixTest(unittest.TestCase):
     )
     self.mix.load_components(dspark, start, end)
     torch.testing.assert_close(
-      self.mix.draft.tok_emb.weight, dspark.tok_emb.weight,
+      self.mix.draft.embed_proj.weight, dspark.embed_proj.weight,
     )
     torch.testing.assert_close(
       self.mix.start.fine_head.gate.weight, start.fine_head.gate.weight,
@@ -101,8 +106,9 @@ class MixTest(unittest.TestCase):
       ),
       patch.object(self.mix.end, "locate_utility", return_value=(5, 4.0)),
     ):
-      extras, _ = propose_mix(
-        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 32, bm, _reserve,
+      extras, _, _ = propose_mix(
+        self.mix, self.embed_tokens, self.lm_head, {seq.seq_id: sess}, [seq],
+        32, bm, _reserve, 0.0,
       )
     fwd.assert_not_called()
     self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5])
@@ -129,8 +135,9 @@ class MixTest(unittest.TestCase):
       ),
       patch.object(self.mix.end.stop_head, "forward", side_effect=stop_at_90),
     ):
-      extras, _ = propose_mix(
-        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 120, bm, _reserve,
+      extras, _, _ = propose_mix(
+        self.mix, self.embed_tokens, self.lm_head, {seq.seq_id: sess}, [seq],
+        120, bm, _reserve, 0.0,
       )
     self.assertEqual(len(extras[seq.seq_id]), 90)
     self.assertEqual(extras[seq.seq_id], span)
@@ -152,8 +159,9 @@ class MixTest(unittest.TestCase):
       patch.object(self.mix.end.stop_head, "forward",
                    side_effect=lambda f: f.new_full((f.size(0), 1), -10.0)),
     ):
-      extras, _ = propose_mix(
-        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 32, bm, _reserve,
+      extras, _, _ = propose_mix(
+        self.mix, self.embed_tokens, self.lm_head, {seq.seq_id: sess}, [seq],
+        32, bm, _reserve, 0.0,
       )
     self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5, 6])
 
@@ -165,7 +173,8 @@ class MixTest(unittest.TestCase):
     with patch.object(self.mix.draft, "forward_draft",
                       wraps=self.mix.draft.forward_draft) as fwd:
       propose_mix(
-        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 16, bm, _reserve,
+        self.mix, self.embed_tokens, self.lm_head, {seq.seq_id: sess}, [seq],
+        16, bm, _reserve, 0.0,
       )
     fwd.assert_called_once()
 
@@ -201,6 +210,41 @@ class MixTest(unittest.TestCase):
     self.assertEqual(
       mix_eng.generate(prompts, max_gen_tokens=8),
       ar.generate(prompts, max_gen_tokens=8),
+    )
+
+  def test_mix_loads_standalone_dspark_ckpt_and_varlen_conf(self):
+    h = torch.randn(2, 2, 16)
+    m = torch.randn(2, 2, 8)
+    probs = self.mix.draft.conf_head(h, m, True)
+    self.assertEqual(probs.shape, (2, 2))
+    cfg = Model(
+      hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+      num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+      linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+      vocab_size=64, num_hidden_layers=4,
+    )
+    dspark_cfg = DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8)
+    dspark = DSparkModel(Params(
+      model=cfg, spec=Spec(hidden_layers=LAYERS), dspark=dspark_cfg,
+    )).eval()
+    with tempfile.NamedTemporaryFile(suffix=".pt") as tmp:
+      torch.save(dspark.state_dict(), tmp.name)
+      mix_params = Params(
+        runtime=Runtime(device="cpu", dtype=torch.float32),
+        scheduler=Scheduler(max_num_seqs=2, max_num_batched_tokens=32),
+        cache=Cache(block_size=4),
+        model=cfg,
+        spec=Spec(
+          mode="mix", locator_dim=16, hidden_layers=LAYERS,
+          dspark_ckpt=tmp.name,
+        ),
+        dspark=dspark_cfg,
+      )
+      model = Qwen(mix_params).eval()
+      with patch("evo_infer.engine.engine.auto_num_blocks", return_value=16):
+        eng = LLMEngine(model, mix_params)
+    torch.testing.assert_close(
+      eng.mix_drafter.model.draft.embed_proj.weight, dspark.embed_proj.weight,
     )
 
 if __name__ == "__main__":

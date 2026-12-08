@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer import LLM, Params
-from evo_infer.dspark import DSparkConfig, DSparkModel
+from evo_infer.dspark import DSparkModel
 from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.l_locator import (
@@ -19,7 +19,7 @@ from evo_infer.l_locator import (
 )
 from evo_infer.mix import Mix, MixConfig
 from evo_infer.model.qwen import Qwen
-from evo_infer.params import Model, SPEC_MODES, Spec
+from evo_infer.params import DSpark, Model, SPEC_MODES, Spec
 from evo_infer.r_locator import build_r_locator
 
 LAYERS = (0, 1, 2, 3)
@@ -52,9 +52,10 @@ class LLMTest(unittest.TestCase):
     self.r_locator = build_r_locator(
       "two_stage", d_model=32, d=16, d_span=None, min_copy=MIN_COPY,
     ).eval()
-    self.dspark_model = DSparkModel(DSparkConfig(
-      block_size=4, hidden_size=32, draft_dim=16, num_heads=4, markov_rank=8,
-      vocab_size=64, hidden_layers=LAYERS,
+    self.dspark_model = DSparkModel(Params(
+      model=self.model_cfg,
+      spec=Spec(hidden_layers=LAYERS),
+      dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
     )).eval()
     self.mix_model = Mix(MixConfig(
       block_size=4, hidden_size=32, dim=16, num_heads=4, markov_rank=8,
@@ -161,8 +162,8 @@ class LLMTest(unittest.TestCase):
           self.assertEqual(llm.generate(prompts), expected)
           self.assertEqual(llm.generate(prompts[:1]), expected[:1])
 
-  def fake_propose(self, drafts):
-    def propose(seqs, budget, block_manager):
+  def fake_propose(self, drafts, with_probs=False):
+    def propose(seqs, budget, block_manager, *_):
       extras = {}
       for seq in seqs:
         extra = drafts.get(seq.seq_id, ())
@@ -171,6 +172,8 @@ class LLMTest(unittest.TestCase):
         )
         if reserved:
           extras[seq.seq_id] = reserved
+      if with_probs:
+        return extras, {}, budget
       return extras, budget
 
     return propose
@@ -253,7 +256,7 @@ class LLMTest(unittest.TestCase):
       ))
       draft = stack.enter_context(patch.object(
         self.dspark_model, "draft",
-        return_value=(ds_drafts, confidence),
+        return_value=(ds_drafts, confidence, None),
       ))
       stack.enter_context(patch.object(
         engine.copy_drafter, "propose",
@@ -291,7 +294,7 @@ class LLMTest(unittest.TestCase):
       patch.object(engine.cache, "restore_gdn",
                    wraps=engine.cache.restore_gdn) as restore,
       patch.object(engine.mix_drafter, "propose",
-                   side_effect=self.fake_propose(drafts)),
+                   side_effect=self.fake_propose(drafts, with_probs=True)),
     ):
       engine.step()
       restore.assert_called_once()

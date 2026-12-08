@@ -12,15 +12,15 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.cache.cache import PagedCache, single_ctx
-from evo_infer.dspark import (
-  ConfidenceScheduler, DSparkConfig, DSparkModel, verify_draft,
-)
+from evo_infer.dspark import ConfidenceScheduler, DSparkModel, verify_draft
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import Qwen
 from train.dspark import (
   dspark_loss, fit_sts_temperatures, train_loss, training_example,
 )
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
+from evo_infer.params import (
+  Cache, DSpark, Model, Params, Runtime, Scheduler, Spec,
+)
 
 def model_cfg():
   return Model(
@@ -30,10 +30,14 @@ def model_cfg():
     vocab_size=64, num_hidden_layers=4,
   )
 
-def draft_config():
-  return DSparkConfig(
-    block_size=4, hidden_size=32, draft_dim=16, num_heads=4, markov_rank=8,
-    vocab_size=64, hidden_layers=(0, 1, 2, 3),
+def draft_params(**overrides):
+  return Params(
+    runtime=Runtime(device="cpu"),
+    model=model_cfg(),
+    spec=Spec(hidden_layers=(0, 1, 2, 3)),
+    dspark=DSpark(
+      block_size=4, draft_dim=16, num_heads=4, markov_rank=8, **overrides,
+    ),
   )
 
 class SchedulerTest(unittest.TestCase):
@@ -55,10 +59,10 @@ class SchedulerTest(unittest.TestCase):
 class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
     logits = torch.eye(3)
-    self.assertEqual(verify_draft(logits, [0, 1]), ([0, 1, 2], 2))
-    self.assertEqual(verify_draft(logits, [0, 2]), ([0, 1], 1))
-    self.assertEqual(verify_draft(logits, [1, 2]), ([0], 0))
-    self.assertEqual(verify_draft(logits, []), ([0], 0))
+    self.assertEqual(verify_draft(logits, [0, 1], None, 0.0), ([0, 1, 2], 2))
+    self.assertEqual(verify_draft(logits, [0, 2], None, 0.0), ([0, 1], 1))
+    self.assertEqual(verify_draft(logits, [1, 2], None, 0.0), ([0], 0))
+    self.assertEqual(verify_draft(logits, [], None, 0.0), ([0], 0))
 
 class EngineTest(unittest.TestCase):
   prompts = [[1, 2, 3, 4, 5], [6, 3], [8, 7, 5, 3]]
@@ -67,7 +71,7 @@ class EngineTest(unittest.TestCase):
     torch.manual_seed(23)
     self.model_cfg = model_cfg()
     self.model = Qwen(self.params()).eval()
-    self.drafter = DSparkModel(draft_config()).eval()
+    self.drafter = DSparkModel(draft_params()).eval()
 
   def params(self, **overrides):
     values = dict(
@@ -132,8 +136,8 @@ class EngineTest(unittest.TestCase):
     full, hidden, selected = forward(False)
     last, hidden_last, hiddens = forward(True)
     packed_len = sum(map(len, self.prompts))
-    self.assertEqual(full.shape, (packed_len, self.drafter.cfg.vocab_size))
-    self.assertEqual(hidden.shape, (packed_len, self.drafter.cfg.hidden_size))
+    self.assertEqual(full.shape, (packed_len, self.model_cfg.vocab_size))
+    self.assertEqual(hidden.shape, (packed_len, self.model_cfg.hidden_size))
     torch.testing.assert_close(last, full[[4, 6, 10]])
     torch.testing.assert_close(hidden_last, hidden, rtol=0, atol=0)
     torch.testing.assert_close(selected, hiddens, rtol=0, atol=0)
@@ -160,10 +164,12 @@ class EngineTest(unittest.TestCase):
     ]
     engine.step()
     drafts = [output[1:5] for output in expected]
-    drafts[1][1] = (drafts[1][1] + 1) % self.drafter.cfg.vocab_size
+    drafts[1][1] = (drafts[1][1] + 1) % self.model_cfg.vocab_size
     confidence = torch.tensor([[1, 1, 0.01, 1], [1, 1, 1, 1], [0.01, 1, 1, 1]])
     with (
-      patch.object(self.drafter, "draft", return_value=(drafts, confidence)),
+      patch.object(
+        self.drafter, "draft", return_value=(drafts, confidence, None),
+      ),
       patch.object(self.model, "forward", wraps=self.model.forward) as forward,
       patch.object(
         engine.cache, "restore_gdn", wraps=engine.cache.restore_gdn,
@@ -203,7 +209,7 @@ class EngineTest(unittest.TestCase):
     outputs = dict(zip(seqs, full))
     drafts = [outputs[seq][1:5] for seq in engine.scheduler.running]
     n = len(drafts)
-    result = drafts, torch.ones(n, self.drafter.cfg.block_size)
+    result = drafts, torch.ones(n, self.drafter.params.dspark.block_size), None
     with patch.object(self.drafter, "draft", return_value=result):
       self.assertIn(seqs[0], engine.step())
     self.assertEqual(
@@ -236,12 +242,14 @@ class ModelTest(unittest.TestCase):
     torch.manual_seed(18)
     for markov_type in ("vanilla", "gated", "rnn"):
       with self.subTest(markov_type=markov_type):
-        cfg = replace(draft_config(), markov_type=markov_type)
-        drafter = DSparkModel(cfg).eval()
-        lm_head = torch.nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
+        params = draft_params(markov_type=markov_type)
+        m, s, d = params.model, params.spec, params.dspark
+        drafter = DSparkModel(params).eval()
+        embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
+        lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
         t_len = 7
         prefix = tuple(
-          torch.randn(t_len, cfg.hidden_size) for _ in cfg.hidden_layers
+          torch.randn(t_len, m.hidden_size) for _ in s.hidden_layers
         )
         anchors = torch.tensor([3, 5])
         anchor_toks = torch.tensor([1, 2])
@@ -267,16 +275,18 @@ class ModelTest(unittest.TestCase):
               for kv in kvs
             ]),
           )
-          for l in range(cfg.num_layers)
+          for l in range(d.num_layers)
         )
-        tokens, confidence = drafter.draft(
-          padded, anchors, anchor_toks, lm_head,
+        tokens, confidence, probs = drafter.draft(
+          padded, anchors, anchor_toks, embed_tokens, lm_head, 0.0,
         )
+        self.assertIsNone(probs)
         logits, expected_conf = drafter.forward_train(
-          prefix, anchors, anchor_toks, torch.tensor(tokens), lm_head,
+          prefix, anchors, anchor_toks, torch.tensor(tokens),
+          embed_tokens, lm_head,
         )
-        self.assertEqual(logits.shape, (2, cfg.block_size, cfg.vocab_size))
-        self.assertEqual(confidence.shape, (2, cfg.block_size))
+        self.assertEqual(logits.shape, (2, d.block_size, m.vocab_size))
+        self.assertEqual(confidence.shape, (2, d.block_size))
         torch.testing.assert_close(
           confidence, expected_conf, rtol=1e-4, atol=1e-4,
         )
@@ -285,18 +295,24 @@ class ModelTest(unittest.TestCase):
   @torch.inference_mode()
   def test_forward_train_has_no_future_leakage(self):
     torch.manual_seed(7)
-    cfg = draft_config()
-    drafter = DSparkModel(cfg).eval()
-    lm_head = torch.nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
-    prefix = tuple(torch.randn(8, cfg.hidden_size) for _ in cfg.hidden_layers)
+    params = draft_params()
+    m, s = params.model, params.spec
+    drafter = DSparkModel(params).eval()
+    embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
+    lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
+    prefix = tuple(torch.randn(8, m.hidden_size) for _ in s.hidden_layers)
     perturbed = tuple(h.clone() for h in prefix)
     for h in perturbed:
       h[4:].add_(10.0)
     anchors = torch.tensor([4, 6])
     toks = torch.tensor([1, 2])
     tgt = torch.tensor([[3, 4, 5, 6], [7, 8, 9, 10]])
-    l1, c1 = drafter.forward_train(prefix, anchors, toks, tgt, lm_head)
-    l2, c2 = drafter.forward_train(perturbed, anchors, toks, tgt, lm_head)
+    l1, c1 = drafter.forward_train(
+      prefix, anchors, toks, tgt, embed_tokens, lm_head,
+    )
+    l2, c2 = drafter.forward_train(
+      perturbed, anchors, toks, tgt, embed_tokens, lm_head,
+    )
     torch.testing.assert_close(l1[0], l2[0], rtol=1e-5, atol=1e-5)
     torch.testing.assert_close(c1[0], c2[0], rtol=1e-5, atol=1e-5)
 
@@ -323,11 +339,11 @@ class TrainTest(unittest.TestCase):
       spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )).eval()
     target.requires_grad_(False)
-    drafter = DSparkModel(draft_config())
+    drafter = DSparkModel(draft_params())
     row = {
       "prompt_ids": [1, 2], "cot_ids": [3, 4], "output_ids": list(range(5, 14)),
     }
-    example = training_example(row, drafter.cfg.block_size)
+    example = training_example(row, drafter.params.dspark.block_size)
     loss = train_loss(target, drafter, example, random.Random(43), 2)
     self.assertTrue(loss.isfinite().item())
     loss.backward()
@@ -338,24 +354,23 @@ class TrainTest(unittest.TestCase):
     self.assertTrue(all(p.grad is None for p in target.parameters()))
 
   def test_weighted_loss_and_detached_confidence_label(self):
-    cfg = draft_config()
-    cfg.tv_weight = 0
+    params = draft_params(tv_weight=0)
     logits = torch.tensor([[[1.0, 0.0], [1.0, 0.0]]], requires_grad=True)
     labels = torch.tensor([[0, 0]])
     conf = torch.full((1, 2), 0.8, requires_grad=True)
     teacher = torch.zeros_like(logits, requires_grad=True)
-    baseline = dspark_loss(logits, conf, teacher, labels, cfg)
+    baseline = dspark_loss(logits, conf, teacher, labels, params)
     grad, conf_grad, teacher_grad = torch.autograd.grad(
       baseline, (logits, conf, teacher), allow_unused=True,
     )
     self.assertTrue(conf_grad.isfinite().all().item())
     self.assertTrue((conf_grad != 0).all().item())
     self.assertIsNone(teacher_grad)
-    cfg.conf_weight = 0
-    ce = dspark_loss(logits, conf, teacher, labels, cfg)
+    params.dspark.conf_weight = 0
+    ce = dspark_loss(logits, conf, teacher, labels, params)
     ce_grad, = torch.autograd.grad(ce, (logits,))
     torch.testing.assert_close(ce_grad, grad, atol=0, rtol=0)
-    decay = torch.tensor(-1 / cfg.loss_decay_gamma).exp()
+    decay = torch.tensor(-1 / params.dspark.loss_decay_gamma).exp()
     torch.testing.assert_close(ce_grad[:, 1], ce_grad[:, 0] * decay)
 
 if __name__ == "__main__":

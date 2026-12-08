@@ -220,5 +220,5 @@ class ConfidenceHead(nn.Module):
   def forward(self, h, m, calibrated):
     z = self.logits(h, m)
     if calibrated:
-      z = z / self.temps.to(z.device)
+      z = z / self.temps[:z.size(1)].to(z.device)
     return z.sigmoid()

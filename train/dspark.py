@@ -1,4 +1,5 @@
 import argparse
+from dataclasses import replace
 import json
 import math
 import random
@@ -8,10 +9,12 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from evo_infer.dspark import DSparkConfig, DSparkModel
+from evo_infer.dspark import DSparkModel
+from evo_infer.params import DSpark
 from .utils import ROOT, load_backbone, prefill_hidden, save_checkpoint
 
-def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, cfg):
+def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, params):
+  d = params.dspark
   draft_logits = draft_logits.float()
   draft_probs = draft_logits.softmax(dim=-1)
   target_probs = target_logits.detach().float().softmax(dim=-1)
@@ -24,8 +27,8 @@ def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, cfg):
     draft_logits.transpose(1, 2), target_tokens, reduction="none",
   )
   weights = torch.arange(draft_logits.size(1), device=draft_logits.device)
-  weights = (-weights.float() / cfg.loss_decay_gamma).exp()
-  loss = ce_loss + cfg.tv_weight * tv_loss + cfg.conf_weight * conf_loss
+  weights = (-weights.float() / d.loss_decay_gamma).exp()
+  loss = ce_loss + d.tv_weight * tv_loss + d.conf_weight * conf_loss
   return (loss * (weights / weights.sum())).sum(dim=1).mean()
 
 def training_example(row, block_size):
@@ -49,28 +52,30 @@ def _autocast(device, target):
   )
 
 @torch.no_grad()
-def _run_target(target, example, rng, num_anchors, cfg, device):
+def _run_target(target, example, rng, num_anchors, params, device):
+  block_size = params.dspark.block_size
   tokens, candidates = example
   anchors = rng.sample(candidates, min(num_anchors, len(candidates)))
-  ids = torch.tensor(tokens[:max(anchors) + cfg.block_size + 1], device=device)
+  ids = torch.tensor(tokens[:max(anchors) + block_size + 1], device=device)
   anchors = torch.tensor(anchors, device=device)
-  steps = anchors[:, None] + torch.arange(cfg.block_size, device=device)
+  steps = anchors[:, None] + torch.arange(block_size, device=device)
   hidden, selected = prefill_hidden(target, ids[:-1])
   target_logits = target.lm_head(hidden[steps])
   return selected, anchors, ids[anchors], ids[steps + 1], target_logits
 
 def train_loss(target, drafter, example, rng, num_anchors):
-  cfg = drafter.cfg
-  device = drafter.tok_emb.weight.device
+  params = drafter.params
+  device = drafter.embed_proj.weight.device
   selected, anchors, anchor_toks, target_tokens, target_logits = _run_target(
-    target, example, rng, num_anchors, cfg, device,
+    target, example, rng, num_anchors, params, device,
   )
   with _autocast(device, target):
     draft_logits, conf_probs = drafter.forward_train(
-      selected, anchors, anchor_toks, target_tokens, target.lm_head,
+      selected, anchors, anchor_toks, target_tokens,
+      target.model.embed_tokens, target.lm_head,
     )
   return dspark_loss(
-    draft_logits, conf_probs, target_logits, target_tokens, cfg,
+    draft_logits, conf_probs, target_logits, target_tokens, params,
   )
 
 def fit_sts_temperatures(conf_logits, accept_labels, steps=200, lr=0.05):
@@ -98,18 +103,17 @@ def fit_sts_temperatures(conf_logits, accept_labels, steps=200, lr=0.05):
 @torch.no_grad()
 def calibrate_sts(target, drafter, examples, rng, num_anchors):
   drafter.eval()
-  cfg = drafter.cfg
-  device = drafter.tok_emb.weight.device
+  params = drafter.params
+  device = drafter.embed_proj.weight.device
   all_logits, all_accepts = [], []
   for example in examples:
     selected, anchors, anchor_toks, _, target_logits = _run_target(
-      target, example, rng, num_anchors, cfg, device,
+      target, example, rng, num_anchors, params, device,
     )
     with _autocast(device, target):
-      h = drafter.backbone.forward_train_seq(
-        selected, drafter.tok_emb(anchor_toks), anchors,
-      )
-      picks, m = drafter.rollout(h, anchor_toks, target.lm_head)
+      anchor_emb = drafter.embed_proj(target.model.embed_tokens(anchor_toks))
+      h = drafter.backbone.forward_train_seq(selected, anchor_emb, anchors)
+      picks, m, _ = drafter.rollout(h, anchor_toks, target.lm_head, 0.0)
       all_logits.append(drafter.conf_head.logits(h, m))
     all_accepts.append((picks == target_logits.argmax(dim=-1)).float())
   temps = fit_sts_temperatures(
@@ -135,18 +139,19 @@ def main():
     "--markov-type", default="vanilla", choices=("vanilla", "gated", "rnn"),
   )
   args = p.parse_args()
-  cfg = DSparkConfig(markov_type=args.markov_type)
+  dspark_cfg = DSpark(markov_type=args.markov_type)
 
-  examples = _load_examples(args.data, cfg.block_size, args.limit)
+  examples = _load_examples(args.data, dspark_cfg.block_size, args.limit)
   assert examples, "No training examples with a full draft block found"
   print(f"rows={len(examples)}", flush=True)
 
   torch.manual_seed(42)
   rng = random.Random(42)
   target = load_backbone(args.model)
-  drafter = DSparkModel(cfg).to("cuda").train()
-  params = list(drafter.parameters())
-  opt = torch.optim.AdamW(params, lr=args.lr)
+  params = replace(target.params, dspark=dspark_cfg)
+  drafter = DSparkModel(params).to("cuda").train()
+  train_params = list(drafter.parameters())
+  opt = torch.optim.AdamW(train_params, lr=args.lr)
   steps = args.epochs * math.ceil(len(examples) / args.grad_accum)
   sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
   args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -161,7 +166,7 @@ def main():
         loss = train_loss(target, drafter, example, rng, args.anchors)
         (loss / len(batch)).backward()
         total += loss.detach()
-      torch.nn.utils.clip_grad_norm_(params, 1.0)
+      torch.nn.utils.clip_grad_norm_(train_params, 1.0)
       opt.step()
       sched.step()
       step += 1
@@ -171,7 +176,9 @@ def main():
       if step == 1 or step % 10 == 0 or step == steps:
         save_checkpoint(drafter, args.output)
   if args.val_data is not None:
-    val_examples = _load_examples(args.val_data, cfg.block_size, args.limit)
+    val_examples = _load_examples(
+      args.val_data, dspark_cfg.block_size, args.limit,
+    )
     if val_examples:
       temps = calibrate_sts(target, drafter, val_examples, rng, args.anchors)
       print(f"sts_temps={temps.tolist()}", flush=True)
