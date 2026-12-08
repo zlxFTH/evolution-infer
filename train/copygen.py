@@ -130,7 +130,7 @@ def main():
   rng = random.Random(42)
   backbone = load_backbone(args.model)
   heads = CopyGenHeads(
-    backbone.cfg.hidden_size, DEFAULT_DROPOUT,
+    backbone.params.model.hidden_size, DEFAULT_DROPOUT,
   ).to("cuda").train()
   params = list(heads.parameters())
   opt = torch.optim.AdamW(params, lr=args.lr)

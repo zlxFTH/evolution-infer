@@ -95,10 +95,7 @@ class LLMTest(unittest.TestCase):
       ),
       patch("evo_infer.engine.engine.Mix", return_value=self.mix_model),
       patch("evo_infer.llm._load_tokenizer", return_value=Tokenizer()),
-      patch(
-        "evo_infer.llm.Qwen.from_pretrained",
-        return_value=self.model,
-      ),
+      patch("evo_infer.llm.load_qwen", return_value=self.model),
     ):
       return LLM("dummy", params=params)
 

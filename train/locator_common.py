@@ -18,7 +18,7 @@ from .utils import ROOT, load_backbone, save_checkpoint
 class HiddenExtractor:
   def __init__(self, model):
     self.backbone = load_backbone(model)
-    self.d_model = self.backbone.cfg.hidden_size
+    self.d_model = self.backbone.params.model.hidden_size
 
   @torch.inference_mode()
   def __call__(self, ids):

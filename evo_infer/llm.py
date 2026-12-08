@@ -1,5 +1,5 @@
 from .engine.engine import LLMEngine
-from .model.qwen import Qwen
+from .model.qwen import load_qwen
 
 def _load_tokenizer(path):
   from transformers import AutoTokenizer
@@ -9,7 +9,7 @@ class LLM:
   def __init__(self, model_path, params):
     path = str(model_path)
     self.tokenizer = _load_tokenizer(path)
-    model = Qwen.from_pretrained(path, params)
+    model = load_qwen(path, params)
     self.engine = LLMEngine(model, params)
 
   def generate(self, prompts):

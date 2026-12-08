@@ -65,24 +65,18 @@ class Qwen(nn.Module):
     super().__init__()
 
     self.params = params
-    self.cfg    = params.model
+
     prev = torch.get_default_dtype()
     torch.set_default_dtype(params.runtime.dtype)
     try:
-      self.model = QwenModel(self.cfg, params.runtime.chunked_gdn)
+      self.model = QwenModel(params.model, params.runtime.chunked_gdn)
       self.lm_head = nn.Linear(
-        self.cfg.hidden_size, self.cfg.vocab_size, bias=False,
+        params.model.hidden_size, params.model.vocab_size, bias=False,
       )
     finally:
       torch.set_default_dtype(prev)
+    
     self.eval()
-
-  @classmethod
-  def from_pretrained(cls, path, params):
-    with torch.device(params.runtime.device):
-      model = cls(params)
-    load_model(model, str(path))
-    return model
 
   def forward(
     self, positions, input_ids, cache, return_hidden, logits_to_keep,
@@ -105,3 +99,9 @@ class Qwen(nn.Module):
     if hidden_layers:
       return logits, selected
     return (logits, hidden) if return_hidden else logits
+
+def load_qwen(path, params):
+  with torch.device(params.runtime.device):
+    model = Qwen(params)
+  load_model(model, str(path))
+  return model
