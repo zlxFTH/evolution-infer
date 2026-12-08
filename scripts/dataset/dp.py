@@ -54,7 +54,6 @@ def dp(a, seg, pos):
     i = to[i] or i + 1
   return ans
 
-# 全局调用接口，给所有 turns(T) 标区间
 def mark_interval(T):
   a, segs = [], []
   keys = "prompt", "cot", "output"
