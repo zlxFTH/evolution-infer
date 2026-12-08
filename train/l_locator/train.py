@@ -6,7 +6,8 @@ import torch
 from torch.utils.data import Dataset
 
 from evo_infer.l_locator import (
-  DEFAULT_L_BACKEND, L_BACKENDS, StartIndex, build_l_locator,
+  COARSE_WINDOW, DEFAULT_L_BACKEND, L_BACKENDS, MIN_COPY, N_HEADS,
+  RIGHT_WINDOW, TOP_M, StartIndex, build_l_locator,
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
 from ..locator_common import (
@@ -28,10 +29,10 @@ def backward_l(
   totals = Counter()
   for i in range(0, len(anchors), batch_size):
     chunk = anchors[i : i + batch_size]
-    kwargs = {} if queries is None else {"q": queries[i : i + batch_size]}
-    kwargs["candidates"] = tuple(t[i : i + batch_size] for t in candidates)
+    q_chunk = None if queries is None else queries[i : i + batch_size]
+    c_chunk = tuple(t[i : i + batch_size] for t in candidates)
     losses = locator.loss(
-      features, tokens, prompt_len, chunk, **kwargs,
+      features, tokens, prompt_len, chunk, q_chunk, c_chunk,
     )
     scaled = {key: value / n for key, value in losses.items()}
     total = sum(scaled.values())
@@ -120,7 +121,7 @@ def eval_l(locator, validation, anchors_per_row=32):
         counts["negative"] += 1
       q = None if q_all is None else q_all[idx : idx + 1]
       with gpu_autocast(device):
-        found = locator.locate(x[:t], candidates, cache=cache, q=q)
+        found = locator.locate(x[:t], candidates, None, q, cache, None)
       if found is not None:
         counts["proposed"] += 1
         counts["false_positive"] += left < 0
@@ -132,7 +133,7 @@ def eval_l(locator, validation, anchors_per_row=32):
     cands = tuple(t.to(device, non_blocking=True) for t in cands)
     with gpu_autocast(device):
       losses = locator.loss(
-        x, tokens, len(prompt), anchors, q=q_all, candidates=cands,
+        x, tokens, len(prompt), anchors, q_all, cands,
       )
     counts["loss"] += sum(value.item() for value in losses.values())
   return totals
@@ -157,7 +158,11 @@ def main():
   )
   args = parser.parse_args()
   train, validation, d_model = prepare_splits(args)
-  locator = build_l_locator(args.backend, d_model=d_model).cuda()
+  locator = build_l_locator(
+    args.backend, d_model=d_model, d=512, min_copy=MIN_COPY,
+    coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
+    n_heads=N_HEADS,
+  ).cuda()
 
   def make_dataset(epoch):
     seed = 42 + epoch * 100000

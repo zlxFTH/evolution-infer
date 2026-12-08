@@ -1,8 +1,6 @@
 from enum import Enum, auto
 from itertools import count
 
-from ..params import Params
-
 class SequenceStatus(Enum):
   WAITING  = auto()
   RUNNING  = auto()
@@ -11,8 +9,8 @@ class SequenceStatus(Enum):
 class Sequence:
   _ids = count()
 
-  def __init__(self, token_ids, max_gen_tokens, params=None):
-    self.params               = params or Params()
+  def __init__(self, token_ids, max_gen_tokens, params):
+    self.params               = params
     self.seq_id               = next(self._ids)
     self.token_ids            = list(token_ids)
     self.max_gen_tokens       = max_gen_tokens

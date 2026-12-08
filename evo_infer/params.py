@@ -10,6 +10,7 @@ class Runtime:
   dtype         : torch.dtype  = torch.bfloat16
   attn_backend  : str          = 'pytorch'
   gdn_backend   : str          = 'pytorch'
+  chunked_gdn   : bool         = True
 
   def __post_init__(self):
     self.device = torch.device(self.device)
@@ -19,12 +20,14 @@ class Scheduler:
   max_num_seqs          : int = 16
   max_num_batched_tokens: int = 4096
 
-COPY_MODES = (None, 'copygen', 'copy_locator', 'ngram')
+SPEC_MODES = (
+  'none', 'dspark', 'ngram', 'copygen', 'copy_locator',
+  'copygen+dspark', 'copy_locator+dspark', 'mix',
+)
 
 @dataclass
 class Spec:
-  copy        : str | None = None
-  dspark      : bool       = False
+  mode        : str        = 'none'
   l_backend   : str        = 'attn'
   r_backend   : str        = 'two_stage'
   locator_dim : int        = 512
@@ -33,8 +36,12 @@ class Spec:
   l_ckpt      : str | None = None
   r_ckpt      : str | None = None
   dspark_ckpt : str | None = None
+  mix_ckpt    : str | None = None
   ngram_size  : int        = 4
   ngram_draft : int        = 16
+
+  def __post_init__(self):
+    assert isinstance(self.mode, str) and self.mode in SPEC_MODES
 
 @dataclass
 class Cache:

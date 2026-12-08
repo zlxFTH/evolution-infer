@@ -3,7 +3,9 @@ from itertools import pairwise
 import torch
 import torch.nn.functional as F
 
-def chunk_gated_delta(q, k, v, g, beta, state, chunk_size=64):
+CHUNK_SIZE = 64
+
+def chunk_gated_delta(q, k, v, g, beta, state, chunk_size):
   """Gated delta 递推，块内用三角求解，
   块间传递 recurrent state。"""
   length = len(q)
@@ -44,9 +46,9 @@ def chunk_gated_delta(q, k, v, g, beta, state, chunk_size=64):
     state = carry[:, i] * state + k[:, i].transpose(-1, -2) @ delta
   return torch.cat(outputs, dim=1).transpose(0, 1)[:length], state
 
-def gated_delta_recur(q, k, v, g, beta, state, chunked=False):
+def gated_delta_recur(q, k, v, g, beta, state, chunked):
   if chunked and len(q) >= 8:
-    return chunk_gated_delta(q, k, v, g, beta, state)
+    return chunk_gated_delta(q, k, v, g, beta, state, CHUNK_SIZE)
   out = torch.zeros_like(v)
 
   def step(t, st):
@@ -62,14 +64,13 @@ def gated_delta_recur(q, k, v, g, beta, state, chunked=False):
     state = step(t, state)
   return out, state
 
-def batch_gated_delta(q, k, v, g, beta, states, ctx, chunked=False):
+def batch_gated_delta(q, k, v, g, beta, states, ctx, chunked):
   out = torch.empty_like(v)
   for i, (start, end) in enumerate(pairwise(ctx.q_offsets)):
     span = slice(start, end)
     gdn_id = ctx.gdn_ids[i]
     out[span], state = gated_delta_recur(
-      q[span], k[span], v[span], g[span], beta[span], states[gdn_id],
-      chunked=chunked,
+      q[span], k[span], v[span], g[span], beta[span], states[gdn_id], chunked,
     )
     states[gdn_id].copy_(state)
   return out

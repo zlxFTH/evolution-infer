@@ -1,7 +1,9 @@
 import torch
 import torch.nn.functional as F
 
-from ..dspark.scheduler import ConfidenceScheduler
+from ..copygen.heads import DEFAULT_TRIGGER_THRESHOLD
+from ..dspark.scheduler import DEFAULT_VERIFY_COST_RATIO, ConfidenceScheduler
+from ..mix import MixSession, propose_mix
 from ..ngram import NGram
 
 def _reserve(seq, extra, budget, block_manager):
@@ -30,7 +32,9 @@ class CopyGenDrafter:
     size = len(final_hidden)
     if sid not in self.states:
       prompt = seq.token_ids[:cached + size]
-      self.states[sid] = self.heads.new_session(prompt)
+      self.states[sid] = self.heads.new_session(
+        prompt, (), DEFAULT_TRIGGER_THRESHOLD,
+      )
     ids = seq.token_ids[cached:cached + size]
     self.states[sid].commit(ids, final_hidden[-1])
 
@@ -77,7 +81,7 @@ class CopyLocatorDrafter:
     if sid not in self.l_states:
       prompt = seq.token_ids[:cached + size]
       self.l_states[sid] = self.l_locator.new_session(
-        prompt, seq.max_gen_tokens,
+        prompt, seq.max_gen_tokens, None,
       )
     if sid not in self.r_states:
       prompt = seq.token_ids[:cached + size]
@@ -176,7 +180,7 @@ class DSparkDrafter:
     self.model = model
     self.lm_head = lm_head
     self.device = device
-    self.conf_scheduler = ConfidenceScheduler()
+    self.conf_scheduler = ConfidenceScheduler(DEFAULT_VERIFY_COST_RATIO, None)
     self.ctx_kvs = {}
 
   @property
@@ -237,3 +241,38 @@ class DSparkDrafter:
 
   def drop(self, seq_id):
     self.ctx_kvs.pop(seq_id, None)
+
+class MixDrafter:
+  def __init__(self, model, lm_head, device):
+    self.model = model
+    self.lm_head = lm_head
+    self.device = device
+    self.states = {}
+
+  @property
+  def hidden_layers(self):
+    return self.model.cfg.hidden_layers
+
+  def commit(self, seq, by_layer, start, end):
+    sid = seq.seq_id
+    cached = seq.num_cached_tokens
+    size = end - start
+    if sid not in self.states:
+      prompt = seq.token_ids[:cached + size]
+      self.states[sid] = MixSession(self.model, prompt, seq.max_gen_tokens)
+    ids = seq.token_ids[cached:cached + size]
+    hiddens = tuple(by_layer[i][start:end] for i in self.hidden_layers)
+    self.states[sid].commit(ids, hiddens, cached, self.device)
+
+  def propose(self, seqs, budget, block_manager):
+    return propose_mix(
+      self.model, self.lm_head, self.states, seqs, budget,
+      block_manager, _reserve,
+    )
+
+  def prune(self, running):
+    for seq_id in self.states.keys() - running:
+      del self.states[seq_id]
+
+  def drop(self, seq_id):
+    self.states.pop(seq_id, None)

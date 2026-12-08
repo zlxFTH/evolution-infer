@@ -4,16 +4,14 @@ import torch.nn.functional as F
 
 from ..ops.gdn import batch_causal_conv1d, batch_gated_delta
 from ..ops.gdn import gated_delta_recur
-from ..params import Model
 from .norm import RMSNormGated
 
 class LinearAttention(nn.Module):
-  def __init__(self, layer_id, cfg=None):
+  def __init__(self, layer_id, cfg, chunked_gdn):
     super().__init__()
-
     self.layer_id = layer_id
-    self.cfg = cfg or Model()
-    self.chunked_gdn = False
+    self.cfg = cfg
+    self.chunked_gdn = chunked_gdn
 
     self.in_proj_qkv = nn.Linear(
       self.cfg.hidden_size, self.cfg.conv_dim, bias=False,
@@ -46,10 +44,7 @@ class LinearAttention(nn.Module):
       self.cfg.v_dim, self.cfg.hidden_size, bias=False,
     )
 
-  def forward(
-    self, x, cache,
-    *, batch_ctx=None,
-  ):
+  def forward(self, x, cache, batch_ctx):
     seq_len = x.shape[0]
 
     qkv = self.in_proj_qkv(x)
@@ -94,14 +89,14 @@ class LinearAttention(nn.Module):
     if batch_ctx is not None:
       out = batch_gated_delta(
         q, k, v, g, beta, cache.recur_state[self.layer_id], batch_ctx,
-        cache.params.runtime.gdn_backend, chunked=self.chunked_gdn,
+        cache.params.runtime.gdn_backend, self.chunked_gdn,
       )
     else:
       state = torch.zeros(
         self.cfg.recur_shape, dtype=torch.float32, device=x.device,
       )
       out, state = gated_delta_recur(
-        q, k, v, g, beta, state, chunked=self.chunked_gdn,
+        q, k, v, g, beta, state, self.chunked_gdn,
       )
 
     out = out.to(x.dtype)

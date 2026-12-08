@@ -23,7 +23,7 @@ def apply_rope(q, k, cos, sin):
     torch.cat((k_rot, k_pass), dim=-1),
   )
 
-def apply_interleaved_rope(x, positions, base=ROPE_BASE):
+def apply_interleaved_rope(x, positions, base):
   half = x.size(-1) // 2
   freq = torch.arange(half, device=x.device, dtype=torch.float32) / half
   ang = positions.to(torch.float32)[..., None] / (base ** freq)

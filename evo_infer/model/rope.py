@@ -2,13 +2,11 @@ import torch
 from torch import nn
 
 from ..ops.rope import apply_rope
-from ..params import Model
 
 class RoPE(nn.Module):
-  def __init__(self, cfg=None):
+  def __init__(self, cfg):
     super().__init__()
-
-    self.cfg = cfg or Model()
+    self.cfg = cfg
     inv_freq = 1.0 / (self.cfg.base ** (
       torch.arange(0, self.cfg.rotary_dim, 2, dtype=torch.float32)
       / self.cfg.rotary_dim

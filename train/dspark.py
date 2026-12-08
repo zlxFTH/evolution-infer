@@ -57,7 +57,7 @@ def _run_target(target, example, rng, num_anchors, cfg, device):
   positions = torch.arange(ids.numel() - 1, device=device)
   steps = anchors[:, None] + torch.arange(cfg.block_size, device=device)
   hidden, selected = target.model(
-    positions, ids[:-1], None, hidden_layers=cfg.hidden_layers,
+    positions, ids[:-1], None, cfg.hidden_layers, None,
   )
   target_logits = target.lm_head(hidden[steps])
   return selected, anchors, ids[anchors], ids[steps + 1], target_logits

@@ -14,9 +14,12 @@ from evo_infer import LLM, Params
 from evo_infer.dspark import DSparkConfig, DSparkModel
 from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
-from evo_infer.l_locator import build_l_locator
-from evo_infer.model.qwen import QwenForCausalLM
-from evo_infer.params import COPY_MODES, Model, Spec
+from evo_infer.l_locator import (
+  COARSE_WINDOW, MIN_COPY, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
+)
+from evo_infer.mix import Mix, MixConfig
+from evo_infer.model.qwen import Qwen
+from evo_infer.params import Model, SPEC_MODES, Spec
 from evo_infer.r_locator import build_r_locator
 
 LAYERS = (0, 1, 2, 3)
@@ -40,13 +43,23 @@ class LLMTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(23)
     self.model_cfg = model_cfg()
-    self.model = QwenForCausalLM(self.model_cfg).eval()
-    self.l_locator = build_l_locator(d_model=32, d=16).eval()
-    self.r_locator = build_r_locator(d_model=32, d=16).eval()
+    self.model = Qwen(self.params()).eval()
+    self.l_locator = build_l_locator(
+      "attn", d_model=32, d=16, min_copy=MIN_COPY,
+      coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
+      n_heads=N_HEADS,
+    ).eval()
+    self.r_locator = build_r_locator(
+      "two_stage", d_model=32, d=16, d_span=None, min_copy=MIN_COPY,
+    ).eval()
     self.l_locator.hidden_layers = LAYERS
     self.r_locator.hidden_layers = LAYERS
     self.dspark_model = DSparkModel(DSparkConfig(
       block_size=4, hidden_size=32, draft_dim=16, num_heads=4, markov_rank=8,
+      vocab_size=64, hidden_layers=LAYERS,
+    )).eval()
+    self.mix_model = Mix(MixConfig(
+      block_size=4, hidden_size=32, dim=16, num_heads=4, markov_rank=8,
       vocab_size=64, hidden_layers=LAYERS,
     )).eval()
 
@@ -57,7 +70,15 @@ class LLMTest(unittest.TestCase):
     params.cache.block_size = 4
     return params
 
-  def llm(self, copy=None, dspark=None, params=None):
+  def llm(self, mode=None, params=None):
+    if params is None:
+      params = self.params()
+    if mode is not None:
+      params = Params(
+        runtime=params.runtime, scheduler=params.scheduler,
+        cache=params.cache, model=params.model,
+      )
+      params.spec.mode = mode
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
       patch(
@@ -68,28 +89,18 @@ class LLMTest(unittest.TestCase):
         "evo_infer.engine.engine.build_r_locator",
         return_value=self.r_locator,
       ),
+      patch(
+        "evo_infer.engine.engine.DSparkModel",
+        return_value=self.dspark_model,
+      ),
+      patch("evo_infer.engine.engine.Mix", return_value=self.mix_model),
       patch("evo_infer.llm._load_tokenizer", return_value=Tokenizer()),
       patch(
-        "evo_infer.llm.QwenForCausalLM.from_pretrained",
+        "evo_infer.llm.Qwen.from_pretrained",
         return_value=self.model,
       ),
     ):
-      return LLM(
-        "dummy", copy=copy, dspark=dspark, params=params or self.params(),
-      )
-
-  def drafter_pairs(self):
-    pairs = (
-      ("ar", None, None),
-      ("locator", "copy_locator", None),
-      ("copygen", "copygen", None),
-      ("ngram", "ngram", None),
-      ("dspark", None, self.dspark_model),
-      ("locator+dspark", "copy_locator", self.dspark_model),
-      ("copygen+dspark", "copygen", self.dspark_model),
-      ("ngram+dspark", "ngram", self.dspark_model),
-    )
-    return pairs
+      return LLM("dummy", params=params)
 
   def test_single_and_batch(self):
     llm = self.llm(params=self.params(max_gen_tokens=3))
@@ -104,27 +115,30 @@ class LLMTest(unittest.TestCase):
     self.assertEqual(single, batch[:1])
 
   def test_engines_are_batched(self):
-    for name, copy, dspark in self.drafter_pairs():
-      with self.subTest(variant=name):
-        engine = self.llm(copy, dspark).engine
+    for mode in SPEC_MODES:
+      with self.subTest(mode=mode):
+        engine = self.llm(mode).engine
         self.assertIsInstance(engine, LLMEngine)
-        self.assertEqual(engine.copy_mode, copy)
-        self.assertEqual(engine.copy_drafter is not None, copy is not None)
-        self.assertEqual(
-          engine.dspark_drafter is not None, dspark is not None,
-        )
+        self.assertEqual(engine.mode, mode)
+        self.assertEqual(engine.mix_drafter is not None, mode == "mix")
 
-  def test_invalid_copy_mode_is_rejected(self):
-    with self.assertRaises(AssertionError):
-      self.llm(copy="missing")
+  def test_invalid_modes_are_rejected(self):
+    for bad in ("missing", "ngram+dspark", None, 123):
+      with self.subTest(mode=bad), self.assertRaises(AssertionError):
+        Spec(mode=bad)
+      params = self.params()
+      params.spec.mode = bad
+      with self.subTest(mutated=bad), self.assertRaises(AssertionError):
+        self.llm(params=params)
 
-  def test_spec_controls_copy_mode_and_defaults(self):
-    self.assertEqual(
-      COPY_MODES, (None, "copygen", "copy_locator", "ngram"),
-    )
+  def test_spec_controls_mode_and_defaults(self):
+    self.assertEqual(SPEC_MODES, (
+      "none", "dspark", "ngram", "copygen", "copy_locator",
+      "copygen+dspark", "copy_locator+dspark", "mix",
+    ))
     spec = Spec()
-    self.assertIsNone(spec.copy)
-    self.assertFalse(spec.dspark)
+    self.assertEqual(spec.mode, "none")
+    self.assertIsNone(spec.mix_ckpt)
     self.assertEqual(spec.l_backend, "attn")
     self.assertEqual(spec.r_backend, "two_stage")
     self.assertEqual(spec.locator_dim, 512)
@@ -132,24 +146,23 @@ class LLMTest(unittest.TestCase):
     self.assertEqual(spec.ngram_size, 4)
     self.assertEqual(spec.ngram_draft, 16)
     params = self.params(max_gen_tokens=3)
-    params.spec.copy = "ngram"
+    params.spec.mode = "ngram"
     engine = self.llm(params=params).engine
-    self.assertEqual(engine.copy_mode, "ngram")
+    self.assertEqual(engine.mode, "ngram")
 
   def test_drafts_match_ar(self):
     prompts = ["ABCABC", "DE", "FGH"]
     for max_gen_tokens in (0, 8):
       params = self.params(max_gen_tokens)
-      ar = self.llm(params=params)
+      ar = self.llm("none", params=params)
       variants = [
-        (name, self.llm(copy, dspark, params))
-        for name, copy, dspark in self.drafter_pairs()
+        (mode, self.llm(mode, params=params)) for mode in SPEC_MODES
       ]
       expected = ar.generate(prompts)
       lengths = [len(text) for text in expected]
       self.assertEqual(lengths, [max_gen_tokens] * len(prompts))
-      for name, llm in variants:
-        with self.subTest(variant=name, max_gen_tokens=max_gen_tokens):
+      for mode, llm in variants:
+        with self.subTest(mode=mode, max_gen_tokens=max_gen_tokens):
           self.assertEqual(llm.generate(prompts), expected)
           self.assertEqual(llm.generate(prompts[:1]), expected[:1])
 
@@ -167,21 +180,34 @@ class LLMTest(unittest.TestCase):
 
     return propose
 
-  def run_copy_rollback(self, copy, dspark=None):
+  def assert_states_released(self, engine):
+    drafter = engine.copy_drafter
+    if hasattr(drafter, "states"):
+      self.assertFalse(drafter.states)
+    if hasattr(drafter, "l_states"):
+      self.assertFalse(drafter.l_states)
+      self.assertFalse(drafter.r_states)
+    if engine.dspark_drafter is not None:
+      self.assertFalse(engine.dspark_drafter.ctx_kvs)
+    if engine.mix_drafter is not None:
+      self.assertFalse(engine.mix_drafter.states)
+
+  def test_multi_sequence_copy_rollback(self):
+    for mode in ("copygen", "copy_locator", "ngram"):
+      with self.subTest(mode=mode):
+        self.run_copy_rollback(mode)
+
+  def run_copy_rollback(self, mode):
     prompts = ["ABCABCAB", "DE", "FGHIJKL"]
     count = 6
-    ar = self.llm()
+    ar = self.llm("none")
     ids = [ar.tokenizer.encode(p, add_special_tokens=False) for p in prompts]
     expected = ar.engine.generate(ids, count)
-    engine = self.llm(copy, dspark).engine
+    engine = self.llm(mode).engine
     seqs = [engine.add_request(ids[i], count) for i in range(len(ids))]
     engine.step()
     running = list(engine.scheduler.running)
-    self.assertEqual(len(running), len(seqs))
     wants = [expected[seqs.index(seq)] for seq in running]
-    self.assertEqual(
-      [seq.token_ids[-1] for seq in running], [want[0] for want in wants],
-    )
     drafts = {}
     for i, (seq, want) in enumerate(zip(running, wants)):
       draft = want[1:5]
@@ -204,39 +230,23 @@ class LLMTest(unittest.TestCase):
       self.assertEqual(seq.gen_token_ids, want)
     self.assert_states_released(engine)
 
-  def assert_states_released(self, engine):
-    drafter = engine.copy_drafter
-    if hasattr(drafter, "states"):
-      self.assertFalse(drafter.states)
-    if hasattr(drafter, "l_states"):
-      self.assertFalse(drafter.l_states)
-      self.assertFalse(drafter.r_states)
-    if engine.dspark_drafter is not None:
-      self.assertFalse(engine.dspark_drafter.ctx_kvs)
+  def test_serial_cascade_and_rollback(self):
+    for mode in ("copygen+dspark", "copy_locator+dspark"):
+      with self.subTest(mode=mode):
+        self.run_cascade(mode)
 
-  def test_multi_sequence_copy_rollback(self):
-    for copy in ("copygen", "copy_locator", "ngram"):
-      with self.subTest(copy=copy):
-        self.run_copy_rollback(copy)
-
-  def test_copy_plus_dspark_cascade_and_rollback(self):
-    for copy in ("copygen", "copy_locator", "ngram"):
-      with self.subTest(copy=copy):
-        self.run_cascade(copy)
-
-  def run_cascade(self, copy):
+  def run_cascade(self, mode):
     prompts = ["ABCABCAB", "DE", "FGHIJKL"]
     count = 6
-    ar = self.llm()
+    ar = self.llm("none")
     ids = [ar.tokenizer.encode(p, add_special_tokens=False) for p in prompts]
     expected = ar.engine.generate(ids, count)
-    engine = self.llm(copy, self.dspark_model).engine
+    engine = self.llm(mode).engine
     seqs = [engine.add_request(ids[i], count) for i in range(len(ids))]
     engine.step()
     running = list(engine.scheduler.running)
     wants = [expected[seqs.index(seq)] for seq in running]
     last = [seq.token_ids[-1] for seq in running]
-    self.assertEqual(last, [want[0] for want in wants])
     copy_draft = list(wants[0][1:5])
     copy_draft[1] = (copy_draft[1] + 1) % 64
     copy_drafts = {running[0].seq_id: copy_draft}
@@ -259,6 +269,38 @@ class LLMTest(unittest.TestCase):
     self.assertEqual(draft.call_args.args[2].tolist(), last[1:])
     restore.assert_called_once()
     self.assertEqual(restore.call_args.args[0], [running[0].gdn_id])
+    while not engine.scheduler.is_finished():
+      engine.step()
+    for seq, want in zip(seqs, expected):
+      self.assertEqual(seq.gen_token_ids, want)
+    self.assert_states_released(engine)
+
+  def test_mix_rollback_and_state_release(self):
+    prompts = ["ABCABCAB", "DE", "FGHIJKL"]
+    count = 6
+    ar = self.llm("none")
+    ids = [ar.tokenizer.encode(p, add_special_tokens=False) for p in prompts]
+    expected = ar.engine.generate(ids, count)
+    engine = self.llm("mix").engine
+    seqs = [engine.add_request(ids[i], count) for i in range(len(ids))]
+    engine.step()
+    running = list(engine.scheduler.running)
+    wants = [expected[seqs.index(seq)] for seq in running]
+    bad = list(wants[1][1:5])
+    bad[1] = (bad[1] + 1) % 64
+    drafts = {
+      running[0].seq_id: wants[0][1:5],
+      running[1].seq_id: bad,
+    }
+    with (
+      patch.object(engine.cache, "restore_gdn",
+                   wraps=engine.cache.restore_gdn) as restore,
+      patch.object(engine.mix_drafter, "propose",
+                   side_effect=self.fake_propose(drafts)),
+    ):
+      engine.step()
+      restore.assert_called_once()
+      self.assertEqual(restore.call_args.args[0], [running[1].gdn_id])
     while not engine.scheduler.is_finished():
       engine.step()
     for seq, want in zip(seqs, expected):

@@ -15,7 +15,7 @@ from evo_infer.dspark import (
   ConfidenceScheduler, DSparkConfig, DSparkModel, verify_draft,
 )
 from evo_infer.engine.engine import LLMEngine
-from evo_infer.model.qwen import QwenForCausalLM
+from evo_infer.model.qwen import Qwen
 from train.dspark import (
   dspark_loss, fit_sts_temperatures, train_loss, training_example,
 )
@@ -38,16 +38,16 @@ def draft_config():
 class SchedulerTest(unittest.TestCase):
   def test_hardware_aware_prefix_scheduling(self):
     probs = torch.tensor([[0.9, 0.8, 0.1], [0.8, 0.8, 0.9], [1.0, 1.0, 1.0]])
-    scheduler = ConfidenceScheduler(verify_cost_ratio=0.1)
+    scheduler = ConfidenceScheduler(0.1, None)
     self.assertEqual(scheduler.schedule(probs, [3, 3, 1]), [2, 3, 1])
-    high_cost = ConfidenceScheduler(verify_cost_ratio=1.0)
+    high_cost = ConfidenceScheduler(1.0, None)
     self.assertEqual(high_cost.schedule(probs, [3, 3, 1]), [1, 0, 1])
     very_high = ConfidenceScheduler(
-      latency_table=[1.0, 1.0, 1.0, 1.0, 2.0, 3.0],
+      0.05, [1.0, 1.0, 1.0, 1.0, 2.0, 3.0],
     )
     self.assertEqual(very_high.schedule(probs, [3, 3, 1]), [0, 0, 0])
     table = [1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 10.0]
-    table_sched = ConfidenceScheduler(latency_table=table)
+    table_sched = ConfidenceScheduler(0.05, table)
     self.assertEqual(table_sched.schedule(probs, [3, 3, 1]), [1, 0, 1])
     self.assertEqual(scheduler.schedule(probs, [0, 0, 0]), [0, 0, 0])
 
@@ -65,9 +65,7 @@ class EngineTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(23)
     self.model_cfg = model_cfg()
-    self.model = QwenForCausalLM(
-      self.model_cfg, chunked_gdn=True,
-    ).bfloat16().eval()
+    self.model = Qwen(self.params()).eval()
     self.drafter = DSparkModel(draft_config()).eval()
 
   def params(self, **overrides):
@@ -97,10 +95,15 @@ class EngineTest(unittest.TestCase):
       return LLMEngine(self.model, params=self.params(**overrides))
 
   def engine(self, **overrides):
-    with self.limits(**overrides):
-      return LLMEngine(
-        self.model, params=self.params(**overrides), dspark=self.drafter,
-      )
+    params = self.params(**overrides)
+    params.spec.mode = "dspark"
+    with (
+      self.limits(**overrides),
+      patch(
+        "evo_infer.engine.engine.DSparkModel", return_value=self.drafter,
+      ),
+    ):
+      return LLMEngine(self.model, params=params)
 
   def assert_released(self, engine, num_blocks=16, num_seqs=3):
     self.assertTrue(engine.scheduler.is_finished())
@@ -114,19 +117,20 @@ class EngineTest(unittest.TestCase):
     self.model.float()
     engine = self.base(dtype=torch.float32)
     for prompt in self.prompts:
-      engine.add_request(prompt)
+      engine.add_request(prompt, engine.params.runtime.max_gen_tokens)
     seqs, is_prefill = engine.scheduler.schedule()
 
-    def forward(**kwargs):
+    def forward(return_hidden, logits_to_keep, hidden_layers):
       positions, ids, ctx = engine._pack(seqs, is_prefill)
-      return self.model(positions, ids, engine.cache, batch_ctx=ctx, **kwargs)
+      return self.model(
+        positions, ids, engine.cache, return_hidden, logits_to_keep,
+        hidden_layers, ctx,
+      )
 
     layers = (3, 0)
-    full, selected = forward(hidden_layers=layers)
-    last, hiddens = forward(hidden_layers=layers, logits_to_keep=1)
-    logits, hidden, both = forward(
-      hidden_layers=layers, return_hidden=True, logits_to_keep=1,
-    )
+    full, selected = forward(False, 0, layers)
+    last, hiddens = forward(False, 1, layers)
+    logits, hidden, both = forward(True, 1, layers)
     packed_len = sum(map(len, self.prompts))
     self.assertEqual(full.shape, (packed_len, self.drafter.cfg.vocab_size))
     self.assertEqual(hidden.shape, (packed_len, self.drafter.cfg.hidden_size))
@@ -138,7 +142,7 @@ class EngineTest(unittest.TestCase):
     for prompt in self.prompts:
       _, single = self.model(
         torch.arange(len(prompt)), torch.tensor(prompt), None,
-        hidden_layers=layers,
+        False, 0, layers, None,
       )
       packed = tuple(h[start:start + len(prompt)] for h in selected)
       torch.testing.assert_close(packed, single)
@@ -146,9 +150,9 @@ class EngineTest(unittest.TestCase):
 
   def test_full_accept_partial_replay_and_confidence_truncation(self):
     engine = self.engine()
-    expected = self.base().generate(self.prompts, max_gen_tokens=8)
+    expected = self.base().generate(self.prompts, 8)
     seqs = [
-      engine.add_request(prompt, max_gen_tokens=8) for prompt in self.prompts
+      engine.add_request(prompt, 8) for prompt in self.prompts
     ]
     engine.step()
     drafts = [output[1:5] for output in expected]
@@ -163,7 +167,7 @@ class EngineTest(unittest.TestCase):
     ):
       self.assertEqual(engine.step(), [])
     self.assertEqual([
-      (c.kwargs["batch_ctx"].q_lens, c.kwargs["logits_to_keep"])
+      (c.args[6].q_lens, c.args[4])
       for c in forward.call_args_list
     ], [([3, 5, 1], 0), ([2], 1)])
     restore.assert_called_once()
@@ -310,7 +314,9 @@ class ModelTest(unittest.TestCase):
 class TrainTest(unittest.TestCase):
   def test_distillation_gradients_reach_all_draft_parameters(self):
     torch.manual_seed(12)
-    target = QwenForCausalLM(model_cfg()).bfloat16().eval()
+    target = Qwen(Params(
+      runtime=Runtime(device="cpu"), model=model_cfg(),
+    )).eval()
     target.requires_grad_(False)
     drafter = DSparkModel(draft_config())
     row = {

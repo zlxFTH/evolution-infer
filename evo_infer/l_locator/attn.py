@@ -2,9 +2,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from ..common.blocks import CachedAttnBlock, SelfAttnBlock
 from ..model.mlp import GatedMLP
-from ..model.norm import RMSNorm
-from ..ops.rope import apply_interleaved_rope
+from ..model.norm import RMS_NORM_EPS, RMSNorm
+from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 from .encoder import MIN_COPY, FeatureEncoder
 from .index import StartIndex
 from .training import Anchors, candidate_batch
@@ -14,74 +15,13 @@ RIGHT_WINDOW = 512
 TOP_M = 16
 N_HEADS = 8
 
-class CachedAttnBlock(nn.Module):
-  def __init__(self, d, n_heads):
-    super().__init__()
-    self.n_heads = n_heads
-    self.head_dim = d // n_heads
-    self.virt_norm = RMSNorm(d)
-    self.virt_q = nn.Linear(d, d, bias=False)
-    self.virt_k = nn.Linear(d, d, bias=False)
-    self.virt_v = nn.Linear(d, d, bias=False)
-    self.o_proj = nn.Linear(d, d, bias=False)
-    self.ffn = GatedMLP(d, d * 2, d)
-
-  def forward(self, virt, positions, x_win, q_win, k_win, v_win, mask):
-    b, m, w, d = x_win.shape
-    h, hd = self.n_heads, self.head_dim
-    vn = self.virt_norm(virt)
-    v_pos = (positions - 1)[:, :, None]
-    vq = apply_interleaved_rope(
-      self.virt_q(vn).view(b, m, h, hd), v_pos,
-    )[:, :, :, None, :]
-    vk = apply_interleaved_rope(
-      self.virt_k(vn).view(b, m, h, hd), v_pos,
-    )[:, :, :, None, :]
-    vv = self.virt_v(vn).view(b, m, h, 1, hd)
-    q = torch.cat((vq, q_win), dim=3).reshape(b * m, h, w + 1, hd)
-    k = torch.cat((vk, k_win), dim=3).reshape(b * m, h, w + 1, hd)
-    v = torch.cat((vv, v_win), dim=3).reshape(b * m, h, w + 1, hd)
-    out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-    states = torch.cat((virt[:, :, None, :], x_win), dim=2)
-    states = states + self.o_proj(out.transpose(1, 2).reshape(b, m, w + 1, d))
-    return states + self.ffn(states)
-
-class SelfAttnBlock(nn.Module):
-  def __init__(self, d, n_heads):
-    super().__init__()
-    self.n_heads = n_heads
-    self.head_dim = d // n_heads
-    self.norm = RMSNorm(d)
-    self.q_proj = nn.Linear(d, d, bias=False)
-    self.k_proj = nn.Linear(d, d, bias=False)
-    self.v_proj = nn.Linear(d, d, bias=False)
-    self.o_proj = nn.Linear(d, d, bias=False)
-    self.ffn = GatedMLP(d, d * 2, d)
-
-  def forward(self, states, mask):
-    b, m, seq, d = states.shape
-    h, hd = self.n_heads, self.head_dim
-    s = self.norm(states)
-    pos = torch.arange(seq, device=states.device)[None, None, :, None]
-    q = apply_interleaved_rope(self.q_proj(s).view(b, m, seq, h, hd), pos)
-    k = apply_interleaved_rope(self.k_proj(s).view(b, m, seq, h, hd), pos)
-    v = self.v_proj(s).view(b, m, seq, h, hd)
-    q = q.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
-    k = k.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
-    v = v.permute(0, 1, 3, 2, 4).reshape(b * m, h, seq, hd)
-    out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-    states = states + self.o_proj(out.transpose(1, 2).reshape(b, m, seq, d))
-    return states + self.ffn(states)
-
 class AttnLLocator(FeatureEncoder):
   start_threshold = 0.5
   anchor_batch_size = 8
   use_query_encoder = True
 
   def __init__(
-    self, d_model=5120, d=512, min_copy=MIN_COPY,
-    coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
-    n_heads=N_HEADS,
+    self, d_model, d, min_copy, coarse_window, right_window, top_m, n_heads,
   ):
     super().__init__(d_model, d)
     while n_heads > 1 and (d % n_heads or (d // n_heads) % 2):
@@ -93,12 +33,12 @@ class AttnLLocator(FeatureEncoder):
     self.coarse_window = coarse_window
     self.right_window = right_window
     self.top_m = top_m
-    self.qkv_norm = RMSNorm(d)
+    self.qkv_norm = RMSNorm(d, RMS_NORM_EPS)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.k_proj = nn.Linear(d, d, bias=False)
     self.v_proj = nn.Linear(d, d, bias=False)
     self.cand_init = nn.Sequential(
-      RMSNorm(d + 1), nn.Linear(d + 1, d, bias=False),
+      RMSNorm(d + 1, RMS_NORM_EPS), nn.Linear(d + 1, d, bias=False),
     )
     self.coarse_block1 = CachedAttnBlock(d, n_heads)
     self.coarse_block2 = SelfAttnBlock(d, n_heads)
@@ -110,7 +50,7 @@ class AttnLLocator(FeatureEncoder):
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
 
-  def project_qkv(self, x, start_pos=0):
+  def project_qkv(self, x, start_pos):
     h = self.qkv_norm(x)
     hd = self.d // self.n_heads
     q = self.q_proj(h).view(-1, self.n_heads, hd)
@@ -118,20 +58,15 @@ class AttnLLocator(FeatureEncoder):
     v = self.v_proj(h).view(-1, self.n_heads, hd)
     pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
     return (
-      apply_interleaved_rope(q, pos[:, None]),
-      apply_interleaved_rope(k, pos[:, None]), v,
+      apply_interleaved_rope(q, pos[:, None], ROPE_BASE),
+      apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v,
     )
 
   def prepare_eval(self, x):
-    return self.project_qkv(x)
+    return self.project_qkv(x, 0)
 
-  def new_session(
-    self, prompt_ids, max_new_tokens, *, min_start_prob=None,
-  ):
-    return LSession(
-      self, prompt_ids, max_new_tokens,
-      min_start_prob=min_start_prob,
-    )
+  def new_session(self, prompt_ids, max_new_tokens, min_start_prob):
+    return LSession(self, prompt_ids, max_new_tokens, min_start_prob)
 
   def _window(self, x, q_rot, k_rot, v, safe, visible, window, valid):
     b, m = safe.shape
@@ -151,11 +86,11 @@ class AttnLLocator(FeatureEncoder):
       mask,
     )
 
-  def _coarse(self, x, visible, positions, overlaps, *, qkv=None, q=None):
+  def _coarse(self, x, visible, positions, overlaps, qkv, q):
     q = x[visible - 1] if q is None else q
     valid = (positions >= 0) & (positions <= visible[:, None] - self.min_copy)
     safe = positions.clamp_min(0).minimum(visible[:, None] - 1)
-    q_rot, k_rot, v = self.project_qkv(x) if qkv is None else qkv
+    q_rot, k_rot, v = self.project_qkv(x, 0) if qkv is None else qkv
     suffix = overlaps.to(x.dtype).log1p()[..., None]
     k = positions.size(1)
     virt = self.cand_init(torch.cat((q[:, None].expand(-1, k, -1), suffix), -1))
@@ -187,15 +122,14 @@ class AttnLLocator(FeatureEncoder):
     return fine.scatter(1, top_idx, scores)
 
   def forward_start(
-    self, x, visible, positions, overlaps, *, qkv=None, q=None,
-    force_include=None,
+    self, x, visible, positions, overlaps, qkv, q, force_include,
   ):
     k = positions.size(1)
     if k == 0:
       empty = x.new_empty((positions.size(0), 0))
       return empty, empty
     coarse, valid, safe, virt, q_rot, k_rot, v = self._coarse(
-      x, visible, positions, overlaps, qkv=qkv, q=q,
+      x, visible, positions, overlaps, qkv, q,
     )
     _, top_idx = coarse.topk(min(self.top_m, k), dim=1)
     if force_include is not None:
@@ -210,7 +144,7 @@ class AttnLLocator(FeatureEncoder):
     )
     return coarse, fine
 
-  def choose_start(self, logits, overlaps, *, min_start_prob=None):
+  def choose_start(self, logits, overlaps, min_start_prob):
     lim = self.start_threshold if min_start_prob is None else min_start_prob
     if not logits.numel():
       return 0
@@ -218,9 +152,7 @@ class AttnLLocator(FeatureEncoder):
     return (pick + 1).masked_fill(prob < lim, 0).item()
 
   @torch.no_grad()
-  def locate(
-    self, x, candidates, *, qkv=None, q=None, cache=None, min_start_prob=None,
-  ):
+  def locate(self, x, candidates, qkv, q, cache, min_start_prob):
     if not candidates:
       return None
     if qkv is None and cache is not None:
@@ -229,9 +161,9 @@ class AttnLLocator(FeatureEncoder):
     visible = x.new_tensor([len(x)], dtype=torch.long)
     positions, overlaps = x.new_tensor(candidates, dtype=torch.long).T
     coarse, valid, safe, virt, q_rot, k_rot, v = self._coarse(
-      x, visible, positions[None], overlaps[None], qkv=qkv, q=q,
+      x, visible, positions[None], overlaps[None], qkv, q,
     )
-    ok = self.choose_start(coarse[0], overlaps, min_start_prob=min_start_prob)
+    ok = self.choose_start(coarse[0], overlaps, min_start_prob)
     if not ok:
       return None
     k = len(candidates)
@@ -242,7 +174,7 @@ class AttnLLocator(FeatureEncoder):
     idx = fine[0].argmax().item()
     return candidates[idx][0]
 
-  def loss(self, x, tokens, prompt_len, anchors, *, q=None, candidates=None):
+  def loss(self, x, tokens, prompt_len, anchors, q, candidates):
     batch = Anchors(x, anchors)
     if candidates is None:
       candidates = candidate_batch(
@@ -258,7 +190,7 @@ class AttnLLocator(FeatureEncoder):
     has_match = pos_cands.any(1)
     force = torch.where(has_match, pos_cands.to(torch.long).argmax(1), -1)
     coarse, fine = self.forward_start(
-      x, batch.visible, positions, overlaps, q=q, force_include=force,
+      x, batch.visible, positions, overlaps, None, q, force,
     )
     coarse_valid = valid & (~batch.positive[:, None] | has_match[:, None])
     fine_valid = coarse_valid & torch.isfinite(fine)
@@ -270,9 +202,7 @@ class AttnLLocator(FeatureEncoder):
     }
 
 class LSession:
-  def __init__(
-    self, model, prompt_ids, max_new_tokens, *, min_start_prob=None,
-  ):
+  def __init__(self, model, prompt_ids, max_new_tokens, min_start_prob):
     self.model = model
     self.prompt_len = len(prompt_ids)
     self.visible = 0
@@ -296,7 +226,7 @@ class LSession:
     end = start + len(ids)
     x = self.model(hidden)
     q = self.model.encode_query([h[-1:] for h in hidden])
-    q_rot, k_rot, v = self.model.project_qkv(x, start_pos=start)
+    q_rot, k_rot, v = self.model.project_qkv(x, start)
     self.x[start:end] = x
     self.q_rot[start:end] = q_rot
     self.k_rot[start:end] = k_rot
@@ -317,8 +247,7 @@ class LSession:
     v = self.visible
     qkv = (self.q_rot[:v], self.k_rot[:v], self.v[:v])
     return self.model.locate(
-      self.x[:v], candidates, qkv=qkv, q=self.last_q,
-      min_start_prob=self.min_start_prob,
+      self.x[:v], candidates, qkv, self.last_q, None, self.min_start_prob,
     )
 
 def _balanced_bce(logits, pos_mask, valid_mask, is_pos):

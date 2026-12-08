@@ -25,7 +25,7 @@ class HiddenExtractor:
     tokens = torch.as_tensor(ids, dtype=torch.long, device='cuda')
     positions = torch.arange(tokens.numel(), device='cuda')
     _, selected = self.backbone.model(
-      positions, tokens, None, hidden_layers=HIDDEN_LAYERS,
+      positions, tokens, None, HIDDEN_LAYERS, None,
     )
     return selected
 

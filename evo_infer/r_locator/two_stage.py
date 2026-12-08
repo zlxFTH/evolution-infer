@@ -32,7 +32,7 @@ class BlockCache:
     return self.sums[:blocks], self.maxes[:blocks]
 
 class TwoStageEndHead(nn.Module):
-  def __init__(self, d=512, d_span=256, min_copy=MIN_COPY):
+  def __init__(self, d, d_span, min_copy):
     super().__init__()
     self.min_copy = min_copy
     self.register_buffer("offsets", torch.arange(BLOCK_SIZE), persistent=False)
@@ -63,7 +63,7 @@ class TwoStageEndHead(nn.Module):
     indices = indices[:, None, None].expand(-1, 1, values.shape[-1])
     return blocks.scatter(1, indices, values[:, None])
 
-  def end_blocks(self, x, h, visible, left, h_sums, h_maxes, *, q=None):
+  def end_blocks(self, x, h, visible, left, h_sums, h_maxes, q):
     query = x[visible - 1] if q is None else q
     u = self.mlp_u(torch.cat((query, x[left]), dim=-1))
     starts = torch.arange(len(h_sums), device=x.device) * BLOCK_SIZE
@@ -137,10 +137,9 @@ class TwoStageEndHead(nn.Module):
     return scores.masked_fill(~valid, -torch.inf)
 
   def predict(
-    self, x, h, visible, left, summaries, *, top_blocks=1, end_cost_ratio=None,
-    q=None,
+    self, x, h, visible, left, summaries, top_blocks, end_cost_ratio, q,
   ):
-    scores, prefix = self.end_blocks(x, h, visible, left, *summaries, q=q)
+    scores, prefix = self.end_blocks(x, h, visible, left, *summaries, q)
     if end_cost_ratio is not None:
       return self._predict_throughput(
         h, visible, left, scores, prefix, top_blocks, end_cost_ratio,
@@ -225,7 +224,7 @@ class TwoStageRLocator(FeatureEncoder):
   end_cost_ratio = 0.0023
   use_query_encoder = False
 
-  def __init__(self, d_model=5120, d=512, d_span=None, min_copy=MIN_COPY):
+  def __init__(self, d_model, d, d_span, min_copy):
     super().__init__(d_model, d)
     self.min_copy = min_copy
     self.end_head = TwoStageEndHead(d, d_span, min_copy)
@@ -240,29 +239,24 @@ class TwoStageRLocator(FeatureEncoder):
     h = self.end_head.span_features(x)
     return h, summarize_blocks(h)
 
-  def predict_end(
-    self, x, visible, left, h=None, summaries=None, *, cache=None, q=None,
-  ):
+  def predict_end(self, x, visible, left, cache, q):
     if cache is not None:
       h, summaries = cache
-    if h is None:
+    else:
       h = self.end_head.span_features(x)
-    if summaries is None:
       summaries = summarize_blocks(h)
     return self.end_head.predict(
-      x, h, visible, left, summaries, top_blocks=self.top_end_blocks,
-      end_cost_ratio=self.end_cost_ratio, q=q,
+      x, h, visible, left, summaries, self.top_end_blocks,
+      self.end_cost_ratio, q,
     )
 
   @torch.no_grad()
-  def locate(self, x, left, h=None, summaries=None, *, cache=None, q=None):
+  def locate(self, x, left, cache, q):
     visible = x.new_tensor([len(x)], dtype=torch.long)
     left = x.new_tensor([left], dtype=torch.long)
-    return self.predict_end(
-      x, visible, left, h, summaries, cache=cache, q=q,
-    ).item()
+    return self.predict_end(x, visible, left, cache, q).item()
 
-  def loss(self, x, anchors, *, q=None):
+  def loss(self, x, anchors, q):
     batch = Anchors(x, anchors)
     visible, left, right = batch.ends()
     if not len(left):
@@ -274,7 +268,7 @@ class TwoStageRLocator(FeatureEncoder):
     head = self.end_head
     h = head.span_features(x)
     scores, prefix = head.end_blocks(
-      x, h, visible, left, *summarize_blocks(h), q=q,
+      x, h, visible, left, *summarize_blocks(h), q,
     )
     tokens = head.end_tokens(h, visible, left, block, prefix)
     return {"end_block": ce(scores, block), "end_tok": ce(tokens, offset)}
@@ -309,9 +303,8 @@ class RSession:
   @torch.no_grad()
   def locate(self, left):
     v = self.visible
-    sums, maxes = self.end_cache.summaries(v)
-    h = self.end_cache.features[:v]
-    return self.model.locate(self.x[:v], left, h, (sums, maxes))
+    cache = (self.end_cache.features[:v], self.end_cache.summaries(v))
+    return self.model.locate(self.x[:v], left, cache, None)
 
 def ce(logits, targets):
   return F.cross_entropy(

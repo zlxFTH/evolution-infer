@@ -3,17 +3,15 @@ from collections import deque
 
 import torch
 
-from .matcher import MIN_COPY, MIN_MATCH, SuffixMatcher
+from .matcher import MAX_CANDIDATES, MIN_COPY, MIN_MATCH, SuffixMatcher
 
 class CopyGenSession:
   min_copy = MIN_COPY
 
-  def __init__(
-    self, heads, prompt_ids, cot_end_ids=(), trigger_threshold=0.5,
-  ):
+  def __init__(self, heads, prompt_ids, cot_end_ids, trigger_threshold):
     self.heads = heads
     self.prompt_len = len(prompt_ids)
-    self.matcher = SuffixMatcher(prompt_ids, seg=0)
+    self.matcher = SuffixMatcher(prompt_ids, 0)
     self.ends = (
       (cot_end_ids,) if isinstance(cot_end_ids, int) else tuple(cot_end_ids)
     )
@@ -38,9 +36,12 @@ class CopyGenSession:
     matcher = self.matcher
     if matcher.longest < MIN_MATCH:
       return []
-    starts = [s for s in matcher.candidates() if matcher.tokens[s] == next_id]
+    starts = [
+      s for s in matcher.candidates(MAX_CANDIDATES)
+      if matcher.tokens[s] == next_id
+    ]
     if not starts:
-      starts = matcher.fallback(next_id)
+      starts = matcher.fallback(next_id, MAX_CANDIDATES)
     if not starts:
       return []
     feat = self.heads.features(self.last_hidden, matcher.longest)

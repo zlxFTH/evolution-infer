@@ -1,0 +1,207 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
+
+from evo_infer.dspark import DSparkConfig, DSparkModel
+from evo_infer.engine.drafter import _reserve
+from evo_infer.engine.engine import LLMEngine
+from evo_infer.engine.sequence import Sequence
+from evo_infer.l_locator import (
+  N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
+)
+from evo_infer.mix import Mix, MixConfig, MixSession, propose_mix
+from evo_infer.model.qwen import Qwen
+from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
+from evo_infer.r_locator import (
+  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, build_r_locator,
+)
+
+LAYERS = (0, 1, 2, 3)
+
+def mix_config(**overrides):
+  base = dict(
+    block_size=4, hidden_size=32, dim=16, num_heads=4, markov_rank=8,
+    vocab_size=64, hidden_layers=LAYERS, min_copy=4, coarse_window=4,
+    right_window=32, max_scan=128, scan_chunk=16,
+  )
+  base.update(overrides)
+  return MixConfig(**base)
+
+def make_block_manager():
+  params = Params(
+    runtime=Runtime(device="cpu"),
+    scheduler=Scheduler(max_num_seqs=4, max_num_batched_tokens=256),
+    cache=Cache(block_size=256),
+  )
+
+  class DummyBM:
+    def can_append(self, seq, n):
+      return True
+
+    def may_append(self, seq, n):
+      pass
+
+  return params, DummyBM()
+
+class MixTest(unittest.TestCase):
+  def setUp(self):
+    torch.manual_seed(13)
+    self.cfg = mix_config()
+    self.mix = Mix(self.cfg).eval()
+    self.lm_head = torch.nn.Linear(32, 64, bias=False)
+
+  def _commit_tokens(self, tokens):
+    sess = MixSession(self.mix, tokens, 16)
+    hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
+    sess.commit(tokens, hiddens, 0, torch.device("cpu"))
+    return sess
+
+  def test_load_components_from_standalone_models(self):
+    dspark = DSparkModel(DSparkConfig(
+      block_size=4, hidden_size=32, draft_dim=16, num_heads=4, markov_rank=8,
+      vocab_size=64, hidden_layers=LAYERS,
+    ))
+    start = build_l_locator(
+      "attn", d_model=32, d=16, min_copy=4, coarse_window=4,
+      right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
+    )
+    end = build_r_locator(
+      "gdn", d_model=32, d=16, min_copy=4, max_scan=DEFAULT_MAX_SCAN,
+      max_train_len=MAX_TRAIN_LEN, scan_chunk=SCAN_CHUNK,
+      early_stop_eps=EARLY_STOP_EPS, n_heads=N_HEADS,
+    )
+    self.mix.load_components(dspark, start, end)
+    torch.testing.assert_close(
+      self.mix.draft.tok_emb.weight, dspark.tok_emb.weight,
+    )
+    torch.testing.assert_close(
+      self.mix.start.fine_head.gate.weight, start.fine_head.gate.weight,
+    )
+    torch.testing.assert_close(
+      self.mix.end.stop_head.gate.weight, end.stop_head.gate.weight,
+    )
+
+  def test_unique_candidate_skips_mix_draft_forward(self):
+    # Anchor token 9 appears only once before the visible window.
+    tokens = [9, 1, 2, 3, 4, 5, 6, 7, 9]
+    params, bm = make_block_manager()
+    seq = Sequence(tokens, max_gen_tokens=16, params=params)
+    sess = self._commit_tokens(tokens)
+    with (
+      patch.object(self.mix.draft, "forward_draft") as fwd,
+      patch.object(
+        self.mix.start, "locate_topk", return_value=(0.95, [(0, 3.0)]),
+      ),
+      patch.object(self.mix.end, "locate_utility", return_value=(5, 4.0)),
+    ):
+      extras, _ = propose_mix(
+        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 32, bm, _reserve,
+      )
+    fwd.assert_not_called()
+    self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5])
+
+  def test_long_copy_over_64_proposed_in_one_shot(self):
+    span = [10 + (i % 7) for i in range(90)]
+    tokens = [9] + span + [60, 61, 9]
+    params, bm = make_block_manager()
+    seq = Sequence(tokens, max_gen_tokens=120, params=params)
+    sess = self._commit_tokens(tokens)
+    seen = [0]
+
+    def stop_at_90(f):
+      n = f.size(0)
+      vals = f.new_full((n, 1), -10.0)
+      pos = torch.arange(seen[0], seen[0] + n, device=f.device)
+      vals[pos == 91] = 10.0
+      seen[0] += n
+      return vals
+
+    with (
+      patch.object(
+        self.mix.start, "locate_topk", return_value=(0.98, [(0, 4.0)]),
+      ),
+      patch.object(self.mix.end.stop_head, "forward", side_effect=stop_at_90),
+    ):
+      extras, _ = propose_mix(
+        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 120, bm, _reserve,
+      )
+    self.assertEqual(len(extras[seq.seq_id]), 90)
+    self.assertEqual(extras[seq.seq_id], span)
+
+  def test_multi_branch_disambiguation_and_lcp_truncation(self):
+    # Candidates at pos 0 and 20 share 6 extra tokens [1..6] then branch.
+    branch_a = [1, 2, 3, 4, 5, 6, 21, 22, 23, 24]
+    branch_b = [1, 2, 3, 4, 5, 6, 31, 32, 33, 34]
+    tokens = [9] + branch_a + [40] * 9 + [9] + branch_b + [41, 42, 9]
+    params, bm = make_block_manager()
+    seq = Sequence(tokens, max_gen_tokens=32, params=params)
+    sess = self._commit_tokens(tokens)
+    # Force a 50/50 tie between pos 0 and pos 20 so Mix stops cleanly at LCP=6.
+    with (
+      patch.object(self.mix.start, "locate_topk",
+                   return_value=(0.95, [(0, 2.0), (20, 2.0)])),
+      patch.object(self.mix.draft, "score_candidates",
+                   return_value=torch.tensor([0.0, 0.0])),
+      patch.object(self.mix.end.stop_head, "forward",
+                   side_effect=lambda f: f.new_full((f.size(0), 1), -10.0)),
+    ):
+      extras, _ = propose_mix(
+        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 32, bm, _reserve,
+      )
+    self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5, 6])
+
+  def test_fallback_to_dspark_when_copy_misses(self):
+    tokens = [1, 2, 3, 4, 5, 6]
+    params, bm = make_block_manager()
+    seq = Sequence(tokens, max_gen_tokens=16, params=params)
+    sess = self._commit_tokens(tokens)
+    with patch.object(self.mix.draft, "forward_draft",
+                      wraps=self.mix.draft.forward_draft) as fwd:
+      propose_mix(
+        self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 16, bm, _reserve,
+      )
+    fwd.assert_called_once()
+
+  def test_mix_engine_matches_greedy_ar(self):
+    cfg = Model(
+      hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
+      num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
+      linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
+      vocab_size=64, num_hidden_layers=4,
+    )
+    params = Params(
+      runtime=Runtime(device="cpu"),
+      scheduler=Scheduler(max_num_seqs=3, max_num_batched_tokens=32),
+      cache=Cache(block_size=4),
+      model=cfg,
+    )
+    model = Qwen(params).eval()
+    prompts = [[1, 2, 3, 4, 5, 1, 2, 3], [6, 7], [8, 9, 10]]
+    mix_params = Params(
+      runtime=Runtime(device="cpu"),
+      scheduler=Scheduler(max_num_seqs=3, max_num_batched_tokens=32),
+      cache=Cache(block_size=4),
+      model=cfg,
+    )
+    mix_params.spec.mode = "mix"
+    with (
+      patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
+      patch("evo_infer.engine.engine.Mix", return_value=self.mix),
+    ):
+      ar = LLMEngine(model, params=params)
+      mix_eng = LLMEngine(model, params=mix_params)
+    self.assertEqual(
+      mix_eng.generate(prompts, max_gen_tokens=8),
+      ar.generate(prompts, max_gen_tokens=8),
+    )
+
+if __name__ == "__main__":
+  torch.set_num_threads(1)
+  unittest.main(verbosity=2)

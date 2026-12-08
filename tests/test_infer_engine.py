@@ -15,7 +15,7 @@ from evo_infer.cache.cache import PagedCache
 from evo_infer.ops.attention.kv_store import store_kvcache
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence, SequenceStatus
-from evo_infer.model.qwen import QwenForCausalLM
+from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
   Cache as CacheParams, Model, Params, Runtime, Scheduler,
 )
@@ -34,9 +34,7 @@ class InferEngineTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(23)
     self.model_cfg = model_cfg()
-    self.model = QwenForCausalLM(
-      self.model_cfg, chunked_gdn=True,
-    ).bfloat16().eval()
+    self.model = Qwen(self.params()).eval()
 
   def params(self, *, max_num_seqs=3, max_num_batched_tokens=9,
              block_size=4, device="cpu", cfg=None):
@@ -97,7 +95,9 @@ class InferEngineTest(unittest.TestCase):
     with torch.inference_mode():
       for _ in range(count):
         positions = torch.arange(len(ids))
-        logits = self.model(positions, torch.tensor(ids), None)
+        logits = self.model(
+          positions, torch.tensor(ids), None, False, 0, (), None,
+        )
         token = logits[-1].argmax().item()
         ids.append(token)
         output.append(token)
@@ -128,11 +128,14 @@ class InferEngineTest(unittest.TestCase):
 
     forward = self.model.forward
 
-    def record(positions, ids, cache, *, batch_ctx, logits_to_keep):
+    def record(
+      positions, ids, cache, return_hidden, logits_to_keep, hidden_layers,
+      batch_ctx,
+    ):
       batches.append((batch_ctx.is_prefill, batch_ctx.q_lens))
       return forward(
-        positions, ids, cache, batch_ctx=batch_ctx,
-        logits_to_keep=logits_to_keep,
+        positions, ids, cache, return_hidden, logits_to_keep, hidden_layers,
+        batch_ctx,
       )
 
     with patch.object(self.model, "forward", side_effect=record):

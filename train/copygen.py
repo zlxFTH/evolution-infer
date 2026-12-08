@@ -9,6 +9,8 @@ import torch
 import torch.nn.functional as F
 
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
+from evo_infer.copygen.heads import DEFAULT_DROPOUT
+from evo_infer.copygen.matcher import MAX_CANDIDATES
 from .utils import ROOT, load_backbone, save_checkpoint
 
 def training_example(row):
@@ -16,12 +18,12 @@ def training_example(row):
   if not turns:
     return None
   prompt = turns[0]["prompt_ids"]
-  matcher = SuffixMatcher(prompt, seg=0)
+  matcher = SuffixMatcher(prompt, 0)
   matched, lengths, gen_mask = [], [], []
   for j, turn in enumerate(turns):
     if j:
       for tok in turn["prompt_ids"]:
-        matcher.append(tok, seg=0)
+        matcher.append(tok, 0)
         matched.append(0)
         lengths.append(0)
         gen_mask.append(False)
@@ -30,7 +32,7 @@ def training_example(row):
       for i, tok in enumerate(target):
         matched.append(matcher.longest)
         best_len = 0
-        for s in matcher.candidates():
+        for s in matcher.candidates(MAX_CANDIDATES):
           src_end = matcher.seg_ends[matcher.segs[s]]
           limit = min(src_end - s, len(target) - i)
           length = 0
@@ -51,7 +53,7 @@ def train_loss(backbone, heads, example, device="cuda"):
   tokens = torch.tensor(ids, dtype=torch.long, device=device)
   positions = torch.arange(tokens.numel(), device=device)
   with torch.no_grad():
-    hidden = backbone.model(positions, tokens, None)
+    hidden = backbone.model(positions, tokens, None, (), None)
 
   # The hidden state at t - 1 predicts the token at t.
   start, skip = max(p_len - 1, 0), max(1 - p_len, 0)
@@ -127,7 +129,9 @@ def main():
   torch.manual_seed(42)
   rng = random.Random(42)
   backbone = load_backbone(args.model)
-  heads = CopyGenHeads(backbone.cfg.hidden_size).to("cuda").train()
+  heads = CopyGenHeads(
+    backbone.cfg.hidden_size, DEFAULT_DROPOUT,
+  ).to("cuda").train()
   params = list(heads.parameters())
   opt = torch.optim.AdamW(params, lr=args.lr)
   steps = args.epochs * math.ceil(len(examples) / args.grad_accum)

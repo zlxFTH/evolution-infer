@@ -10,7 +10,7 @@ class SuffixMatcher:
   ends 存储右开端点。
   """
 
-  def __init__(self, ctx_ids=(), seg=0):
+  def __init__(self, ctx_ids, seg):
     self.tokens = []
     self.segs = []
     self.ends = defaultdict(list)
@@ -40,7 +40,7 @@ class SuffixMatcher:
       self._start_segment(seg)
       self._index(tok)
 
-  def append(self, tok, seg=2):
+  def append(self, tok, seg):
     self._start_segment(seg)
     self.lengths = {
       end: 1 + (
@@ -52,13 +52,13 @@ class SuffixMatcher:
     self.longest = max(self.lengths.values(), default=0)
     self._index(tok)
 
-  def candidates(self, max_cands=MAX_CANDIDATES):
+  def candidates(self, max_cands):
     return sorted(
       end for end, length in self.lengths.items()
       if length == self.longest and end < self.seg_ends[self.segs[end - 1]]
     )[:max_cands]
 
-  def fallback(self, tok, max_cands=MAX_CANDIDATES):
+  def fallback(self, tok, max_cands):
     return [end - 1 for end in self.ends.get(tok, ())][:max_cands]
 
   def slice_draft(self, start, max_len):

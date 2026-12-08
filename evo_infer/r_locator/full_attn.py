@@ -3,8 +3,8 @@ from torch import nn
 import torch.nn.functional as F
 
 from ..model.mlp import GatedMLP
-from ..model.norm import RMSNorm
-from ..ops.rope import apply_interleaved_rope
+from ..model.norm import RMS_NORM_EPS, RMSNorm
+from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 from .encoder import MIN_COPY, FeatureEncoder, Anchors
 
 DEFAULT_WINDOW = 512
@@ -16,7 +16,7 @@ class FullAttnBlock(nn.Module):
     super().__init__()
     self.n_heads = n_heads
     self.head_dim = d // n_heads
-    self.norm = RMSNorm(d)
+    self.norm = RMSNorm(d, RMS_NORM_EPS)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.k_proj = nn.Linear(d, d, bias=False)
     self.v_proj = nn.Linear(d, d, bias=False)
@@ -31,8 +31,8 @@ class FullAttnBlock(nn.Module):
     q = self.q_proj(x).view(b, s, h, hd)
     k = self.k_proj(x).view(b, s, h, hd)
     v = self.v_proj(x).view(b, s, h, hd).transpose(1, 2)
-    q = apply_interleaved_rope(q, pos).transpose(1, 2)
-    k = apply_interleaved_rope(k, pos).transpose(1, 2)
+    q = apply_interleaved_rope(q, pos, ROPE_BASE).transpose(1, 2)
+    k = apply_interleaved_rope(k, pos, ROPE_BASE).transpose(1, 2)
     if valid_mask.all():
       attn_mask = None
     else:
@@ -48,8 +48,7 @@ class FullAttnRLocator(FeatureEncoder):
   end_cost_ratio = 0.0023
 
   def __init__(
-    self, d_model=5120, d=512, min_copy=MIN_COPY, window=DEFAULT_WINDOW,
-    train_windows=TRAIN_WINDOWS, n_heads=N_HEADS,
+    self, d_model, d, min_copy, window, train_windows, n_heads,
   ):
     super().__init__(d_model, d)
     while n_heads > 1 and (d % n_heads or (d // n_heads) % 2):
@@ -76,7 +75,7 @@ class FullAttnRLocator(FeatureEncoder):
   def new_session(self, prompt_ids, max_new_tokens):
     return FullAttnRSession(self, prompt_ids, max_new_tokens)
 
-  def forward_window(self, x, visible, left, *, q=None, windows=None):
+  def forward_window(self, x, visible, left, q, windows):
     b = len(visible)
     if b == 0:
       return x.new_empty((0, 0)), visible, visible > 0
@@ -109,11 +108,9 @@ class FullAttnRLocator(FeatureEncoder):
     over_logit = over_logit.masked_fill(~has_overflow[:, None], -torch.inf)
     return torch.cat((stop_logits, over_logit), dim=1), m, has_overflow
 
-  def predict_end(
-    self, x, visible, left, *, cache=None, q=None, window=None,
-  ):
+  def predict_end(self, x, visible, left, cache, q, window):
     w = self.window if window is None else window
-    logits, m, _ = self.forward_window(x, visible, left, q=q, windows=w)
+    logits, m, _ = self.forward_window(x, visible, left, q, w)
     if self.end_cost_ratio is None or self.end_cost_ratio <= 0:
       pick = logits.argmax(dim=1)
       return left + torch.minimum(pick, m)
@@ -130,15 +127,13 @@ class FullAttnRLocator(FeatureEncoder):
     return left + utility.argmax(dim=1) + 1
 
   @torch.no_grad()
-  def locate(self, x, left, *, cache=None, q=None, window=None):
+  def locate(self, x, left, cache, q, window):
     visible = x.new_tensor([len(x)], dtype=torch.long)
     left_t = x.new_tensor([left], dtype=torch.long)
-    end = self.predict_end(
-      x, visible, left_t, cache=cache, q=q, window=window,
-    )
+    end = self.predict_end(x, visible, left_t, cache, q, window)
     return end.item()
 
-  def loss(self, x, anchors, *, q=None, windows=None):
+  def loss(self, x, anchors, q):
     batch = Anchors(x, anchors)
     visible, left, right = batch.ends()
     if not len(left):
@@ -146,13 +141,12 @@ class FullAttnRLocator(FeatureEncoder):
     if q is not None and len(q) == len(batch.positive):
       if not batch.positive.all():
         q = q[batch.positive]
-    if windows is None and self.training and len(self.train_windows) > 1:
+    windows = None
+    if self.training and len(self.train_windows) > 1:
       choices = left.new_tensor(self.train_windows)
       draws = torch.randint(len(choices), (len(left),), device=x.device)
       windows = choices[draws]
-    logits, m, _ = self.forward_window(
-      x, visible, left, q=q, windows=windows,
-    )
+    logits, m, _ = self.forward_window(x, visible, left, q, windows)
     length = right - left
     targets = torch.where(length > m, logits.size(1) - 1, length)
     return {"end": F.cross_entropy(logits, targets, reduction="sum")}
@@ -182,4 +176,4 @@ class FullAttnRSession:
   @torch.no_grad()
   def locate(self, left):
     v = self.visible
-    return self.model.locate(self.x[:v], left, q=self.last_q)
+    return self.model.locate(self.x[:v], left, None, self.last_q, None)

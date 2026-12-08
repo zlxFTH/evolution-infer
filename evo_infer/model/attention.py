@@ -2,16 +2,14 @@ import torch
 from torch import nn
 
 from ..ops.attention import paged_attention, pytorch
-from ..params import Model
 from .norm import RMSNorm
 from .rope import RoPE
 
 class Attention(nn.Module):
-  def __init__(self, layer_id, cfg=None):
+  def __init__(self, layer_id, cfg):
     super().__init__()
-
     self.layer_id = layer_id
-    self.cfg = cfg or Model()
+    self.cfg = cfg
 
     self.q_proj = nn.Linear(
       self.cfg.hidden_size, self.cfg.num_heads * self.cfg.head_dim * 2,
@@ -34,10 +32,7 @@ class Attention(nn.Module):
     self.k_norm = RMSNorm(self.cfg.head_dim, self.cfg.rms_norm_eps)
     self.rope = RoPE(self.cfg)
 
-  def forward(
-    self, positions, x,
-    cache, *, batch_ctx=None,
-  ):
+  def forward(self, positions, x, cache, batch_ctx):
     seq_len = x.shape[0]
 
     q, gate = torch.chunk(
@@ -63,5 +58,5 @@ class Attention(nn.Module):
         batch_ctx, backend=cache.params.runtime.attn_backend,
       )
     else:
-      out = pytorch.attention(q, k, v, is_causal=True)
+      out = pytorch.attention(q, k, v, None, True)
     return self.o_proj(out.reshape(seq_len, -1) * torch.sigmoid(gate))

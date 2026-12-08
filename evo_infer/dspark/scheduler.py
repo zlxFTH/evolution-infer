@@ -1,5 +1,7 @@
+DEFAULT_VERIFY_COST_RATIO = 0.05
+
 class ConfidenceScheduler:
-  def __init__(self, verify_cost_ratio=0.05, latency_table=None):
+  def __init__(self, verify_cost_ratio, latency_table):
     self.verify_cost_ratio = verify_cost_ratio
     self.latency_table = latency_table
 

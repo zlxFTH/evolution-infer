@@ -213,25 +213,25 @@ class AttnOpsTest(unittest.TestCase):
     cache = PagedCache(2, params)
 
     with torch.inference_mode():
-      out = attn(positions, x, cache, batch_ctx=ctx)
+      out = attn(positions, x, cache, ctx)
     self.assertGreater(out.abs().sum().item(), 0)
 
     cache.params.runtime.attn_backend = 'flash_attn'
     stub = FlashStub()
     with patch.dict(sys.modules, {'flash_attn': stub.module()}):
       with torch.inference_mode():
-        stub_out = attn(positions, x, cache, batch_ctx=ctx)
+        stub_out = attn(positions, x, cache, ctx)
     self.assertEqual(len(stub.calls), 1)
     self.assertEqual(stub.calls[0][0], 'varlen')
     self.assertEqual(stub_out.count_nonzero().item(), 0)
 
     cache.params.runtime.attn_backend = 'my_attn'
     with self.assertRaises(AssertionError):
-      attn(positions, x, cache, batch_ctx=ctx)
+      attn(positions, x, cache, ctx)
 
     cache.params.runtime.attn_backend = 'bogus'
     with self.assertRaises(AssertionError):
-      attn(positions, x, cache, batch_ctx=ctx)
+      attn(positions, x, cache, ctx)
 
 if __name__ == "__main__":
   torch.set_num_threads(1)

@@ -6,7 +6,9 @@ import torch
 from torch.utils.data import Dataset
 
 from evo_infer.r_locator import (
-  DEFAULT_R_BACKEND, R_BACKENDS, build_r_locator,
+  DEFAULT_MAX_SCAN, DEFAULT_R_BACKEND, DEFAULT_WINDOW, EARLY_STOP_EPS,
+  MAX_TRAIN_LEN, MIN_COPY, N_HEADS, R_BACKENDS, SCAN_CHUNK, TRAIN_WINDOWS,
+  build_r_locator,
 )
 from evo_infer.r_locator.encoder import Anchors
 from ..locator_common import (
@@ -28,8 +30,8 @@ def backward_r(locator, x, anchors, n_pos, batch_size, q=None):
     queries = q.detach().requires_grad_(q.requires_grad)
   for i in range(0, len(anchors), batch_size):
     chunk = anchors[i : i + batch_size]
-    kwargs = {} if queries is None else {"q": queries[i : i + batch_size]}
-    losses = locator.loss(features, chunk, **kwargs)
+    q_chunk = None if queries is None else queries[i : i + batch_size]
+    losses = locator.loss(features, chunk, q_chunk)
     scaled = {
       key: value / max(n_pos, 1) for key, value in losses.items()
     }
@@ -106,10 +108,15 @@ def eval_r(locator, validation, anchors_per_row=32):
         chunk = positives[i : i + 8]
         visible, left, right = Anchors(x, chunk).ends()
         q = None if q_all is None else q_all[i : i + 8]
-        ends = locator.predict_end(x, visible, left, cache=cache, q=q)
+        if hasattr(locator, "window"):
+          ends = locator.predict_end(x, visible, left, cache, q, None)
+        elif hasattr(locator, "max_scan"):
+          ends = locator.predict_end(x, visible, left, cache, q, None)
+        else:
+          ends = locator.predict_end(x, visible, left, cache, q)
         counts["end_exact"] += (ends == right).sum().item()
         counts["end_long"] += (ends > right).sum().item()
-      losses = locator.loss(x, positives, q=q_all)
+      losses = locator.loss(x, positives, q_all)
     counts["loss"] += sum(value.item() for value in losses.values())
   return totals
 
@@ -133,7 +140,21 @@ def main():
   )
   args = parser.parse_args()
   train, validation, d_model = prepare_splits(args)
-  locator = build_r_locator(args.backend, d_model=d_model).cuda()
+  if args.backend == "two_stage":
+    locator = build_r_locator(
+      args.backend, d_model=d_model, d=512, d_span=None, min_copy=MIN_COPY,
+    ).cuda()
+  elif args.backend == "full_attn":
+    locator = build_r_locator(
+      args.backend, d_model=d_model, d=512, min_copy=MIN_COPY,
+      window=DEFAULT_WINDOW, train_windows=TRAIN_WINDOWS, n_heads=N_HEADS,
+    ).cuda()
+  else:
+    locator = build_r_locator(
+      args.backend, d_model=d_model, d=512, min_copy=MIN_COPY,
+      max_scan=DEFAULT_MAX_SCAN, max_train_len=MAX_TRAIN_LEN,
+      scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=N_HEADS,
+    ).cuda()
 
   def make_dataset(epoch):
     seed = 42 + epoch * 100000

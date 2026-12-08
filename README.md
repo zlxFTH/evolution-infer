@@ -8,65 +8,60 @@ DSpark
 
 N-Gram
 
+Mix（DSpark + CopyLocator 混合架构）
+
 ### 模块结构
 
 ```text
 evo_infer/
-  l_locator/        左 locator（起点定位，零依赖 r_locator）
-    encoder.py      FeatureEncoder / HIDDEN_LAYERS / MIN_COPY
-    index.py        StartIndex
-    training.py     Anchors / candidate_batch
-    attn.py         AttnLLocator / LSession
-  r_locator/        右 locator（终点定位，零依赖 l_locator）
-    encoder.py      FeatureEncoder / Anchors / HIDDEN_LAYERS / MIN_COPY
-    two_stage.py    TwoStageRLocator（默认）
-    full_attn.py    FullAttnRLocator
-    causal_attn.py  CausalAttnRLocator
-    gdn.py          GDNRLocator
-    hazard.py       Hazard 流式扫描公共件
+  common/            共享底层组件（FeatureEncoder、StartIndex、GDNBlock、hazard 等）
+  l_locator/         左 locator（起点定位，独立于 r_locator / mix）
+  r_locator/         右 locator（终点定位：two_stage / full_attn / causal_attn / gdn）
   ngram/             后缀 n-gram 查找（Prompt Lookup Decoding）
   copygen/           CopyGen 触发头与长度头
-  dspark/            DSpark 草稿模型
+  dspark/            DSpark 草稿模型与置信度调度
+  mix/               Mix 混合投机架构（独立于 l_locator / r_locator）
   engine/            调度、KV cache、drafter、解码循环
-  model/             主干模型与 MLP / RMSNorm
+  model/             Qwen 主干模型与 MLP / RMSNorm
   ops/               attention / GDN / RoPE 等算子
 train/
   locator_common.py  特征缓存、anchor 采样与训练公共流程
   l_locator/train.py 左 locator 训练入口
   r_locator/train.py 右 locator 训练入口
+  copygen.py         CopyGen 训练入口
+  dspark.py          DSpark 训练入口
 ```
 
 ### 推理
 
-`Params.spec` 统一描述草稿配置，`copy` 只接受
-`None` / `"copygen"` / `"copy_locator"` / `"ngram"`：
+`Params.spec.mode` 统一指定投机模式，仅支持 8 种合法值：
+`"none"` / `"dspark"` / `"ngram"` / `"copygen"` / `"copy_locator"` /
+`"copygen+dspark"` / `"copy_locator+dspark"` / `"mix"`。
 
 ```python
 from evo_infer import LLM, Params
 
 params = Params()
-params.spec.copy = "copy_locator"
+params.spec.mode = "copy_locator+dspark"
 params.spec.l_backend = "attn"
-params.spec.r_backend = "two_stage"
+params.spec.r_backend = "gdn"
 params.spec.l_ckpt = "checkpoints/l_locator.pt"
 params.spec.r_ckpt = "checkpoints/r_locator.pt"
-params.spec.dspark = True
 params.spec.dspark_ckpt = "checkpoints/dspark.pt"
 
 llm = LLM("model/qwen", params)
 print(llm.generate(["请复制下面这段代码：..."]))
 ```
 
-也可以直接传参覆盖 spec：
+使用混合架构 `mix`：
 
 ```python
-llm = LLM("model/qwen", params, copy="ngram", dspark=False)
-params.spec.ngram_size = 4
-params.spec.ngram_draft = 16
-```
+params = Params()
+params.spec.mode = "mix"
+params.spec.mix_ckpt = "checkpoints/mix.pt"
 
-`copy` 与 `dspark` 可以串行组合：先由 copy drafter 提案，
-剩余序列再交给 DSpark，验证失败时统一回滚 GDN 状态。
+llm = LLM("model/qwen", params)
+```
 
 ### 训练入口
 
@@ -91,6 +86,3 @@ PYTHONPATH=. .venv/bin/python -m train.r_locator.train --backend two_stage
 ```
 
 右侧后端支持 `two_stage` / `full_attn` / `causal_attn` / `gdn`。
-新增后端时，实现 `predict_end` / `prepare_eval` / `loss`
-（左后端还需 `use_query_encoder` 与 `encode_query`），
-注册到 `L_BACKENDS` / `R_BACKENDS` 即可，训练与推理代码无需改动。

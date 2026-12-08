@@ -15,7 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.l_locator import HIDDEN_LAYERS, LLocator, l_loss
+from evo_infer.l_locator import (
+  COARSE_WINDOW, HIDDEN_LAYERS, LLocator, MIN_COPY as L_MIN_COPY, N_HEADS,
+  RIGHT_WINDOW, TOP_M, l_loss,
+)
 from evo_infer.l_locator.training import candidate_batch_cpu
 from evo_infer.r_locator import RLocator, r_loss
 from train.l_locator import train as train_l
@@ -69,13 +72,15 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertEqual(self.n_pos, 9)
 
   def test_l_loss_is_finite_and_backpropagates(self):
-    locator = LLocator(**DIMS)
+    locator = LLocator(
+      8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
+    )
     x = locator(self.hidden)
     idx = [t - 1 for t, _, _ in self.anchors]
     q = locator.encode_query([h[idx] for h in self.hidden])
     losses = l_loss(
       locator, x, self.tokens, prompt_length(LOCATOR_ROW), self.anchors,
-      q=q,
+      q, None,
     )
     self.assertCountEqual(losses, ("coarse", "start"))
     for value in losses.values():
@@ -93,14 +98,14 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertGreater(grad.abs().sum().item(), 0.)
 
   def test_r_loss_uses_positive_anchors_only(self):
-    locator = RLocator(**DIMS)
+    locator = RLocator(8, 8, None, L_MIN_COPY)
     x = locator(self.hidden)
-    losses = r_loss(locator, x, positive_anchors(self.anchors))
+    losses = r_loss(locator, x, positive_anchors(self.anchors), None)
     self.assertCountEqual(losses, ("end_block", "end_tok"))
     for value in losses.values():
       self.assertTrue(value.isfinite())
       self.assertGreater(value.item(), 0.)
-    negatives = r_loss(locator, x, [(t, -1, -1) for t in (6, 18, 41)])
+    negatives = r_loss(locator, x, [(t, -1, -1) for t in (6, 18, 41)], None)
     for value in negatives.values():
       self.assertEqual(value.item(), 0.)
     sum(losses.values()).backward()
@@ -115,9 +120,15 @@ class MultiTurnLocatorTest(unittest.TestCase):
     prompt_len = prompt_length(LOCATOR_ROW)
     n = len(self.anchors)
     cands = candidate_batch_cpu(self.tokens, prompt_len, self.anchors, 5)
-    for target, cls in (("l", LLocator), ("r", RLocator)):
+    for target in ("l", "r"):
       with self.subTest(target=target):
-        locator, split = cls(**DIMS), None
+        locator = (
+          LLocator(
+            8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
+          )
+          if target == "l"
+          else RLocator(8, 8, None, L_MIN_COPY)
+        )
         split = deepcopy(locator)
 
         def run(model, batch_size):
@@ -157,14 +168,20 @@ class MultiTurnLocatorTest(unittest.TestCase):
       path = Path(tmp) / "hidden.pt"
       torch.save(self.hidden, path)
       cases = (
-        (LLocator, train_l.eval_l, train_l.validate_l,
-         len(self.anchors), "recall="),
-        (RLocator, train_r.eval_r, train_r.validate_r,
-         self.n_pos, "end_exact="),
+        (
+          lambda: LLocator(
+            8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
+          ),
+          train_l.eval_l, train_l.validate_l, len(self.anchors), "recall=",
+        ),
+        (
+          lambda: RLocator(8, 8, None, L_MIN_COPY),
+          train_r.eval_r, train_r.validate_r, self.n_pos, "end_exact=",
+        ),
       )
-      for cls, evaluate, validate_case, used, token in cases:
-        with self.subTest(cls=cls.__name__):
-          locator = cls(**DIMS)
+      for make_loc, evaluate, validate_case, used, token in cases:
+        with self.subTest(token=token):
+          locator = make_loc()
           counts = evaluate(locator, [(LOCATOR_ROW, path)], 32)["data"]
           self.assertEqual(counts["anchors"], used)
           self.assertGreater(counts["loss"], 0.)
@@ -180,7 +197,7 @@ class TinyBackbone(nn.Module):
     super().__init__()
     self.embedding = nn.Embedding(10, 8)
 
-  def model(self, positions, ids, cache):
+  def model(self, positions, ids, cache, hidden_layers, batch_ctx):
     return self.embedding(ids)
 
 class MultiTurnCopyGenTest(unittest.TestCase):
@@ -208,7 +225,7 @@ class MultiTurnCopyGenTest(unittest.TestCase):
   def test_loss_masks_prompt_and_out_of_range_targets(self):
     torch.manual_seed(42)
     backbone = TinyBackbone()
-    heads = CopyGenHeads(8, dropout=0.0)
+    heads = CopyGenHeads(8, 0.0)
     ids, p_len, matched, lengths, gen_mask = self.example
     matched, lengths = matched.copy(), lengths.copy()
     for i in range(2, 8):
@@ -240,7 +257,7 @@ class MultiTurnCopyGenTest(unittest.TestCase):
 
   def test_validation_is_deterministic_and_uses_the_weighted_loss(self):
     backbone = TinyBackbone()
-    heads = CopyGenHeads(8)
+    heads = CopyGenHeads(8, 0.1)
     examples = [self.example, training_example(self.row["turns"][0])]
     with torch.no_grad():
       heads.eval()

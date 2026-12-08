@@ -5,8 +5,8 @@ from torch import nn
 import torch.nn.functional as F
 
 from ..model.mlp import GatedMLP
-from ..model.norm import RMSNorm
-from ..ops.rope import apply_interleaved_rope
+from ..model.norm import RMS_NORM_EPS, RMSNorm
+from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 from .encoder import MIN_COPY, FeatureEncoder, Anchors
 from .hazard import (
   DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK,
@@ -19,21 +19,21 @@ class CausalAttnBlock(nn.Module):
     super().__init__()
     self.n_heads = n_heads
     self.head_dim = d // n_heads
-    self.norm = RMSNorm(d)
+    self.norm = RMSNorm(d, RMS_NORM_EPS)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.k_proj = nn.Linear(d, d, bias=False)
     self.v_proj = nn.Linear(d, d, bias=False)
     self.o_proj = nn.Linear(d, d, bias=False)
     self.ffn = GatedMLP(d, d * 2, d)
 
-  def forward(self, states, *, kv_cache=None, start_pos=0):
+  def forward(self, states, kv_cache, start_pos):
     b, s, d = states.shape
     h, hd = self.n_heads, self.head_dim
     x = self.norm(states)
     pos = torch.arange(start_pos, start_pos + s, device=states.device)
     pos = pos[None, :, None]
-    q = apply_interleaved_rope(self.q_proj(x).view(b, s, h, hd), pos)
-    k = apply_interleaved_rope(self.k_proj(x).view(b, s, h, hd), pos)
+    q = apply_interleaved_rope(self.q_proj(x).view(b, s, h, hd), pos, ROPE_BASE)
+    k = apply_interleaved_rope(self.k_proj(x).view(b, s, h, hd), pos, ROPE_BASE)
     v = self.v_proj(x).view(b, s, h, hd)
     q, k, v = (t.transpose(1, 2) for t in (q, k, v))
     if kv_cache is None:
@@ -60,9 +60,8 @@ class CausalAttnRLocator(FeatureEncoder):
   end_cost_ratio = 0.0023
 
   def __init__(
-    self, d_model=5120, d=512, min_copy=MIN_COPY, max_scan=DEFAULT_MAX_SCAN,
-    max_train_len=MAX_TRAIN_LEN, scan_chunk=SCAN_CHUNK,
-    early_stop_eps=EARLY_STOP_EPS, n_heads=8,
+    self, d_model, d, min_copy, max_scan, max_train_len, scan_chunk,
+    early_stop_eps, n_heads,
   ):
     super().__init__(d_model, d)
     while n_heads > 1 and (d % n_heads or (d // n_heads) % 2):
@@ -89,17 +88,17 @@ class CausalAttnRLocator(FeatureEncoder):
   def new_session(self, prompt_ids, max_new_tokens):
     return HazardRSession(self, prompt_ids, max_new_tokens)
 
-  def forward_logits(self, x, visible, left, m, *, q=None):
+  def forward_logits(self, x, visible, left, m, q):
     if not len(visible):
       return x.new_empty((0, 0))
     q = x[visible - 1] if q is None else q
     states = build_causal_batch(x, visible, left, m, q, self.x_eos)
-    out, _ = self.block(states)
+    out, _ = self.block(states, None, 0)
     s_tok = out[:, 1:]
     q_exp = q.to(s_tok.dtype)[:, None].expand_as(s_tok)
     return self.stop_head(torch.cat((s_tok, q_exp), dim=-1)).squeeze(-1)
 
-  def loss(self, x, anchors, *, q=None):
+  def loss(self, x, anchors, q):
     batch = Anchors(x, anchors)
     visible, left, right = batch.ends()
     if not len(left):
@@ -108,21 +107,19 @@ class CausalAttnRLocator(FeatureEncoder):
       if not batch.positive.all():
         q = q[batch.positive]
     m = (right - left).clamp_max(self.max_train_len)
-    logits = self.forward_logits(x, visible, left, m, q=q)
+    logits = self.forward_logits(x, visible, left, m, q)
     return {"end": hazard_loss(logits, visible, left, right, self.min_copy, m)}
 
-  def predict_end(
-    self, x, visible, left, *, cache=None, q=None, max_scan=None,
-  ):
+  def predict_end(self, x, visible, left, cache, q, max_scan):
     if not len(visible):
       return x.new_empty((0,), dtype=torch.long)
     cap = self.max_scan if max_scan is None else max_scan
     m = (visible - left).clamp_max(cap)
-    logits = self.forward_logits(x, visible, left, m, q=q)
+    logits = self.forward_logits(x, visible, left, m, q)
     return hazard_predict(logits, left, m, self.min_copy, self.end_cost_ratio)
 
   @torch.no_grad()
-  def locate(self, x, left, *, cache=None, q=None, max_scan=None):
+  def locate(self, x, left, cache, q, max_scan):
     v = len(x)
     cap = self.max_scan if max_scan is None else max_scan
     m = min(v - left, cap)
@@ -135,9 +132,7 @@ class CausalAttnRLocator(FeatureEncoder):
       block = src[start:end][None]
       if start == 0:
         block = torch.cat((q_vec[None], block), dim=1)
-      out, kv = self.block(
-        block, kv_cache=kv, start_pos=start + 1 if start else 0,
-      )
+      out, kv = self.block(block, kv, start + 1 if start else 0)
       feat = out[:, 1:] if start == 0 else out
       q_exp = q_vec.to(feat.dtype)[None].expand_as(feat)
       scores = self.stop_head(torch.cat((feat, q_exp), dim=-1)).squeeze(-1)

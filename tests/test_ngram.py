@@ -39,7 +39,7 @@ class NGramDrafterTest(unittest.TestCase):
   def setUp(self):
     params = Mock()
     params.runtime.max_gen_tokens = 8
-    self.seq = Sequence(PROMPT, max_gen_tokens=8, params=None)
+    self.seq = Sequence(PROMPT, 8, params)
     self.block_manager = Mock()
     self.block_manager.can_append.return_value = True
 
