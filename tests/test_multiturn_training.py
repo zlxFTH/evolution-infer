@@ -198,7 +198,7 @@ class TinyBackbone(nn.Module):
     self.embedding = nn.Embedding(10, 8)
 
   def model(self, positions, ids, cache, hidden_layers, batch_ctx):
-    return self.embedding(ids)
+    return self.embedding(ids), ()
 
 class MultiTurnCopyGenTest(unittest.TestCase):
   def setUp(self):

@@ -189,7 +189,7 @@ class LLMEngine:
     if self.mix_drafter is not None:
       self.mix_drafter.commit(seq, by_layer, start, end)
 
-  def _forward(self, seqs, is_prefill, logits_to_keep):
+  def _forward(self, seqs, is_prefill, last_only):
     layers = []
     if self.copy_mode == 'copy_locator':
       layers.extend(self.copy_drafter.hidden_layers)
@@ -198,23 +198,14 @@ class LLMEngine:
     if self.mix_drafter is not None:
       layers.extend(self.mix_drafter.hidden_layers)
     layers = tuple(dict.fromkeys(layers))
-    need_hidden = self.copy_mode == 'copygen'
     positions, ids, ctx = self._pack(seqs, is_prefill)
-    out = self.model(
-      positions, ids, self.cache, need_hidden, logits_to_keep, layers, ctx,
+    logits, hidden, selected = self.model(
+      positions, ids, self.cache, last_only, layers, ctx,
     )
-    if not layers:
-      logits, hidden = out if need_hidden else (out, None)
-      selected = ()
-    elif need_hidden:
-      logits, hidden, selected = out
-    else:
-      logits, selected = out
-      hidden = None
     return logits, hidden, dict(zip(layers, selected)), ctx
 
   def _prefill(self, seqs):
-    logits, hidden, by_layer, ctx = self._forward(seqs, True, 1)
+    logits, hidden, by_layer, ctx = self._forward(seqs, True, True)
     tokens = []
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
@@ -231,7 +222,7 @@ class LLMEngine:
     snap = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
     logits, hidden, by_layer, ctx = self._forward(
-      seqs, False, 0 if self.has_drafter else 1,
+      seqs, False, not self.has_drafter,
     )
     emitted, replay = [], []
     for i, seq in enumerate(seqs):
@@ -255,7 +246,7 @@ class LLMEngine:
       self.cache.restore_gdn(
         replay_ids, tuple(s[:, indices] for s in snap),
       )
-      _, hidden, by_layer, ctx = self._forward(replay, False, 1)
+      _, hidden, by_layer, ctx = self._forward(replay, False, True)
       for seq, end in zip(replay, ctx.q_offsets[1:]):
         start = end - seq.num_scheduled_tokens
         self._commit_drafters(seq, hidden, by_layer, start, end)

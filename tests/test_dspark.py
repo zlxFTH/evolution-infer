@@ -120,29 +120,26 @@ class EngineTest(unittest.TestCase):
       engine.add_request(prompt, engine.params.runtime.max_gen_tokens)
     seqs, is_prefill = engine.scheduler.schedule()
 
-    def forward(return_hidden, logits_to_keep, hidden_layers):
+    def forward(last_only, hidden_layers):
       positions, ids, ctx = engine._pack(seqs, is_prefill)
       return self.model(
-        positions, ids, engine.cache, return_hidden, logits_to_keep,
-        hidden_layers, ctx,
+        positions, ids, engine.cache, last_only, hidden_layers, ctx,
       )
 
     layers = (3, 0)
-    full, selected = forward(False, 0, layers)
-    last, hiddens = forward(False, 1, layers)
-    logits, hidden, both = forward(True, 1, layers)
+    full, hidden, selected = forward(False, layers)
+    last, hidden_last, hiddens = forward(True, layers)
     packed_len = sum(map(len, self.prompts))
     self.assertEqual(full.shape, (packed_len, self.drafter.cfg.vocab_size))
     self.assertEqual(hidden.shape, (packed_len, self.drafter.cfg.hidden_size))
     torch.testing.assert_close(last, full[[4, 6, 10]])
-    torch.testing.assert_close(logits, last, rtol=0, atol=0)
+    torch.testing.assert_close(hidden_last, hidden, rtol=0, atol=0)
     torch.testing.assert_close(selected, hiddens, rtol=0, atol=0)
-    torch.testing.assert_close(both, selected, rtol=0, atol=0)
     start = 0
     for prompt in self.prompts:
-      _, single = self.model(
+      _, _, single = self.model(
         torch.arange(len(prompt)), torch.tensor(prompt), None,
-        False, 0, layers, None,
+        False, layers, None,
       )
       packed = tuple(h[start:start + len(prompt)] for h in selected)
       torch.testing.assert_close(packed, single)
@@ -167,9 +164,9 @@ class EngineTest(unittest.TestCase):
     ):
       self.assertEqual(engine.step(), [])
     self.assertEqual([
-      (c.args[6].q_lens, c.args[4])
+      (c.args[5].q_lens, c.args[3])
       for c in forward.call_args_list
-    ], [([3, 5, 1], 0), ([2], 1)])
+    ], [([3, 5, 1], False), ([2], True)])
     restore.assert_called_once()
     self.assertEqual(restore.call_args.args[0], [seqs[1].gdn_id])
     self.assertEqual([s.num_gen_tokens for s in seqs], [4, 3, 2])

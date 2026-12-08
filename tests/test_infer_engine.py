@@ -95,8 +95,8 @@ class InferEngineTest(unittest.TestCase):
     with torch.inference_mode():
       for _ in range(count):
         positions = torch.arange(len(ids))
-        logits = self.model(
-          positions, torch.tensor(ids), None, False, 0, (), None,
+        logits, _, _ = self.model(
+          positions, torch.tensor(ids), None, False, (), None,
         )
         token = logits[-1].argmax().item()
         ids.append(token)
@@ -128,14 +128,10 @@ class InferEngineTest(unittest.TestCase):
 
     forward = self.model.forward
 
-    def record(
-      positions, ids, cache, return_hidden, logits_to_keep, hidden_layers,
-      batch_ctx,
-    ):
+    def record(positions, ids, cache, last_only, hidden_layers, batch_ctx):
       batches.append((batch_ctx.is_prefill, batch_ctx.q_lens))
       return forward(
-        positions, ids, cache, return_hidden, logits_to_keep, hidden_layers,
-        batch_ctx,
+        positions, ids, cache, last_only, hidden_layers, batch_ctx,
       )
 
     with patch.object(self.model, "forward", side_effect=record):

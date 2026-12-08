@@ -53,7 +53,7 @@ def train_loss(backbone, heads, example, device="cuda"):
   tokens = torch.tensor(ids, dtype=torch.long, device=device)
   positions = torch.arange(tokens.numel(), device=device)
   with torch.no_grad():
-    hidden = backbone.model(positions, tokens, None, (), None)
+    hidden, _ = backbone.model(positions, tokens, None, (), None)
 
   # The hidden state at t - 1 predicts the token at t.
   start, skip = max(p_len - 1, 0), max(1 - p_len, 0)
