@@ -8,11 +8,9 @@ class Runtime:
   max_gen_tokens: int          = 16384
   max_tot_tokens: int          = 16384
   dtype         : torch.dtype  = torch.bfloat16
-  temperature   : float        = 0.0
 
   def __post_init__(self):
     self.device = torch.device(self.device)
-    assert self.temperature >= 0.0
 
 @dataclass
 class Scheduler:
@@ -64,9 +62,9 @@ class Model:
   linear_num_v_heads : int   = 48
   linear_head_dim    : int   = 128
   block              : int   = 4
-  vocab_size         : int   = 248320
-  eos_token_id       : int   = 248044
-  num_hidden_layers  : int   = 64
+  vocab_size         : int                   = 248320
+  eos_token_id       : int | tuple[int, ...] = (248046, 248044)
+  num_hidden_layers  : int                   = 64
 
   @property
   def qk_dim(self):
@@ -91,6 +89,10 @@ class Model:
   @property
   def recur_shape(self):
     return (self.linear_num_v_heads, self.linear_head_dim, self.linear_head_dim)
+
+  def is_eos(self, tok):
+    eos = self.eos_token_id
+    return tok in eos if isinstance(eos, tuple) else tok == eos
 
 @dataclass
 class Params:

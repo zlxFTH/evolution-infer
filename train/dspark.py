@@ -109,7 +109,7 @@ def calibrate_sts(target, drafter, examples, rng, num_anchors):
       h = drafter.backbone.forward_train_seq(
         selected, drafter.tok_emb(anchor_toks), anchors,
       )
-      picks, m, _ = drafter.rollout(h, anchor_toks, target.lm_head, 0.0)
+      picks, m = drafter.rollout(h, anchor_toks, target.lm_head)
       all_logits.append(drafter.conf_head.logits(h, m))
     all_accepts.append((picks == target_logits.argmax(dim=-1)).float())
   temps = fit_sts_temperatures(

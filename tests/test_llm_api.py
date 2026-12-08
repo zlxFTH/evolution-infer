@@ -161,8 +161,8 @@ class LLMTest(unittest.TestCase):
           self.assertEqual(llm.generate(prompts), expected)
           self.assertEqual(llm.generate(prompts[:1]), expected[:1])
 
-  def fake_propose(self, drafts, with_probs=False):
-    def propose(seqs, budget, block_manager, *_):
+  def fake_propose(self, drafts):
+    def propose(seqs, budget, block_manager):
       extras = {}
       for seq in seqs:
         extra = drafts.get(seq.seq_id, ())
@@ -171,8 +171,6 @@ class LLMTest(unittest.TestCase):
         )
         if reserved:
           extras[seq.seq_id] = reserved
-      if with_probs:
-        return extras, {}, budget
       return extras, budget
 
     return propose
@@ -255,7 +253,7 @@ class LLMTest(unittest.TestCase):
       ))
       draft = stack.enter_context(patch.object(
         self.dspark_model, "draft",
-        return_value=(ds_drafts, confidence, None),
+        return_value=(ds_drafts, confidence),
       ))
       stack.enter_context(patch.object(
         engine.copy_drafter, "propose",
@@ -293,7 +291,7 @@ class LLMTest(unittest.TestCase):
       patch.object(engine.cache, "restore_gdn",
                    wraps=engine.cache.restore_gdn) as restore,
       patch.object(engine.mix_drafter, "propose",
-                   side_effect=self.fake_propose(drafts, with_probs=True)),
+                   side_effect=self.fake_propose(drafts)),
     ):
       engine.step()
       restore.assert_called_once()

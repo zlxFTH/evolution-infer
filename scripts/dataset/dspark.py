@@ -17,6 +17,7 @@ MODEL = str(ROOT / "model/qwen")
 DATA_PATH = ROOT / "data/open_perfectblend/open_perfectblend.jsonl"
 OUT_DIR = ROOT / "dataset/dspark"
 MAX_PROMPT_TOKENS = 8192
+SAMPLE_TEMPS = (0.6, 0.7, 0.8)
 SEED = 1120
 
 def msg_len(row):
@@ -110,7 +111,9 @@ def sample_split(by_src, n, split, tok, rng, max_prompt_tokens):
     for i in range(k):
       lo = i * m // k
       hi = max(lo + 1, (i + 1) * m // k)
-      thinking = len(jobs) % 2 == 0
+      idx = len(jobs)
+      thinking = idx % 2 == 0
+      temp = 0.0 if (idx // 2) % 2 == 0 else rng.choice(SAMPLE_TEMPS)
       built = None
       picked = None
       for _ in range(min(16, hi - lo)):
@@ -132,6 +135,7 @@ def sample_split(by_src, n, split, tok, rng, max_prompt_tokens):
         "prompt": prompt,
         "prompt_ids": prompt_ids,
         "thinking": thinking,
+        "temperature": temp,
       })
   return jobs
 
@@ -151,6 +155,7 @@ def make_example(job, text, tok, finished=True):
     "source": job["source"],
     "prompt": job["prompt"],
     "thinking": thinking,
+    "temperature": job["temperature"],
     "cot": cot_str,
     "output": out_str,
     "prompt_ids": job["prompt_ids"],
@@ -200,10 +205,11 @@ def main():
   )
   sps = [
     SamplingParams(
-      temperature=0.0,
+      temperature=j["temperature"],
+      seed=args.seed + i,
       max_tokens=args.max_tot_tokens - len(j["prompt_ids"]),
     )
-    for j in jobs
+    for i, j in enumerate(jobs)
   ]
   outputs = llm.generate([j["prompt"] for j in jobs], sps)
 

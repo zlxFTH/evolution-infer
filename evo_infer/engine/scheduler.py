@@ -69,7 +69,7 @@ class Scheduler:
       assert tok is not None
       seq.append_token(tok)
       if (
-        tok == self.params.model.eos_token_id
+        self.params.model.is_eos(tok)
         or seq.num_gen_tokens >= seq.max_gen_tokens
       ):
         seq.status = SequenceStatus.FINISHED

@@ -111,9 +111,7 @@ def _pad_ctx_kvs(sessions, seqs):
   anchors = torch.tensor([seq.token_ids[-1] for seq in seqs], device=device)
   return padded, ctx_lens, anchors
 
-def _pick_multi_branch(
-  mix, state, row, seq, sess, cands, max_len, device, temperature,
-):
+def _pick_multi_branch(mix, state, row, seq, sess, cands, max_len, device):
   cfg = mix.cfg
   prefix = state.trusted_prefix(row, cfg.trusted_survival)
   if prefix:
@@ -128,7 +126,7 @@ def _pick_multi_branch(
     row, max_len, cfg.verify_cost_ratio, cfg.replay_cost,
   )
   if not top:
-    return ds_tokens, False
+    return ds_tokens
   if len(top) == 1:
     l_star, agree = top[0][0], None
   else:
@@ -143,7 +141,7 @@ def _pick_multi_branch(
         [seq.token_ids[pos + 1 : pos + 1 + steps] for pos, _ in top],
         device=device, dtype=torch.long,
       )
-      scores = mix.draft.score_candidates(state, row, cand_toks, temperature)
+      scores = mix.draft.score_candidates(state, row, cand_toks)
       probs = (fine_logits + scores).softmax(dim=0)
     else:
       probs = fine_logits.softmax(dim=0)
@@ -155,14 +153,12 @@ def _pick_multi_branch(
     )
   copy_d, copy_util = sess.locate_utility(l_star, p_copy, agree, max_len)
   if copy_d >= cfg.min_copy - 1 and copy_util >= ds_util:
-    return list(seq.token_ids[l_star + 1 : l_star + 1 + copy_d]), True
-  return ds_tokens, False
+    return list(seq.token_ids[l_star + 1 : l_star + 1 + copy_d])
+  return ds_tokens
 
-def propose_mix(
-  mix, lm_head, sessions, seqs, budget, block_manager, reserve, temperature,
-):
+def propose_mix(mix, lm_head, sessions, seqs, budget, block_manager, reserve):
   cfg = mix.cfg
-  extras, draft_probs = {}, {}
+  extras = {}
   need_draft = []
   cand_map = {}
   for seq in seqs:
@@ -192,11 +188,9 @@ def propose_mix(
     cand_map[seq.seq_id] = cands
     need_draft.append(seq)
   if not need_draft or budget <= 0:
-    return extras, draft_probs, budget
+    return extras, budget
   padded, ctx_lens, anchors = _pad_ctx_kvs(sessions, need_draft)
-  state = mix.draft.forward_draft(
-    padded, ctx_lens, anchors, lm_head, temperature,
-  )
+  state = mix.draft.forward_draft(padded, ctx_lens, anchors, lm_head)
   device = anchors.device
   for row, seq in enumerate(need_draft):
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
@@ -204,18 +198,14 @@ def propose_mix(
       break
     cands = cand_map[seq.seq_id]
     if len(cands) >= 2:
-      draft, is_copy = _pick_multi_branch(
+      draft = _pick_multi_branch(
         mix, state, row, seq, sessions[seq.seq_id], cands, max_len, device,
-        temperature,
       )
     else:
       draft, _ = state.best_draft(
         row, max_len, cfg.verify_cost_ratio, cfg.replay_cost,
       )
-      is_copy = False
     extra, budget = reserve(seq, draft, budget, block_manager)
     if extra:
       extras[seq.seq_id] = extra
-      if not is_copy and state.probs is not None:
-        draft_probs[seq.seq_id] = state.probs[row, :len(extra)]
-  return extras, draft_probs, budget
+  return extras, budget

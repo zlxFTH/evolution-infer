@@ -13,7 +13,6 @@ from ..common.encoder import (
   HIDDEN_LAYERS, MIN_COPY, FeatureEncoder, HiddenFusion,
 )
 from ..common.hazard import chunk_survival, slice_source
-from ..engine.sampling import sample_tokens
 from ..model.mlp import GatedMLP
 from ..model.norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
@@ -51,7 +50,6 @@ class DraftState:
   conf: torch.Tensor
   h: torch.Tensor
   base_logits: torch.Tensor
-  probs: torch.Tensor | None
 
   def trusted_prefix(self, row, min_survival):
     surv = self.conf[row].float().cumprod(0)
@@ -117,9 +115,7 @@ class MixDraft(nn.Module):
     return self.backbone.encode_context(hiddens, positions)
 
   @torch.inference_mode()
-  def forward_draft(
-    self, ctx_kvs, ctx_lens, anchor_tokens, lm_head, temperature,
-  ):
+  def forward_draft(self, ctx_kvs, ctx_lens, anchor_tokens, lm_head):
     b = anchor_tokens.size(0)
     c_max = ctx_kvs[0][0].size(1)
     if b > 1 and (ctx_lens != c_max).any():
@@ -134,14 +130,12 @@ class MixDraft(nn.Module):
     )
     base_logits = lm_head(self.to_target(h))
     prev_tok, state = anchor_tokens, None
-    tokens, m_steps, p_steps = [], [], []
+    tokens, m_steps = [], []
     for k in range(self.cfg.block_size):
       bias, m_k, state = self.markov.step(h[:, k], prev_tok, state)
-      prev_tok, step_p = sample_tokens(base_logits[:, k] + bias, temperature)
+      prev_tok = (base_logits[:, k] + bias).argmax(dim=-1)
       tokens.append(prev_tok)
       m_steps.append(m_k)
-      if step_p is not None:
-        p_steps.append(step_p)
     m = torch.stack(m_steps, dim=1)
     return DraftState(
       anchors=anchor_tokens,
@@ -149,23 +143,18 @@ class MixDraft(nn.Module):
       conf=self.conf_head(h, m, True),
       h=h,
       base_logits=base_logits,
-      probs=torch.stack(p_steps, dim=1) if p_steps else None,
     )
 
   @torch.inference_mode()
-  def score_candidates(self, state, row, cand_tokens, temperature):
+  def score_candidates(self, state, row, cand_tokens):
     steps = cand_tokens.size(1)
     m_cands = cand_tokens.size(0)
     h = state.h[row:row + 1, :steps].expand(m_cands, -1, -1)
     anchor = state.anchors[row].view(1, 1).expand(m_cands, 1)
     prev_tokens = torch.cat((anchor, cand_tokens[:, :-1]), dim=1)
     m = self.markov.features(h, prev_tokens)
-    logits = (
-      state.base_logits[row:row + 1, :steps] + self.markov.w2(m)
-    ).float()
-    if temperature > 0.0:
-      logits = (logits - logits.amax(dim=-1, keepdim=True)) / temperature
-    log_probs = logits.log_softmax(dim=-1)
+    logits = state.base_logits[row:row + 1, :steps] + self.markov.w2(m)
+    log_probs = logits.float().log_softmax(dim=-1)
     return log_probs.gather(-1, cand_tokens.unsqueeze(-1)).squeeze(-1).sum(1)
 
 class MixStart(FeatureEncoder):

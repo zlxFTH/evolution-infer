@@ -5,7 +5,6 @@ from torch import nn
 
 from ..common.blocks import ConfidenceHead, DraftBlock, LowRankMarkovHead
 from ..common.encoder import HIDDEN_LAYERS, HiddenFusion
-from ..engine.sampling import sample_tokens
 
 @dataclass(slots=True)
 class DSparkConfig:
@@ -100,22 +99,19 @@ class DSparkModel(nn.Module):
     logits = base_logits + self.markov.w2(m)
     return logits, self.conf_head(h, m, False)
 
-  def rollout(self, h, anchor_tokens, lm_head, temperature):
+  def rollout(self, h, anchor_tokens, lm_head):
     base_logits = lm_head(self.to_target(h))
     prev_tok, state = anchor_tokens, None
-    tokens, m_steps, p_steps = [], [], []
+    tokens, m_steps = [], []
     for k in range(self.cfg.block_size):
       bias, m_k, state = self.markov.step(h[:, k], prev_tok, state)
-      prev_tok, step_p = sample_tokens(base_logits[:, k] + bias, temperature)
+      prev_tok = (base_logits[:, k] + bias).argmax(dim=-1)
       tokens.append(prev_tok)
       m_steps.append(m_k)
-      if step_p is not None:
-        p_steps.append(step_p)
-    probs = torch.stack(p_steps, dim=1) if p_steps else None
-    return torch.stack(tokens, dim=1), torch.stack(m_steps, dim=1), probs
+    return torch.stack(tokens, dim=1), torch.stack(m_steps, dim=1)
 
   @torch.inference_mode()
-  def draft(self, ctx_kvs, ctx_lens, anchor_tokens, lm_head, temperature):
+  def draft(self, ctx_kvs, ctx_lens, anchor_tokens, lm_head):
     b = anchor_tokens.size(0)
     c_max = ctx_kvs[0][0].size(1)
     if b > 1 and (ctx_lens != c_max).any():
@@ -128,5 +124,5 @@ class DSparkModel(nn.Module):
     h = self.backbone.forward_blocks(
       self.tok_emb(anchor_tokens), ctx_lens, ctx_kvs, attn_mask,
     )
-    tokens, m, probs = self.rollout(h, anchor_tokens, lm_head, temperature)
-    return tokens.tolist(), self.conf_head(h, m, True), probs
+    tokens, m = self.rollout(h, anchor_tokens, lm_head)
+    return tokens.tolist(), self.conf_head(h, m, True)
