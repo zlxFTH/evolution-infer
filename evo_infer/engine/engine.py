@@ -4,7 +4,7 @@ from ..cache.cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..copygen import CopyGenHeads
 from ..copygen.heads import DEFAULT_DROPOUT
-from ..dspark import DSparkConfig, DSparkModel, verify_draft
+from ..dspark import DSparkConfig, DSparkModel
 from ..l_locator import (
   COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
@@ -17,6 +17,7 @@ from ..r_locator import (
 from .drafter import (
   CopyGenDrafter, CopyLocatorDrafter, DSparkDrafter, MixDrafter, NGramDrafter,
 )
+from .sampling import sample_token, verify_draft
 from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
 
@@ -203,18 +204,20 @@ class LLMEngine:
 
   def _prefill(self, seqs):
     logits, hidden, selected, ctx = self._forward(seqs, True, True)
+    temp = self.params.runtime.temperature
     tokens = []
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
       self._commit_drafters(seq, hidden, selected, start, end)
       done = ctx.kv_lens[i]
       tokens.append(
-        logits[i].argmax().item() if done == seq.num_tokens else None,
+        sample_token(logits[i], temp) if done == seq.num_tokens else None,
       )
     self.scheduler.postprocess(seqs, tokens, True)
 
   def _decode(self, seqs):
-    extras = self._propose(seqs)
+    temp = self.params.runtime.temperature
+    extras, draft_probs = self._propose(seqs)
     gdn_ids = [seq.gdn_id for seq in seqs if seq.num_scheduled_tokens > 1]
     snap = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
@@ -225,7 +228,9 @@ class LLMEngine:
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
       extra = extras.get(seq.seq_id, ())
-      output, accepted = verify_draft(logits[start:end], extra)
+      output, accepted = verify_draft(
+        logits[start:end], extra, draft_probs.get(seq.seq_id), temp,
+      )
       emitted.append(output)
       seq.num_scheduled_tokens = accepted + 1
       if accepted == len(extra):
@@ -236,7 +241,7 @@ class LLMEngine:
         del seq.token_ids[seq.num_cached_tokens + accepted + 1:]
         replay.append(seq)
     # Release verification logits before projecting the replay batch.
-    del logits, hidden, selected
+    del logits, hidden, selected, draft_probs
     if replay:
       replay_ids = [seq.gdn_id for seq in replay]
       indices = [gdn_index[gdn_id] for gdn_id in replay_ids]
@@ -250,11 +255,14 @@ class LLMEngine:
     self._commit(seqs, emitted)
 
   def _propose(self, seqs):
-    extras = {}
+    extras, draft_probs = {}, {}
+    temp = self.params.runtime.temperature
     budget = self.params.scheduler.max_num_batched_tokens - len(seqs)
     if self.mix_drafter is not None:
-      extras, _ = self.mix_drafter.propose(seqs, budget, self.block_manager)
-      return extras
+      extras, draft_probs, _ = self.mix_drafter.propose(
+        seqs, budget, self.block_manager, temp,
+      )
+      return extras, draft_probs
     if self.copy_drafter is not None:
       found, budget = self.copy_drafter.propose(
         seqs, budget, self.block_manager,
@@ -263,11 +271,12 @@ class LLMEngine:
     if self.dspark_drafter is not None:
       rest = [seq for seq in seqs if seq.seq_id not in extras]
       if rest:
-        found, budget = self.dspark_drafter.propose(
-          rest, budget, self.block_manager,
+        found, probs, budget = self.dspark_drafter.propose(
+          rest, budget, self.block_manager, temp,
         )
         extras.update(found)
-    return extras
+        draft_probs.update(probs)
+    return extras, draft_probs
 
   def _commit(self, seqs, emitted):
     final_tokens = []

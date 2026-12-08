@@ -55,10 +55,10 @@ class SchedulerTest(unittest.TestCase):
 class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
     logits = torch.eye(3)
-    self.assertEqual(verify_draft(logits, [0, 1]), ([0, 1, 2], 2))
-    self.assertEqual(verify_draft(logits, [0, 2]), ([0, 1], 1))
-    self.assertEqual(verify_draft(logits, [1, 2]), ([0], 0))
-    self.assertEqual(verify_draft(logits, []), ([0], 0))
+    self.assertEqual(verify_draft(logits, [0, 1], None, 0.0), ([0, 1, 2], 2))
+    self.assertEqual(verify_draft(logits, [0, 2], None, 0.0), ([0, 1], 1))
+    self.assertEqual(verify_draft(logits, [1, 2], None, 0.0), ([0], 0))
+    self.assertEqual(verify_draft(logits, [], None, 0.0), ([0], 0))
 
 class EngineTest(unittest.TestCase):
   prompts = [[1, 2, 3, 4, 5], [6, 3], [8, 7, 5, 3]]
@@ -163,7 +163,9 @@ class EngineTest(unittest.TestCase):
     drafts[1][1] = (drafts[1][1] + 1) % self.drafter.cfg.vocab_size
     confidence = torch.tensor([[1, 1, 0.01, 1], [1, 1, 1, 1], [0.01, 1, 1, 1]])
     with (
-      patch.object(self.drafter, "draft", return_value=(drafts, confidence)),
+      patch.object(
+        self.drafter, "draft", return_value=(drafts, confidence, None),
+      ),
       patch.object(self.model, "forward", wraps=self.model.forward) as forward,
       patch.object(
         engine.cache, "restore_gdn", wraps=engine.cache.restore_gdn,
@@ -203,7 +205,7 @@ class EngineTest(unittest.TestCase):
     outputs = dict(zip(seqs, full))
     drafts = [outputs[seq][1:5] for seq in engine.scheduler.running]
     n = len(drafts)
-    result = drafts, torch.ones(n, self.drafter.cfg.block_size)
+    result = drafts, torch.ones(n, self.drafter.cfg.block_size), None
     with patch.object(self.drafter, "draft", return_value=result):
       self.assertIn(seqs[0], engine.step())
     self.assertEqual(
@@ -269,9 +271,10 @@ class ModelTest(unittest.TestCase):
           )
           for l in range(cfg.num_layers)
         )
-        tokens, confidence = drafter.draft(
-          padded, anchors, anchor_toks, lm_head,
+        tokens, confidence, probs = drafter.draft(
+          padded, anchors, anchor_toks, lm_head, 0.0,
         )
+        self.assertIsNone(probs)
         logits, expected_conf = drafter.forward_train(
           prefix, anchors, anchor_toks, torch.tensor(tokens), lm_head,
         )

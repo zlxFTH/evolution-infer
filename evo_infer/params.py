@@ -8,9 +8,11 @@ class Runtime:
   max_gen_tokens: int          = 16384
   max_tot_tokens: int          = 16384
   dtype         : torch.dtype  = torch.bfloat16
+  temperature   : float        = 0.0
 
   def __post_init__(self):
     self.device = torch.device(self.device)
+    assert self.temperature >= 0.0
 
 @dataclass
 class Scheduler:

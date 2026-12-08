@@ -101,8 +101,9 @@ class MixTest(unittest.TestCase):
       ),
       patch.object(self.mix.end, "locate_utility", return_value=(5, 4.0)),
     ):
-      extras, _ = propose_mix(
+      extras, _, _ = propose_mix(
         self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 32, bm, _reserve,
+        0.0,
       )
     fwd.assert_not_called()
     self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5])
@@ -129,8 +130,9 @@ class MixTest(unittest.TestCase):
       ),
       patch.object(self.mix.end.stop_head, "forward", side_effect=stop_at_90),
     ):
-      extras, _ = propose_mix(
+      extras, _, _ = propose_mix(
         self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 120, bm, _reserve,
+        0.0,
       )
     self.assertEqual(len(extras[seq.seq_id]), 90)
     self.assertEqual(extras[seq.seq_id], span)
@@ -152,8 +154,9 @@ class MixTest(unittest.TestCase):
       patch.object(self.mix.end.stop_head, "forward",
                    side_effect=lambda f: f.new_full((f.size(0), 1), -10.0)),
     ):
-      extras, _ = propose_mix(
+      extras, _, _ = propose_mix(
         self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 32, bm, _reserve,
+        0.0,
       )
     self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5, 6])
 
@@ -166,6 +169,7 @@ class MixTest(unittest.TestCase):
                       wraps=self.mix.draft.forward_draft) as fwd:
       propose_mix(
         self.mix, self.lm_head, {seq.seq_id: sess}, [seq], 16, bm, _reserve,
+        0.0,
       )
     fwd.assert_called_once()
 

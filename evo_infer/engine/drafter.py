@@ -178,7 +178,7 @@ class DSparkDrafter:
       cur[i] = (torch.cat((k_old, k_new), dim=0),
                 torch.cat((v_old, v_new), dim=0))
 
-  def propose(self, seqs, budget, block_manager):
+  def propose(self, seqs, budget, block_manager, temperature):
     ctx_kvs = [self.ctx_kvs[seq.seq_id] for seq in seqs]
     lens = [kv[0][0].size(0) for kv in ctx_kvs]
     c_max = max(lens)
@@ -196,21 +196,23 @@ class DSparkDrafter:
     tokens = torch.tensor(
       [seq.token_ids[-1] for seq in seqs], device=self.device,
     )
-    drafts, conf_probs = self.model.draft(
-      padded_kvs, ctx_lens, tokens, self.lm_head,
+    drafts, conf_probs, probs = self.model.draft(
+      padded_kvs, ctx_lens, tokens, self.lm_head, temperature,
     )
     max_lens = [
       max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in seqs
     ]
     lengths = self.conf_scheduler.schedule(conf_probs, max_lens)
-    extras = {}
-    for seq, draft, length in zip(seqs, drafts, lengths):
+    extras, draft_probs = {}, {}
+    for row, (seq, draft, length) in enumerate(zip(seqs, drafts, lengths)):
       extra, budget = _reserve(
         seq, list(draft[:length]), budget, block_manager,
       )
       if extra:
         extras[seq.seq_id] = extra
-    return extras, budget
+        if probs is not None:
+          draft_probs[seq.seq_id] = probs[row, :len(extra)]
+    return extras, draft_probs, budget
 
   def prune(self, running):
     for seq_id in self.ctx_kvs.keys() - running:
@@ -237,10 +239,10 @@ class MixDrafter:
     hiddens = tuple(h[start:end] for h in selected)
     self.states[sid].commit(ids, hiddens, cached, self.device)
 
-  def propose(self, seqs, budget, block_manager):
+  def propose(self, seqs, budget, block_manager, temperature):
     return propose_mix(
       self.model, self.lm_head, self.states, seqs, budget,
-      block_manager, _reserve,
+      block_manager, _reserve, temperature,
     )
 
   def prune(self, running):
