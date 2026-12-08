@@ -11,13 +11,13 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.cache.block_manager import BlockManager, auto_num_blocks
-from evo_infer.cache.cache import PagedCache
+from evo_infer.cache.cache import PagedCache, single_ctx
 from evo_infer.ops.attention.kv_store import store_kvcache
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence, SequenceStatus
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
-  Cache as CacheParams, Model, Params, Runtime, Scheduler,
+  Cache as CacheParams, Model, Params, Runtime, Scheduler, Spec,
 )
 
 def model_cfg():
@@ -46,6 +46,7 @@ class InferEngineTest(unittest.TestCase):
       ),
       cache=CacheParams(block_size=block_size),
       model=cfg or self.model_cfg,
+      spec=Spec(hidden_layers=()),
     )
 
   def engine(self, *, num_blocks=16, max_num_seqs=3):
@@ -92,11 +93,16 @@ class InferEngineTest(unittest.TestCase):
   def reference(self, prompt, count, eos=None):
     ids = list(prompt)
     output = []
+    block_size = self.model.params.cache.block_size
     with torch.inference_mode():
       for _ in range(count):
-        positions = torch.arange(len(ids))
+        n = len(ids)
+        pages = (n + block_size - 1) // block_size
+        cache = PagedCache(pages, self.model.params)
+        cache.reset_gdn(0)
+        ctx = single_ctx(n, block_size, self.model.params.runtime.device)
         logits, _, _ = self.model(
-          positions, torch.tensor(ids), None, False, (), None,
+          torch.arange(n), torch.tensor(ids), cache, True, ctx,
         )
         token = logits[-1].argmax().item()
         ids.append(token)
@@ -128,11 +134,9 @@ class InferEngineTest(unittest.TestCase):
 
     forward = self.model.forward
 
-    def record(positions, ids, cache, last_only, hidden_layers, batch_ctx):
+    def record(positions, ids, cache, last_only, batch_ctx):
       batches.append((batch_ctx.is_prefill, batch_ctx.q_lens))
-      return forward(
-        positions, ids, cache, last_only, hidden_layers, batch_ctx,
-      )
+      return forward(positions, ids, cache, last_only, batch_ctx)
 
     with patch.object(self.model, "forward", side_effect=record):
       while not engine.scheduler.is_finished():

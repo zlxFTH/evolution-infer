@@ -102,6 +102,7 @@ class LLMEngine:
       cfg = DSparkConfig(
         hidden_size=self.params.model.hidden_size,
         vocab_size=self.params.model.vocab_size,
+        hidden_layers=spec.hidden_layers,
       )
       drafter = DSparkModel(cfg)
       if spec.dspark_ckpt is not None:
@@ -115,6 +116,7 @@ class LLMEngine:
         hidden_size=self.params.model.hidden_size,
         dim=spec.locator_dim,
         vocab_size=self.params.model.vocab_size,
+        hidden_layers=spec.hidden_layers,
         min_copy=spec.min_copy,
       )
       mix_mod = Mix(cfg)
@@ -177,39 +179,31 @@ class LLMEngine:
     )
     return tensor(positions), tensor(input_ids), ctx
 
-  def _commit_drafters(self, seq, final_hidden, by_layer, start, end):
+  def _commit_drafters(self, seq, final_hidden, selected, start, end):
     if self.copy_mode == 'copygen':
       self.copy_drafter.commit(seq, final_hidden[start:end])
     elif self.copy_mode == 'copy_locator':
-      self.copy_drafter.commit(seq, by_layer, start, end)
+      self.copy_drafter.commit(seq, selected, start, end)
     elif self.copy_mode == 'ngram':
       self.copy_drafter.commit(seq, start, end)
     if self.dspark_drafter is not None:
-      self.dspark_drafter.commit(seq, by_layer, start, end)
+      self.dspark_drafter.commit(seq, selected, start, end)
     if self.mix_drafter is not None:
-      self.mix_drafter.commit(seq, by_layer, start, end)
+      self.mix_drafter.commit(seq, selected, start, end)
 
   def _forward(self, seqs, is_prefill, last_only):
-    layers = []
-    if self.copy_mode == 'copy_locator':
-      layers.extend(self.copy_drafter.hidden_layers)
-    if self.dspark_drafter is not None:
-      layers.extend(self.dspark_drafter.hidden_layers)
-    if self.mix_drafter is not None:
-      layers.extend(self.mix_drafter.hidden_layers)
-    layers = tuple(dict.fromkeys(layers))
     positions, ids, ctx = self._pack(seqs, is_prefill)
     logits, hidden, selected = self.model(
-      positions, ids, self.cache, last_only, layers, ctx,
+      positions, ids, self.cache, last_only, ctx,
     )
-    return logits, hidden, dict(zip(layers, selected)), ctx
+    return logits, hidden, selected, ctx
 
   def _prefill(self, seqs):
-    logits, hidden, by_layer, ctx = self._forward(seqs, True, True)
+    logits, hidden, selected, ctx = self._forward(seqs, True, True)
     tokens = []
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
-      self._commit_drafters(seq, hidden, by_layer, start, end)
+      self._commit_drafters(seq, hidden, selected, start, end)
       done = ctx.kv_lens[i]
       tokens.append(
         logits[i].argmax().item() if done == seq.num_tokens else None,
@@ -221,7 +215,7 @@ class LLMEngine:
     gdn_ids = [seq.gdn_id for seq in seqs if seq.num_scheduled_tokens > 1]
     snap = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
-    logits, hidden, by_layer, ctx = self._forward(
+    logits, hidden, selected, ctx = self._forward(
       seqs, False, not self.has_drafter,
     )
     emitted, replay = [], []
@@ -233,23 +227,23 @@ class LLMEngine:
       seq.num_scheduled_tokens = accepted + 1
       if accepted == len(extra):
         self._commit_drafters(
-          seq, hidden, by_layer, start, start + accepted + 1,
+          seq, hidden, selected, start, start + accepted + 1,
         )
       else:
         del seq.token_ids[seq.num_cached_tokens + accepted + 1:]
         replay.append(seq)
     # Release verification logits before projecting the replay batch.
-    del logits, hidden, by_layer
+    del logits, hidden, selected
     if replay:
       replay_ids = [seq.gdn_id for seq in replay]
       indices = [gdn_index[gdn_id] for gdn_id in replay_ids]
       self.cache.restore_gdn(
         replay_ids, tuple(s[:, indices] for s in snap),
       )
-      _, hidden, by_layer, ctx = self._forward(replay, False, True)
+      _, hidden, selected, ctx = self._forward(replay, False, True)
       for seq, end in zip(replay, ctx.q_offsets[1:]):
         start = end - seq.num_scheduled_tokens
-        self._commit_drafters(seq, hidden, by_layer, start, end)
+        self._commit_drafters(seq, hidden, selected, start, end)
     self._commit(seqs, emitted)
 
   def _propose(self, seqs):

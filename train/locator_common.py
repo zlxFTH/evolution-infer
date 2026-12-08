@@ -13,7 +13,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from evo_infer.l_locator import HIDDEN_LAYERS
-from .utils import ROOT, load_backbone, save_checkpoint
+from .utils import ROOT, load_backbone, prefill_hidden, save_checkpoint
 
 class HiddenExtractor:
   def __init__(self, model):
@@ -23,10 +23,7 @@ class HiddenExtractor:
   @torch.inference_mode()
   def __call__(self, ids):
     tokens = torch.as_tensor(ids, dtype=torch.long, device='cuda')
-    positions = torch.arange(tokens.numel(), device='cuda')
-    _, selected = self.backbone.model(
-      positions, tokens, None, HIDDEN_LAYERS, None,
-    )
+    _, selected = prefill_hidden(self.backbone, tokens)
     return selected
 
 def token_ids(row):

@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from evo_infer.dspark import DSparkConfig, DSparkModel
-from .utils import ROOT, load_backbone, save_checkpoint
+from .utils import ROOT, load_backbone, prefill_hidden, save_checkpoint
 
 def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, cfg):
   draft_logits = draft_logits.float()
@@ -54,11 +54,8 @@ def _run_target(target, example, rng, num_anchors, cfg, device):
   anchors = rng.sample(candidates, min(num_anchors, len(candidates)))
   ids = torch.tensor(tokens[:max(anchors) + cfg.block_size + 1], device=device)
   anchors = torch.tensor(anchors, device=device)
-  positions = torch.arange(ids.numel() - 1, device=device)
   steps = anchors[:, None] + torch.arange(cfg.block_size, device=device)
-  hidden, selected = target.model(
-    positions, ids[:-1], None, cfg.hidden_layers, None,
-  )
+  hidden, selected = prefill_hidden(target, ids[:-1])
   target_logits = target.lm_head(hidden[steps])
   return selected, anchors, ids[anchors], ids[steps + 1], target_logits
 

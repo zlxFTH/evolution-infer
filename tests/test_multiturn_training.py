@@ -27,6 +27,7 @@ from train.locator_common import (
 )
 from train.r_locator import train as train_r
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
+from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
 from train.copygen import train_loss, training_example, validate
 
 DIMS = {"d_model": 8, "d": 8}
@@ -196,8 +197,20 @@ class TinyBackbone(nn.Module):
   def __init__(self):
     super().__init__()
     self.embedding = nn.Embedding(10, 8)
+    self.params = Params(
+      runtime=Runtime(device="cpu"),
+      scheduler=Scheduler(max_num_seqs=1),
+      cache=Cache(block_size=4),
+      model=Model(
+        hidden_size=8, intermediate_size=8, num_heads=1, num_kv_heads=1,
+        head_dim=8, rotary_dim=4, linear_num_kq_heads=1,
+        linear_num_v_heads=1, linear_head_dim=4, block=4, vocab_size=10,
+        num_hidden_layers=4,
+      ),
+      spec=Spec(hidden_layers=()),
+    )
 
-  def model(self, positions, ids, cache, hidden_layers, batch_ctx):
+  def model(self, positions, ids, cache, batch_ctx):
     return self.embedding(ids), ()
 
 class MultiTurnCopyGenTest(unittest.TestCase):

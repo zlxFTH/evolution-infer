@@ -18,7 +18,7 @@ from evo_infer.l_locator import (
 )
 from evo_infer.mix import Mix, MixConfig, MixSession, propose_mix
 from evo_infer.model.qwen import Qwen
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
+from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
 from evo_infer.r_locator import (
   DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, build_r_locator,
 )
@@ -181,6 +181,7 @@ class MixTest(unittest.TestCase):
       scheduler=Scheduler(max_num_seqs=3, max_num_batched_tokens=32),
       cache=Cache(block_size=4),
       model=cfg,
+      spec=Spec(hidden_layers=LAYERS),
     )
     model = Qwen(params).eval()
     prompts = [[1, 2, 3, 4, 5, 1, 2, 3], [6, 7], [8, 9, 10]]
@@ -189,8 +190,8 @@ class MixTest(unittest.TestCase):
       scheduler=Scheduler(max_num_seqs=3, max_num_batched_tokens=32),
       cache=Cache(block_size=4),
       model=cfg,
+      spec=Spec(mode="mix", hidden_layers=LAYERS),
     )
-    mix_params.spec.mode = "mix"
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
       patch("evo_infer.engine.engine.Mix", return_value=self.mix),

@@ -52,8 +52,6 @@ class LLMTest(unittest.TestCase):
     self.r_locator = build_r_locator(
       "two_stage", d_model=32, d=16, d_span=None, min_copy=MIN_COPY,
     ).eval()
-    self.l_locator.hidden_layers = LAYERS
-    self.r_locator.hidden_layers = LAYERS
     self.dspark_model = DSparkModel(DSparkConfig(
       block_size=4, hidden_size=32, draft_dim=16, num_heads=4, markov_rank=8,
       vocab_size=64, hidden_layers=LAYERS,
@@ -64,7 +62,7 @@ class LLMTest(unittest.TestCase):
     )).eval()
 
   def params(self, max_gen_tokens=16384):
-    params = Params(model=self.model_cfg)
+    params = Params(model=self.model_cfg, spec=Spec(hidden_layers=LAYERS))
     params.runtime.device = torch.device("cpu")
     params.runtime.max_gen_tokens = max_gen_tokens
     params.cache.block_size = 4
@@ -77,8 +75,8 @@ class LLMTest(unittest.TestCase):
       params = Params(
         runtime=params.runtime, scheduler=params.scheduler,
         cache=params.cache, model=params.model,
+        spec=Spec(mode=mode, hidden_layers=LAYERS),
       )
-      params.spec.mode = mode
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
       patch(

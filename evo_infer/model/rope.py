@@ -4,14 +4,13 @@ from torch import nn
 from ..ops.rope import apply_rope
 
 class RoPE(nn.Module):
-  def __init__(self, cfg):
+  def __init__(self, params):
     super().__init__()
-    self.cfg = cfg
-    inv_freq = 1.0 / (self.cfg.base ** (
-      torch.arange(0, self.cfg.rotary_dim, 2, dtype=torch.float32)
-      / self.cfg.rotary_dim
+    m = params.model
+    inv_freq = 1.0 / (m.base ** (
+      torch.arange(0, m.rotary_dim, 2, dtype=torch.float32) / m.rotary_dim
     ))
-    t = torch.arange(self.cfg.max_positions, dtype=torch.float32)
+    t = torch.arange(m.max_positions, dtype=torch.float32)
     freq = torch.outer(t, inv_freq)
     emb = torch.cat((freq, freq), dim=-1)
 

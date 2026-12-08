@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
 from evo_infer.copygen.heads import DEFAULT_DROPOUT
 from evo_infer.copygen.matcher import MAX_CANDIDATES
-from .utils import ROOT, load_backbone, save_checkpoint
+from .utils import ROOT, load_backbone, prefill_hidden, save_checkpoint
 
 def training_example(row):
   turns = row["turns"] if "turns" in row else [row]
@@ -51,9 +51,8 @@ def training_example(row):
 def train_loss(backbone, heads, example, device="cuda"):
   ids, p_len, matched, lengths, gen_mask = example
   tokens = torch.tensor(ids, dtype=torch.long, device=device)
-  positions = torch.arange(tokens.numel(), device=device)
   with torch.no_grad():
-    hidden, _ = backbone.model(positions, tokens, None, (), None)
+    hidden, _ = prefill_hidden(backbone, tokens)
 
   # The hidden state at t - 1 predicts the token at t.
   start, skip = max(p_len - 1, 0), max(1 - p_len, 0)

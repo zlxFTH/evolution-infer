@@ -202,7 +202,7 @@ class AttnOpsTest(unittest.TestCase):
       runtime=Runtime(device='cpu', dtype=torch.float32), model=cfg,
       cache=CacheParams(block_size=self.block_size),
     )
-    attn = Attention(3, cfg).eval()
+    attn = Attention(3, params).eval()
     positions = torch.arange(5)
     x = torch.randn(5, cfg.hidden_size)
     ctx = BatchContext(

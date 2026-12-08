@@ -21,7 +21,7 @@ from evo_infer.copygen import (
 from evo_infer.copygen.matcher import MAX_CANDIDATES
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import Qwen
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
+from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
 from train.copygen import training_example
 
 def model_cfg():
@@ -59,6 +59,7 @@ class CopyGenRefactorTest(unittest.TestCase):
       scheduler=Scheduler(max_num_seqs=2, max_num_batched_tokens=32),
       cache=Cache(block_size=4),
       model=self.model_cfg,
+      spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )
 
   def engine(self, mode="none", l_locator=None, r_locator=None):
@@ -105,7 +106,6 @@ class CopyGenRefactorTest(unittest.TestCase):
     prompts = [[1] * 12 + [2, 3], [4, 5, 6]]
     count = 12
     expected = self.engine().generate(prompts, count)
-    layers = (0, 1, 2, 3)
     l_locator = build_l_locator(
       "attn", d_model=self.model_cfg.hidden_size, d=8, min_copy=2,
       coarse_window=2, right_window=RIGHT_WINDOW, top_m=TOP_M,
@@ -115,8 +115,6 @@ class CopyGenRefactorTest(unittest.TestCase):
       "two_stage", d_model=self.model_cfg.hidden_size, d=8, d_span=None,
       min_copy=2,
     ).eval()
-    l_locator.hidden_layers = layers
-    r_locator.hidden_layers = layers
     actual = self.engine(
       "copy_locator", l_locator, r_locator,
     ).generate(prompts, count)

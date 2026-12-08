@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
+from evo_infer.cache.cache import PagedCache, single_ctx
 from evo_infer.dspark import (
   ConfidenceScheduler, DSparkConfig, DSparkModel, verify_draft,
 )
@@ -19,7 +20,7 @@ from evo_infer.model.qwen import Qwen
 from train.dspark import (
   dspark_loss, fit_sts_temperatures, train_loss, training_example,
 )
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler
+from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
 
 def model_cfg():
   return Model(
@@ -82,6 +83,7 @@ class EngineTest(unittest.TestCase):
       ),
       cache=Cache(block_size=values["block_size"]),
       model=values.get("model", self.model_cfg),
+      spec=Spec(hidden_layers=values.get("hidden_layers", (0, 1, 2, 3))),
     )
 
   def limits(self, **overrides):
@@ -114,21 +116,21 @@ class EngineTest(unittest.TestCase):
 
   @torch.inference_mode()
   def test_packed_hidden_and_logits(self):
-    self.model.float()
-    engine = self.base(dtype=torch.float32)
+    layers = (3, 0)
+    params = self.params(dtype=torch.float32, hidden_layers=layers)
+    model = Qwen(params).eval()
+    with self.limits():
+      engine = LLMEngine(model, params=params)
     for prompt in self.prompts:
       engine.add_request(prompt, engine.params.runtime.max_gen_tokens)
     seqs, is_prefill = engine.scheduler.schedule()
 
-    def forward(last_only, hidden_layers):
+    def forward(last_only):
       positions, ids, ctx = engine._pack(seqs, is_prefill)
-      return self.model(
-        positions, ids, engine.cache, last_only, hidden_layers, ctx,
-      )
+      return model(positions, ids, engine.cache, last_only, ctx)
 
-    layers = (3, 0)
-    full, hidden, selected = forward(False, layers)
-    last, hidden_last, hiddens = forward(True, layers)
+    full, hidden, selected = forward(False)
+    last, hidden_last, hiddens = forward(True)
     packed_len = sum(map(len, self.prompts))
     self.assertEqual(full.shape, (packed_len, self.drafter.cfg.vocab_size))
     self.assertEqual(hidden.shape, (packed_len, self.drafter.cfg.hidden_size))
@@ -136,14 +138,19 @@ class EngineTest(unittest.TestCase):
     torch.testing.assert_close(hidden_last, hidden, rtol=0, atol=0)
     torch.testing.assert_close(selected, hiddens, rtol=0, atol=0)
     start = 0
+    block_size = params.cache.block_size
     for prompt in self.prompts:
-      _, _, single = self.model(
-        torch.arange(len(prompt)), torch.tensor(prompt), None,
-        False, layers, None,
+      n = len(prompt)
+      pages = (n + block_size - 1) // block_size
+      cache = PagedCache(pages, params)
+      cache.reset_gdn(0)
+      ctx = single_ctx(n, block_size, params.runtime.device)
+      _, _, single = model(
+        torch.arange(n), torch.tensor(prompt), cache, False, ctx,
       )
-      packed = tuple(h[start:start + len(prompt)] for h in selected)
+      packed = tuple(h[start:start + n] for h in selected)
       torch.testing.assert_close(packed, single)
-      start += len(prompt)
+      start += n
 
   def test_full_accept_partial_replay_and_confidence_truncation(self):
     engine = self.engine()
@@ -164,7 +171,7 @@ class EngineTest(unittest.TestCase):
     ):
       self.assertEqual(engine.step(), [])
     self.assertEqual([
-      (c.args[5].q_lens, c.args[3])
+      (c.args[4].q_lens, c.args[3])
       for c in forward.call_args_list
     ], [([3, 5, 1], False), ([2], True)])
     restore.assert_called_once()
@@ -313,6 +320,7 @@ class TrainTest(unittest.TestCase):
     torch.manual_seed(12)
     target = Qwen(Params(
       runtime=Runtime(device="cpu"), model=model_cfg(),
+      spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )).eval()
     target.requires_grad_(False)
     drafter = DSparkModel(draft_config())

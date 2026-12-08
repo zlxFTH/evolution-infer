@@ -27,18 +27,19 @@ SPEC_MODES = (
 
 @dataclass
 class Spec:
-  mode        : str        = 'none'
-  l_backend   : str        = 'attn'
-  r_backend   : str        = 'two_stage'
-  locator_dim : int        = 512
-  min_copy    : int        = 5
-  copygen_ckpt: str | None = None
-  l_ckpt      : str | None = None
-  r_ckpt      : str | None = None
-  dspark_ckpt : str | None = None
-  mix_ckpt    : str | None = None
-  ngram_size  : int        = 4
-  ngram_draft : int        = 16
+  mode         : str             = 'none'
+  l_backend    : str             = 'attn'
+  r_backend    : str             = 'two_stage'
+  locator_dim  : int             = 512
+  min_copy     : int             = 5
+  hidden_layers: tuple[int, ...] = (3, 19, 47, 63)
+  copygen_ckpt : str | None      = None
+  l_ckpt       : str | None      = None
+  r_ckpt       : str | None      = None
+  dspark_ckpt  : str | None      = None
+  mix_ckpt     : str | None      = None
+  ngram_size   : int             = 4
+  ngram_draft  : int             = 16
 
   def __post_init__(self):
     assert isinstance(self.mode, str) and self.mode in SPEC_MODES

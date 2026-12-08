@@ -22,10 +22,6 @@ class CopyGenDrafter:
     self.heads = heads
     self.states = {}
 
-  @property
-  def hidden_layers(self):
-    return ()
-
   def commit(self, seq, final_hidden):
     sid = seq.seq_id
     cached = seq.num_cached_tokens
@@ -68,13 +64,7 @@ class CopyLocatorDrafter:
     self.r_states = {}
     self.min_copy = l_locator.min_copy
 
-  @property
-  def hidden_layers(self):
-    return tuple(dict.fromkeys((
-      *self.l_locator.hidden_layers, *self.r_locator.hidden_layers,
-    )))
-
-  def commit(self, seq, by_layer, start, end):
+  def commit(self, seq, selected, start, end):
     sid = seq.seq_id
     cached = seq.num_cached_tokens
     size = end - start
@@ -89,14 +79,9 @@ class CopyLocatorDrafter:
         prompt, seq.max_gen_tokens,
       )
     ids = seq.token_ids[cached:cached + size]
-    l_feat = tuple(
-      by_layer[i][start:end] for i in self.l_locator.hidden_layers
-    )
-    r_feat = tuple(
-      by_layer[i][start:end] for i in self.r_locator.hidden_layers
-    )
-    self.l_states[sid].commit(ids, l_feat)
-    self.r_states[sid].commit(ids, r_feat)
+    feat = tuple(h[start:end] for h in selected)
+    self.l_states[sid].commit(ids, feat)
+    self.r_states[sid].commit(ids, feat)
 
   def propose(self, seqs, budget, block_manager):
     extras = {}
@@ -141,10 +126,6 @@ class NGramDrafter:
     self.draft_len = draft_len
     self.states = {}
 
-  @property
-  def hidden_layers(self):
-    return ()
-
   def commit(self, seq, start, end):
     sid = seq.seq_id
     cached = seq.num_cached_tokens
@@ -183,13 +164,9 @@ class DSparkDrafter:
     self.conf_scheduler = ConfidenceScheduler(DEFAULT_VERIFY_COST_RATIO, None)
     self.ctx_kvs = {}
 
-  @property
-  def hidden_layers(self):
-    return self.model.cfg.hidden_layers
-
-  def commit(self, seq, by_layer, start, end):
+  def commit(self, seq, selected, start, end):
     cached = seq.num_cached_tokens
-    hiddens = tuple(by_layer[i][start:end] for i in self.hidden_layers)
+    hiddens = tuple(h[start:end] for h in selected)
     positions = torch.arange(cached, cached + end - start, device=self.device)
     new_kvs = self.model.encode_context(hiddens, positions)
     if seq.seq_id not in self.ctx_kvs:
@@ -249,11 +226,7 @@ class MixDrafter:
     self.device = device
     self.states = {}
 
-  @property
-  def hidden_layers(self):
-    return self.model.cfg.hidden_layers
-
-  def commit(self, seq, by_layer, start, end):
+  def commit(self, seq, selected, start, end):
     sid = seq.seq_id
     cached = seq.num_cached_tokens
     size = end - start
@@ -261,7 +234,7 @@ class MixDrafter:
       prompt = seq.token_ids[:cached + size]
       self.states[sid] = MixSession(self.model, prompt, seq.max_gen_tokens)
     ids = seq.token_ids[cached:cached + size]
-    hiddens = tuple(by_layer[i][start:end] for i in self.hidden_layers)
+    hiddens = tuple(h[start:end] for h in selected)
     self.states[sid].commit(ids, hiddens, cached, self.device)
 
   def propose(self, seqs, budget, block_manager):

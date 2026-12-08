@@ -12,9 +12,18 @@ class BatchContext:
   block_tables: list[list[int]]
   gdn_ids     : list[int]
 
+def single_ctx(length, block_size, device):
+  pages = (length + block_size - 1) // block_size
+  return BatchContext(
+    True, [0, length], [length], [length],
+    torch.arange(length, dtype=torch.long, device=device),
+    [list(range(pages))], [0],
+  )
+
 class PagedCache:
   def __init__(self, num_blocks, params):
-    self.params = params
+    self.num_blocks = num_blocks
+    self.params     = params
     device      = params.runtime.device
     dtype       = params.runtime.dtype
     m           = params.model

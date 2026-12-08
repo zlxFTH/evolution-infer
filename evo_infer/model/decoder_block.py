@@ -6,19 +6,17 @@ from .mlp import MLP
 from .norm import RMSNorm
 
 class DecoderBlock(nn.Module):
-  def __init__(self, id, cfg, chunked_gdn):
+  def __init__(self, id, params):
     super().__init__()
-    self.cfg = cfg
-    self.is_full = (id % self.cfg.block == 3)
+    m = params.model
+    self.is_full = (id % m.block == 3)
     if self.is_full:
-      self.self_attn = Attention(id, self.cfg)
+      self.self_attn = Attention(id, params)
     else:
-      self.linear_attn = LinearAttention(id, self.cfg, chunked_gdn)
-    self.mlp = MLP(self.cfg)
-    self.input_layernorm = RMSNorm(self.cfg.hidden_size, self.cfg.rms_norm_eps)
-    self.post_attention_layernorm = RMSNorm(
-      self.cfg.hidden_size, self.cfg.rms_norm_eps,
-    )
+      self.linear_attn = LinearAttention(id, params)
+    self.mlp = MLP(params)
+    self.input_layernorm = RMSNorm(m.hidden_size, m.rms_norm_eps)
+    self.post_attention_layernorm = RMSNorm(m.hidden_size, m.rms_norm_eps)
 
   def forward(self, positions, x, cache, batch_ctx):
     res = x
