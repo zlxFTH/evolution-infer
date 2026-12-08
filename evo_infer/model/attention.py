@@ -46,6 +46,6 @@ class Attention(nn.Module):
 
     out = paged_attention(
       q, k, v, cache.k_cache[self.layer_id], cache.v_cache[self.layer_id],
-      batch_ctx, backend=self.params.runtime.attn_backend,
+      batch_ctx,
     )
     return self.o_proj(out.reshape(seq_len, -1) * torch.sigmoid(gate))

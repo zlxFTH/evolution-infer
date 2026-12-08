@@ -1,13 +1,4 @@
-from . import flash_attn, my_attn, pytorch
 from .kv_store import store_kvcache
+from .paged_attn import paged_attention
 
-BACKENDS = {
-  'pytorch'   : pytorch.paged_attention,
-  'flash_attn': flash_attn.paged_attention,
-  'my_attn'   : my_attn.paged_attention,
-}
-
-def paged_attention(q, k, v, k_cache, v_cache, ctx, backend):
-  store_kvcache(k, v, k_cache, v_cache, ctx.kv_slots)
-  assert backend in BACKENDS
-  return BACKENDS[backend](q, k, v, k_cache, v_cache, ctx)
+__all__ = ["paged_attention", "store_kvcache"]

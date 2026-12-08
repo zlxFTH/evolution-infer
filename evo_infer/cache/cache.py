@@ -14,6 +14,7 @@ class BatchContext:
   q_offsets_t : torch.Tensor
   gdn_ids_t   : torch.Tensor
   max_q_len   : int
+  attn_plan   : object = None
 
 def single_ctx(length, block_size, device):
   pages = (length + block_size - 1) // block_size
