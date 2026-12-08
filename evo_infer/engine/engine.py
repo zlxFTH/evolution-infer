@@ -11,8 +11,8 @@ from ..l_locator import (
 from ..mix import Mix
 from ..params import SPEC_MODES
 from ..r_locator import (
-  DEFAULT_MAX_SCAN, DEFAULT_WINDOW, EARLY_STOP_EPS, MAX_TRAIN_LEN,
-  SCAN_CHUNK, TRAIN_WINDOWS, build_r_locator,
+  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
+  RLocator, SCAN_CHUNK,
 )
 from .drafter import (
   CopyGenDrafter, CopyLocatorDrafter, DSparkDrafter, MixDrafter, NGramDrafter,
@@ -30,23 +30,6 @@ def _load_optional(path):
   if path is None:
     return None
   return torch.load(path, map_location="cpu", weights_only=True)
-
-def _build_r(spec, dim):
-  if spec.r_backend == 'two_stage':
-    return build_r_locator(
-      spec.r_backend, d_model=dim, d=spec.locator_dim, d_span=None,
-      min_copy=spec.min_copy,
-    )
-  if spec.r_backend == 'full_attn':
-    return build_r_locator(
-      spec.r_backend, d_model=dim, d=spec.locator_dim, min_copy=spec.min_copy,
-      window=DEFAULT_WINDOW, train_windows=TRAIN_WINDOWS, n_heads=N_HEADS,
-    )
-  return build_r_locator(
-    spec.r_backend, d_model=dim, d=spec.locator_dim, min_copy=spec.min_copy,
-    max_scan=DEFAULT_MAX_SCAN, max_train_len=MAX_TRAIN_LEN,
-    scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=N_HEADS,
-  )
 
 class LLMEngine:
   def __init__(self, model, params):
@@ -86,7 +69,10 @@ class LLMEngine:
         min_copy=spec.min_copy, coarse_window=COARSE_WINDOW,
         right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
       )
-      r_locator = _build_r(spec, dim)
+      r_locator = RLocator(
+        dim, spec.locator_dim, spec.min_copy, DEFAULT_MAX_SCAN, MAX_TRAIN_LEN,
+        SCAN_CHUNK, EARLY_STOP_EPS, R_HEADS,
+      )
       if spec.l_ckpt is not None:
         l_locator = _load_state(l_locator, spec.l_ckpt, device, dtype)
       else:

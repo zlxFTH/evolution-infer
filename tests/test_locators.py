@@ -19,11 +19,8 @@ from evo_infer.l_locator import (
 )
 from evo_infer.l_locator.training import Anchors
 from evo_infer.r_locator import (
-  BLOCK_SIZE, DEFAULT_MAX_SCAN, DEFAULT_R_BACKEND, DEFAULT_WINDOW,
-  EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, TRAIN_WINDOWS,
-  CausalAttnRLocator, FullAttnRLocator, GDNRLocator, HazardRSession,
-  R_BACKENDS, RLocator, TwoStageRLocator, build_r_locator, r_loss,
-  summarize_blocks,
+  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
+  SCAN_CHUNK, GDNRLocator, HazardRSession, RLocator, r_loss,
 )
 from evo_infer.r_locator.encoder import FeatureEncoder
 from evo_infer.r_locator.gdn import GDNBlock
@@ -39,21 +36,13 @@ def make_l(**overrides):
   ) | overrides
   return build_l_locator("attn", **kw)
 
-def make_r(backend="two_stage", **overrides):
-  if backend == "two_stage":
-    kw = dict(d_model=32, d=16, d_span=None, min_copy=MIN_COPY) | overrides
-  elif backend == "full_attn":
-    kw = dict(
-      d_model=32, d=16, min_copy=MIN_COPY, window=DEFAULT_WINDOW,
-      train_windows=TRAIN_WINDOWS, n_heads=N_HEADS,
-    ) | overrides
-  else:
-    kw = dict(
-      d_model=32, d=16, min_copy=MIN_COPY, max_scan=DEFAULT_MAX_SCAN,
-      max_train_len=MAX_TRAIN_LEN, scan_chunk=SCAN_CHUNK,
-      early_stop_eps=EARLY_STOP_EPS, n_heads=N_HEADS,
-    ) | overrides
-  return build_r_locator(backend, **kw)
+def make_r(**overrides):
+  kw = dict(
+    d_model=32, d=16, min_copy=MIN_COPY, max_scan=DEFAULT_MAX_SCAN,
+    max_train_len=MAX_TRAIN_LEN, scan_chunk=SCAN_CHUNK,
+    early_stop_eps=EARLY_STOP_EPS, n_heads=R_HEADS,
+  ) | overrides
+  return RLocator(**kw)
 
 def hidden_states(length):
   return tuple(torch.randn(length, DIMS["d_model"]) for _ in HIDDEN_LAYERS)
@@ -175,238 +164,17 @@ class LLocatorTest(unittest.TestCase):
     norm = locator.query_encoder.out_norm.weight.grad
     self.assertGreater(norm.abs().sum().item(), 0.)
 
-class RLocatorTest(unittest.TestCase):
+class GDNRLocatorTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(7)
-
-  def test_predict_end_greedy_and_throughput(self):
-    locator = make_r("two_stage")
-    head = locator.end_head
-    x = torch.zeros(2 * BLOCK_SIZE, DIMS["d"])
-    visible, left = torch.tensor([len(x)]), torch.tensor([3])
-    short_end, long_end = left + MIN_COPY, left + 20
-    block_scores = torch.tensor([[0.98, 0.02]]).log()
-    scores = torch.full((2, BLOCK_SIZE), -torch.inf)
-    scores[0, short_end.item() - 1] = torch.tensor(0.8).log()
-    scores[0, long_end.item() - 1] = torch.tensor(0.2).log()
-    scores[1, -1] = 0.
-
-    def end_tokens(h, visible, left, blocks, prefix):
-      return scores[blocks]
-
-    self.assertEqual(locator.top_end_blocks, 1)
-    self.assertEqual(locator.end_cost_ratio, 0.0023)
-    with (
-      patch.object(head, "end_blocks", return_value=(block_scores, ())),
-      patch.object(head, "end_tokens", side_effect=end_tokens) as tokens,
-    ):
-      best = locator.predict_end(x, visible, left, None, None)
-    tokens.assert_called_once()
-    self.assertEqual(tokens.call_args.args[3].tolist(), [0])
-    # Throughput favors the longer end despite its lower probability.
-    torch.testing.assert_close(best, long_end)
-    locator.end_cost_ratio = None
-    with (
-      patch.object(head, "end_blocks", return_value=(block_scores, ())),
-      patch.object(head, "end_tokens", side_effect=end_tokens),
-    ):
-      greedy = locator.predict_end(x, visible, left, None, None)
-    self.assertEqual(greedy.item(), short_end.item())
-
-  def test_locate_returns_one_based_end(self):
-    locator = make_r("two_stage").eval()
-    x = torch.randn(2 * BLOCK_SIZE, DIMS["d"])
-    right = locator.locate(x, 0, None, None)
-    self.assertIsInstance(right, int)
-    self.assertGreaterEqual(right, MIN_COPY)
-    self.assertLessEqual(right, len(x))
-    visible = x.new_tensor([len(x)], dtype=torch.long)
-    left = x.new_tensor([0], dtype=torch.long)
-    expected = locator.predict_end(x, visible, left, None, None).item()
-    self.assertEqual(right, expected)
-
-  def test_session_commit_and_locate(self):
-    locator = make_r("two_stage").eval()
-    prompt = list(range(1, BLOCK_SIZE + 2))
-    hidden = hidden_states(len(prompt))
-    session = locator.new_session(prompt, 4)
-    session.commit(prompt, hidden)
-    self.assertEqual(session.visible, len(prompt))
-    x = locator(hidden)
-    torch.testing.assert_close(session.x[:len(prompt)], x)
-    sums, maxes = summarize_blocks(x)
-    cached_sums, cached_maxes = session.end_cache.summaries(session.visible)
-    torch.testing.assert_close(cached_sums, sums)
-    torch.testing.assert_close(cached_maxes, maxes)
-    self.assertEqual(session.locate(0), locator.locate(x, 0, None, None))
-
-  def test_session_with_span_features(self):
-    locator = make_r("two_stage", d_span=8).eval()
-    prompt = list(range(1, BLOCK_SIZE + 2))
-    session = locator.new_session(prompt, 0)
-    session.commit(prompt, hidden_states(len(prompt)))
-    self.assertEqual(
-      session.end_cache.features.shape, (len(prompt), 8),
-    )
-    self.assertEqual(
-      session.locate(0), locator.locate(session.x, 0, None, None),
-    )
-
-  def test_loss_on_positive_anchors_only(self):
-    locator = make_r("two_stage")
-    tokens = [i % 7 for i in range(96)]
-    anchors = [(90, 8, 40), (85, 2, 30), (91, -1, -1)]
-    hidden = hidden_states(len(tokens))
-    x = locator(hidden)
-    losses = r_loss(locator, x, anchors, None)
-    self.assertCountEqual(losses, ("end_block", "end_tok"))
-    for loss in losses.values():
-      self.assertTrue(loss.isfinite())
-      self.assertGreater(loss.item(), 0.)
-    torch.testing.assert_close(
-      r_loss(locator, x[:90], anchors, None), losses,
-    )
-    sum(losses.values()).backward()
-    for name, param in locator.end_head.named_parameters():
-      self.assertIsNotNone(param.grad, name)
-      self.assertTrue(param.grad.isfinite().all(), name)
-    self.assertGreater(
-      locator.end_head.mlp_r_chunk.gate.weight.grad.abs().sum().item(), 0.,
-    )
-    negatives = r_loss(locator, x, [(91, -1, -1)], None)
-    for loss in negatives.values():
-      self.assertEqual(loss.item(), 0.)
-      self.assertFalse(loss.requires_grad)
-
-class FullAttnRLocatorTest(unittest.TestCase):
-  def setUp(self):
-    torch.manual_seed(7)
-
-  def build(self, **over):
-    return make_r("full_attn", window=32, **over)
 
   def test_build_and_session_propose(self):
-    locator = self.build()
-    self.assertIsInstance(locator, FullAttnRLocator)
+    locator = make_r()
+    self.assertIsInstance(locator, GDNRLocator)
     self.assertTrue(locator.use_query_encoder)
     self.assertEqual(locator.anchor_batch_size, 16)
-    self.assertEqual(locator.window, 32)
-    prompt = PATTERN * 3
-    tokens = prompt + PATTERN + [9]
-    hidden = hidden_states(len(tokens))
-    session = locator.new_session(prompt, len(tokens) - len(prompt))
-    session.commit(tokens, hidden)
-    self.assertEqual(session.visible, len(tokens))
-    x = locator(hidden)
-    q = locator.encode_query([h[-1:] for h in hidden])
-    torch.testing.assert_close(session.x[:len(tokens)], x)
-    torch.testing.assert_close(session.last_q, q)
-    left = 4
-    expected = locator.locate(x, left, None, q, None)
-    self.assertEqual(session.locate(left), expected)
-    self.assertGreaterEqual(expected, left + locator.min_copy)
-    self.assertLessEqual(expected, len(tokens))
-    drafter = CopyLocatorDrafter(make_l(), locator)
-    self.assertIsInstance(drafter.r_locator, FullAttnRLocator)
-
-  def test_window_switch_and_overflow_slot(self):
-    locator = self.build()
-    length = 64
-    x = torch.randn(length, DIMS["d"])
-    visible = x.new_tensor([length] * 3, dtype=torch.long)
-    left = x.new_tensor([0, 40, 56], dtype=torch.long)
-    span = visible - left
-    for window in (8, 16, 32):
-      cap = torch.minimum(span, torch.full_like(span, window))
-      logits, got_m, overflow = locator.forward_window(
-        x, visible, left, None, window,
-      )
-      torch.testing.assert_close(got_m, cap)
-      torch.testing.assert_close(overflow, span > window)
-      self.assertEqual(logits.shape, (3, window + 2))
-      torch.testing.assert_close(logits[:, -1].isfinite(), span > window)
-      for ratio in (None, 0.0023):
-        locator.end_cost_ratio = ratio
-        ends = locator.predict_end(x, visible, left, None, None, window)
-        self.assertTrue((ends >= left + locator.min_copy).all())
-        self.assertTrue((ends <= left + cap).all())
-    locator.end_cost_ratio = 0.0023
-
-  def test_eval_loss_prefix_invariance(self):
-    locator = self.build()
-    locator.eval()
-    anchors = [(90, 8, 40), (85, 2, 30)]
-    x = torch.randn(96, DIMS["d"], requires_grad=True)
-    loss = r_loss(locator, x, anchors, None)["end"]
-    prefix = r_loss(locator, x[:90], anchors, None)["end"]
-    torch.testing.assert_close(prefix, loss)
-    loss.backward()
-    self.assertEqual(x.grad[90:].abs().sum().item(), 0.)
-    self.assertGreater(x.grad[:90].abs().sum().item(), 0.)
-
-  def test_train_loss_windows_and_training_loops(self):
-    torch.manual_seed(11)
-    locator = make_r("full_attn")
-    self.assertEqual(locator.train_windows, TRAIN_WINDOWS)
-    self.assertEqual(locator.window, 512)
-    self.assertEqual(locator.n_heads, 8)
-    tokens = [i % 7 for i in range(600)]
-    anchors = [(600, 4, 560), (90, 80, 90)]
-    hidden = hidden_states(len(tokens))
-    x = locator(hidden)
-    idx = [t - 1 for t, _, _ in anchors]
-    q = locator.encode_query([h[idx] for h in hidden])
-    losses = locator.loss(x, anchors, q)
-    self.assertCountEqual(losses, ["end"])
-    self.assertTrue(losses["end"].isfinite())
-    losses["end"].backward()
-    modules = {
-      "encoder": locator.projs, "query": locator.query_encoder,
-      "block": locator.block, "stop": locator.stop_head,
-      "overflow": locator.overflow_head,
-    }
-    for name, module in modules.items():
-      grads = [p.grad for p in module.parameters()]
-      self.assertTrue(all(g is not None for g in grads), name)
-      total = sum(g.abs().sum().item() for g in grads)
-      self.assertGreater(total, 0., name)
-      for grad in grads:
-        self.assertTrue(grad.isfinite().all(), name)
-    self.assertGreater(locator.x_eos.grad.abs().sum().item(), 0.)
-    x = locator(hidden)
-    q = locator.encode_query([h[idx] for h in hidden])
-    totals = train_r.backward_r(locator, x, anchors, len(anchors), 1, q=q)
-    self.assertEqual(list(totals), ["end"])
-    self.assertGreater(float(totals["end"]), 0.)
-    self.assertGreater(
-      locator.query_encoder.projs[0].weight.grad.abs().sum(), 0.,
-    )
-
-    def source(ids=None):
-      return hidden
-
-    with patch(
-      "train.r_locator.train.sample_anchors",
-      return_value=(tokens, anchors),
-    ):
-      counts = train_r.eval_r(locator, [({}, source)], 32)["data"]
-    self.assertEqual(counts["anchors"], len(anchors))
-    self.assertEqual(counts["positive"], len(anchors))
-    self.assertGreater(counts["loss"], 0.)
-
-class HazardBackendChecks:
-  backend = None
-
-  def setUp(self):
-    torch.manual_seed(7)
-
-  def build(self, **kwargs):
-    return make_r(self.backend, **kwargs)
-
-  def test_build_and_session_propose(self):
-    locator = self.build()
-    self.assertTrue(locator.use_query_encoder)
-    self.assertEqual(locator.anchor_batch_size, 16)
+    with self.assertRaises(AssertionError):
+      make_r(max_scan=MIN_COPY - 1)
     prompt = PATTERN * 3
     tokens = prompt + PATTERN + [9]
     hidden = hidden_states(len(tokens))
@@ -424,11 +192,10 @@ class HazardBackendChecks:
     self.assertGreaterEqual(expected, left + locator.min_copy)
     self.assertLessEqual(expected, len(tokens))
     drafter = CopyLocatorDrafter(make_l(), locator)
-    self.assertIsInstance(drafter.r_locator, type(locator))
+    self.assertIsInstance(drafter.r_locator, GDNRLocator)
 
   def test_causal_prefix_invariance(self):
-    locator = self.build()
-    locator.eval()
+    locator = make_r().eval()
     anchors = [(90, 8, 40), (85, 2, 30)]
     x = torch.randn(96, DIMS["d"], requires_grad=True)
     loss = r_loss(locator, x, anchors, None)["end"]
@@ -439,7 +206,7 @@ class HazardBackendChecks:
     self.assertGreater(x.grad[:90].abs().sum().item(), 0.)
 
   def test_streaming_matches_predict_end(self):
-    locator = self.build(scan_chunk=4, early_stop_eps=0.0).eval()
+    locator = make_r(scan_chunk=4, early_stop_eps=0.0).eval()
     x = torch.randn(64, DIMS["d"])
     visible = x.new_tensor([64, 50], dtype=torch.long)
     left = x.new_tensor([0, 10], dtype=torch.long)
@@ -449,9 +216,28 @@ class HazardBackendChecks:
       locator.locate(x[:50], 10, None, None, None), ends[1].item(),
     )
 
+  def test_early_stop_hits_sharp_peak(self):
+    locator = make_r(scan_chunk=4).eval()
+    locator.end_cost_ratio = None
+    x = torch.randn(40, DIMS["d"])
+    peak = 12
+    state = {"start": 0}
+
+    def sharp(feat):
+      n = feat.size(-2)
+      vals = feat.new_full((n,), -20.0)
+      offs = torch.arange(state["start"], state["start"] + n)
+      vals[offs == peak] = 20.0
+      state["start"] += n
+      return vals.reshape(*feat.shape[:-1], 1)
+
+    with patch.object(locator.stop_head, "forward", side_effect=sharp):
+      self.assertEqual(locator.locate(x, 0, None, None, None), peak)
+    self.assertLess(state["start"], len(x))
+
   def test_train_loss_and_training_loops(self):
     torch.manual_seed(11)
-    locator = self.build()
+    locator = make_r()
     tokens = [i % 7 for i in range(120)]
     anchors = [(120, 4, 80), (90, 30, 90)]
     hidden = hidden_states(len(tokens))
@@ -494,37 +280,6 @@ class HazardBackendChecks:
     self.assertEqual(counts["positive"], len(anchors))
     self.assertGreater(counts["loss"], 0.)
 
-class CausalAttnRLocatorTest(HazardBackendChecks, unittest.TestCase):
-  backend = "causal_attn"
-
-  def test_build_returns_backend(self):
-    self.assertIsInstance(self.build(), CausalAttnRLocator)
-    self.assertEqual(self.build().n_heads, 8)
-    with self.assertRaises(AssertionError):
-      self.build(max_scan=MIN_COPY - 1)
-
-  def test_early_stop_hits_sharp_peak(self):
-    locator = self.build(scan_chunk=4).eval()
-    locator.end_cost_ratio = None
-    x = torch.randn(40, DIMS["d"])
-    peak = 12
-    state = {"start": 0}
-
-    def sharp(feat):
-      n = feat.size(-2)
-      vals = feat.new_full((n,), -20.0)
-      offs = torch.arange(state["start"], state["start"] + n)
-      vals[offs == peak] = 20.0
-      state["start"] += n
-      return vals.reshape(*feat.shape[:-1], 1)
-
-    with patch.object(locator.stop_head, "forward", side_effect=sharp):
-      self.assertEqual(locator.locate(x, 0, None, None, None), peak)
-    self.assertLess(state["start"], len(x))
-
-class GDNRLocatorTest(HazardBackendChecks, unittest.TestCase):
-  backend = "gdn"
-
   def test_block_streaming_matches_full(self):
     torch.manual_seed(3)
     block = GDNBlock(DIMS["d"], 4).eval()
@@ -545,36 +300,11 @@ class GDNRLocatorTest(HazardBackendChecks, unittest.TestCase):
 class BackendRegistryTest(unittest.TestCase):
   def test_defaults_and_registry(self):
     self.assertEqual(L_BACKENDS, {"attn": AttnLLocator})
-    self.assertEqual(R_BACKENDS, {
-      "two_stage": TwoStageRLocator, "full_attn": FullAttnRLocator,
-      "causal_attn": CausalAttnRLocator, "gdn": GDNRLocator,
-    })
     self.assertEqual(DEFAULT_L_BACKEND, "attn")
-    self.assertEqual(DEFAULT_R_BACKEND, "two_stage")
     self.assertIsInstance(make_l(), L_BACKENDS[DEFAULT_L_BACKEND])
-    self.assertIsInstance(
-      make_r("two_stage"), R_BACKENDS[DEFAULT_R_BACKEND],
-    )
-    self.assertIsInstance(make_r("full_attn"), FullAttnRLocator)
-    self.assertIsInstance(make_r("causal_attn"), CausalAttnRLocator)
-    self.assertIsInstance(make_r("gdn"), GDNRLocator)
-
-  def test_unknown_backends_are_rejected(self):
+    self.assertIs(RLocator, GDNRLocator)
     with self.assertRaises(AssertionError):
       build_l_locator("missing")
-    with self.assertRaises(AssertionError):
-      build_r_locator("missing")
-
-  def test_build_dispatches_backends(self):
-    l_locator = make_l()
-    r_locator = make_r("two_stage")
-    self.assertIsInstance(l_locator, AttnLLocator)
-    self.assertIsInstance(r_locator, TwoStageRLocator)
-    self.assertTrue(l_locator.use_query_encoder)
-    self.assertFalse(r_locator.use_query_encoder)
-    self.assertIsNone(r_locator.encode_query(None))
-    drafter = CopyLocatorDrafter(l_locator, r_locator)
-    self.assertEqual(drafter.min_copy, l_locator.min_copy)
 
 class TinyRLocator(FeatureEncoder):
   use_query_encoder = False
@@ -587,7 +317,7 @@ class TinyRLocator(FeatureEncoder):
   def prepare_eval(self, x):
     return self.head(x).squeeze(-1)
 
-  def predict_end(self, x, visible, left, cache, q):
+  def predict_end(self, x, visible, left, cache, q, max_scan):
     assert q is None
     assert cache is not None
     return (left + self.min_copy).clamp_max(visible)
@@ -607,9 +337,9 @@ class DecoupledRBackendTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(7)
     self.locator = TinyRLocator()
-    length = 2 * BLOCK_SIZE
+    length = 64
     self.tokens = list(range(1, length + 1))
-    self.anchors = [(length - 1, 0, BLOCK_SIZE), (length - 2, 4, 20)]
+    self.anchors = [(length - 1, 0, 32), (length - 2, 4, 20)]
     self.hidden = tuple(
       torch.randn(length - 1, DIMS["d_model"]) for _ in HIDDEN_LAYERS
     )

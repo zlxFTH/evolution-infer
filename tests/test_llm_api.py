@@ -20,7 +20,10 @@ from evo_infer.l_locator import (
 from evo_infer.mix import Mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import DSpark, Model, SPEC_MODES, Spec
-from evo_infer.r_locator import build_r_locator
+from evo_infer.r_locator import (
+  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
+  RLocator, SCAN_CHUNK,
+)
 
 LAYERS = (0, 1, 2, 3)
 
@@ -49,8 +52,9 @@ class LLMTest(unittest.TestCase):
       coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
       n_heads=N_HEADS,
     ).eval()
-    self.r_locator = build_r_locator(
-      "two_stage", d_model=32, d=16, d_span=None, min_copy=MIN_COPY,
+    self.r_locator = RLocator(
+      32, 16, MIN_COPY, DEFAULT_MAX_SCAN, MAX_TRAIN_LEN, SCAN_CHUNK,
+      EARLY_STOP_EPS, R_HEADS,
     ).eval()
     dspark_params = Params(
       model=self.model_cfg,
@@ -83,7 +87,7 @@ class LLMTest(unittest.TestCase):
         return_value=self.l_locator,
       ),
       patch(
-        "evo_infer.engine.engine.build_r_locator",
+        "evo_infer.engine.engine.RLocator",
         return_value=self.r_locator,
       ),
       patch(
@@ -134,7 +138,6 @@ class LLMTest(unittest.TestCase):
     self.assertEqual(spec.mode, "none")
     self.assertIsNone(spec.mix_ckpt)
     self.assertEqual(spec.l_backend, "attn")
-    self.assertEqual(spec.r_backend, "two_stage")
     self.assertEqual(spec.locator_dim, 512)
     self.assertEqual(spec.min_copy, 5)
     self.assertEqual(spec.ngram_size, 4)

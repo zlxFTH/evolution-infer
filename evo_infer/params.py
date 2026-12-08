@@ -28,7 +28,6 @@ SPEC_MODES = (
 class Spec:
   mode         : str             = 'none'
   l_backend    : str             = 'attn'
-  r_backend    : str             = 'two_stage'
   locator_dim  : int             = 512
   min_copy     : int             = 5
   hidden_layers: tuple[int, ...] = (3, 19, 47, 63)

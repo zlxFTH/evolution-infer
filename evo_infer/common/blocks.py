@@ -1,11 +1,25 @@
+from functools import lru_cache
 import torch
+from functools import lru_cache
 import torch.nn.functional as F
 from torch import nn
 
+from ..cache.cache import BatchContext
 from ..model.mlp import GatedMLP
 from ..model.norm import RMS_NORM_EPS, RMSNorm, RMSNormGated
-from ..ops.gdn import gated_delta_recur
+from ..ops.gdn import (
+  batch_causal_conv1d, can_use_fused_gdn_decode, fused_chunk_gdn,
+  fused_gdn_decode, gated_delta_recur,
+)
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
+
+@lru_cache(maxsize=64)
+def _gdn_single_ctx(s, dev):
+  q_off_t = torch.tensor([0, s], dtype=torch.int32, device=dev)
+  gdn_t = torch.zeros(1, dtype=torch.int32, device=dev)
+  return BatchContext(
+    True, [0, s], [s], [s], gdn_t, [[]], [0], q_off_t, gdn_t, s,
+  )
 
 class CachedAttnBlock(nn.Module):
   def __init__(self, d, n_heads):
@@ -71,7 +85,7 @@ class SelfAttnBlock(nn.Module):
     return states + self.ffn(states)
 
 class GDNBlock(nn.Module):
-  N_HEADS = 8
+  N_HEADS = 4
   CONV_KERNEL = 4
 
   def __init__(self, d, n_heads):
@@ -94,16 +108,60 @@ class GDNBlock(nn.Module):
     self.norm_gated = RMSNormGated(self.head_dim, RMS_NORM_EPS)
     self.out_proj = nn.Linear(d, d, bias=False)
     self.ffn = GatedMLP(d, d * 2, d)
+    self._conv_w = None
+
+  def _conv_weight(self):
+    w = self.conv1d.weight
+    if (
+      self._conv_w is None or self._conv_w.dtype != w.dtype
+      or self._conv_w.device != w.device
+    ):
+      self._conv_w = w.squeeze(1).t().contiguous()
+    return self._conv_w
+
+  def _can_fast_path(self, states):
+    return (
+      not torch.is_grad_enabled() and states.is_cuda
+      and states.dtype == torch.bfloat16 and self.head_dim == 128
+      and self.A_log.dtype == torch.bfloat16
+      and self.dt_bias.dtype == torch.bfloat16
+      and self.norm_gated.weight.dtype == torch.bfloat16
+      and self.conv1d.weight.dtype == torch.bfloat16
+    )
 
   def forward_seq(self, states, conv_state, recur_state):
     s, d = states.shape
     h, hd = self.n_heads, self.head_dim
     x = self.norm(states)
     qkv = self.in_proj_qkv(x)
-    z = self.in_proj_z(x).view(s, h, hd)
+    z = self.in_proj_z(x)
     a = self.in_proj_a(x)
     b = self.in_proj_b(x)
     width = self.CONV_KERNEL - 1
+    if self._can_fast_path(states):
+      ctx = _gdn_single_ctx(s, states.device)
+      if conv_state is None:
+        conv_state = qkv.new_zeros((1, width, 3 * d))
+      else:
+        conv_state = conv_state.clone()
+      if recur_state is None:
+        recur_buf = states.new_zeros((1, h, hd, hd), dtype=torch.float32)
+      else:
+        recur_buf = recur_state.unsqueeze(0).clone()
+      qkv = batch_causal_conv1d(qkv, self._conv_weight(), conv_state, ctx)
+      fn = (
+        fused_gdn_decode
+        if can_use_fused_gdn_decode(qkv, hd, ctx)
+        else fused_chunk_gdn
+      )
+      out = fn(
+        qkv, z, a, b, self.A_log, self.dt_bias, self.norm_gated.weight,
+        recur_buf, ctx, h, h, RMS_NORM_EPS,
+      )
+      states = states + self.out_proj(out)
+      return states + self.ffn(states), conv_state, recur_buf[0]
+
+    z = z.view(s, h, hd)
     qkv_t = qkv.transpose(0, 1)
     if conv_state is None:
       conv_state = qkv_t.new_zeros((qkv_t.size(0), width))

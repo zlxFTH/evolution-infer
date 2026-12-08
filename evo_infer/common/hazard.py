@@ -41,18 +41,6 @@ def slice_source(x, visible, left, m, x_eos):
   eos = x_eos.to(x.dtype)
   return torch.where((pos == visible)[..., None], eos, src)
 
-def build_causal_batch(x, visible, left, m, q, x_eos):
-  m_max = int(m.max().item())
-  offs = torch.arange(m_max + 1, device=x.device)
-  pos = left[:, None] + offs[None, :]
-  tok_valid = offs[None, :] <= m[:, None]
-  is_eos = tok_valid & (pos == visible[:, None])
-  safe = pos.minimum(visible[:, None] - 1).clamp_min(0)
-  src = x[safe]
-  src = torch.where(is_eos[..., None], x_eos.to(x.dtype), src)
-  src = src.masked_fill(~tok_valid[..., None], 0)
-  return torch.cat((q.to(x.dtype)[:, None], src), dim=1)
-
 def hazard_loss(logits, visible, left, right, min_copy, m):
   offs = torch.arange(logits.size(1), device=logits.device)[None, :]
   length = right - left

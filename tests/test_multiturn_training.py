@@ -20,7 +20,10 @@ from evo_infer.l_locator import (
   RIGHT_WINDOW, TOP_M, l_loss,
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
-from evo_infer.r_locator import RLocator, r_loss
+from evo_infer.r_locator import (
+  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
+  RLocator, SCAN_CHUNK, r_loss,
+)
 from train.l_locator import train as train_l
 from train.locator_common import (
   positive_anchors, prompt_length, sample_anchors, token_ids,
@@ -98,11 +101,17 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertIsNotNone(grad)
     self.assertGreater(grad.abs().sum().item(), 0.)
 
+  def _make_r(self):
+    return RLocator(
+      8, 8, L_MIN_COPY, DEFAULT_MAX_SCAN, MAX_TRAIN_LEN, SCAN_CHUNK,
+      EARLY_STOP_EPS, R_HEADS,
+    )
+
   def test_r_loss_uses_positive_anchors_only(self):
-    locator = RLocator(8, 8, None, L_MIN_COPY)
+    locator = self._make_r()
     x = locator(self.hidden)
     losses = r_loss(locator, x, positive_anchors(self.anchors), None)
-    self.assertCountEqual(losses, ("end_block", "end_tok"))
+    self.assertCountEqual(losses, ("end",))
     for value in losses.values():
       self.assertTrue(value.isfinite())
       self.assertGreater(value.item(), 0.)
@@ -110,12 +119,12 @@ class MultiTurnLocatorTest(unittest.TestCase):
     for value in negatives.values():
       self.assertEqual(value.item(), 0.)
     sum(losses.values()).backward()
-    for name, param in locator.end_head.named_parameters():
+    for name, param in locator.stop_head.named_parameters():
       if param.grad is not None:
         self.assertTrue(param.grad.isfinite().all(), name)
-    chunk_grad = locator.end_head.mlp_r_chunk.gate.weight.grad
-    self.assertIsNotNone(chunk_grad)
-    self.assertGreater(chunk_grad.abs().sum().item(), 0.)
+    stop_grad = locator.stop_head.gate.weight.grad
+    self.assertIsNotNone(stop_grad)
+    self.assertGreater(stop_grad.abs().sum().item(), 0.)
 
   def test_backward_matches_full_batch_for_both_targets(self):
     prompt_len = prompt_length(LOCATOR_ROW)
@@ -128,7 +137,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
             8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
           )
           if target == "l"
-          else RLocator(8, 8, None, L_MIN_COPY)
+          else self._make_r()
         )
         split = deepcopy(locator)
 
@@ -176,7 +185,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
           train_l.eval_l, train_l.validate_l, len(self.anchors), "recall=",
         ),
         (
-          lambda: RLocator(8, 8, None, L_MIN_COPY),
+          self._make_r,
           train_r.eval_r, train_r.validate_r, self.n_pos, "end_exact=",
         ),
       )

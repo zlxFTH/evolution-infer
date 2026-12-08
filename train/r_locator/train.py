@@ -6,9 +6,8 @@ import torch
 from torch.utils.data import Dataset
 
 from evo_infer.r_locator import (
-  DEFAULT_MAX_SCAN, DEFAULT_R_BACKEND, DEFAULT_WINDOW, EARLY_STOP_EPS,
-  MAX_TRAIN_LEN, MIN_COPY, N_HEADS, R_BACKENDS, SCAN_CHUNK, TRAIN_WINDOWS,
-  build_r_locator,
+  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, MIN_COPY, N_HEADS, RLocator,
+  SCAN_CHUNK,
 )
 from evo_infer.r_locator.encoder import Anchors
 from ..locator_common import (
@@ -108,12 +107,7 @@ def eval_r(locator, validation, anchors_per_row=32):
         chunk = positives[i : i + 8]
         visible, left, right = Anchors(x, chunk).ends()
         q = None if q_all is None else q_all[i : i + 8]
-        if hasattr(locator, "window"):
-          ends = locator.predict_end(x, visible, left, cache, q, None)
-        elif hasattr(locator, "max_scan"):
-          ends = locator.predict_end(x, visible, left, cache, q, None)
-        else:
-          ends = locator.predict_end(x, visible, left, cache, q)
+        ends = locator.predict_end(x, visible, left, cache, q, None)
         counts["end_exact"] += (ends == right).sum().item()
         counts["end_long"] += (ends > right).sum().item()
       losses = locator.loss(x, positives, q_all)
@@ -135,26 +129,13 @@ def validate_r(locator, validation, anchors_per_row=32):
 
 def main():
   parser = build_parser(ROOT / "checkpoints/r_locator.pt")
-  parser.add_argument(
-    "--backend", default=DEFAULT_R_BACKEND, choices=sorted(R_BACKENDS),
-  )
   args = parser.parse_args()
   train, validation, d_model = prepare_splits(args)
-  if args.backend == "two_stage":
-    locator = build_r_locator(
-      args.backend, d_model=d_model, d=512, d_span=None, min_copy=MIN_COPY,
-    ).cuda()
-  elif args.backend == "full_attn":
-    locator = build_r_locator(
-      args.backend, d_model=d_model, d=512, min_copy=MIN_COPY,
-      window=DEFAULT_WINDOW, train_windows=TRAIN_WINDOWS, n_heads=N_HEADS,
-    ).cuda()
-  else:
-    locator = build_r_locator(
-      args.backend, d_model=d_model, d=512, min_copy=MIN_COPY,
-      max_scan=DEFAULT_MAX_SCAN, max_train_len=MAX_TRAIN_LEN,
-      scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=N_HEADS,
-    ).cuda()
+  locator = RLocator(
+    d_model=d_model, d=512, min_copy=MIN_COPY,
+    max_scan=DEFAULT_MAX_SCAN, max_train_len=MAX_TRAIN_LEN,
+    scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=N_HEADS,
+  ).cuda()
 
   def make_dataset(epoch):
     seed = 42 + epoch * 100000
