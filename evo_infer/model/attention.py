@@ -1,7 +1,9 @@
 import torch
 from torch import nn
 
+from ..ops.activation import mul_sigmoid
 from ..ops.attention import paged_attention
+from ..ops.rope import can_use_fused_qk_norm_rope, fused_qk_norm_rope
 from .norm import RMSNorm
 from .rope import RoPE
 
@@ -33,19 +35,24 @@ class Attention(nn.Module):
     m = self.params.model
     seq_len = x.shape[0]
 
-    q, gate = torch.chunk(
-      self.q_proj(x).view(seq_len, m.num_heads, m.head_dim * 2), 2, dim=-1,
-    )
-    gate = gate.reshape(seq_len, -1)
+    q_gate = self.q_proj(x).view(seq_len, m.num_heads, m.head_dim * 2)
     k = self.k_proj(x).view(seq_len, m.num_kv_heads, m.head_dim)
     v = self.v_proj(x).view(seq_len, m.num_kv_heads, m.head_dim)
 
-    q = self.q_norm(q)
-    k = self.k_norm(k)
-    q, k = self.rope(positions, q, k)
+    if can_use_fused_qk_norm_rope(q_gate, self.rope.cos_cached):
+      q, k, gate = fused_qk_norm_rope(
+        q_gate, k, positions, self.rope.cos_cached, self.rope.sin_cached,
+        self.q_norm.weight, self.k_norm.weight, m.rms_norm_eps,
+      )
+    else:
+      q, gate = torch.chunk(q_gate, 2, dim=-1)
+      gate = gate.reshape(seq_len, -1)
+      q = self.q_norm(q)
+      k = self.k_norm(k)
+      q, k = self.rope(positions, q, k)
 
     out = paged_attention(
       q, k, v, cache.k_cache[self.layer_id], cache.v_cache[self.layer_id],
       batch_ctx,
     )
-    return self.o_proj(out.reshape(seq_len, -1) * torch.sigmoid(gate))
+    return self.o_proj(mul_sigmoid(out.reshape(seq_len, -1), gate))

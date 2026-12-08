@@ -1,5 +1,6 @@
 from torch import nn
 
+from ..ops.norm import fused_add_rms_norm
 from .attention import Attention
 from .linear_attention import LinearAttention
 from .mlp import MLP
@@ -25,8 +26,9 @@ class DecoderBlock(nn.Module):
       x = self.self_attn(positions, x, cache, batch_ctx)
     else:
       x = self.linear_attn(x, cache, batch_ctx)
-    x = res + x
-    res = x
-    x = self.post_attention_layernorm(x)
+    x, res = fused_add_rms_norm(
+      x, res, self.post_attention_layernorm.weight,
+      self.post_attention_layernorm.eps,
+    )
     x = self.mlp(x)
     return res + x

@@ -1,6 +1,28 @@
+from pathlib import Path
+
 import torch
 
+from .cuda_ext import load_cuda
+
 ROPE_BASE = 1000.0
+
+def _ext():
+  src = Path(__file__).resolve().parents[2] / "csrc" / "qk_norm_rope.cu"
+  return load_cuda("evo_infer_qk_norm_rope", src)
+
+def can_use_fused_qk_norm_rope(q_gate, cos_cache):
+  return (
+    q_gate.is_cuda and q_gate.dtype == torch.bfloat16
+    and q_gate.is_contiguous() and q_gate.size(2) == 512
+    and cos_cache.size(1) == 64
+  )
+
+def fused_qk_norm_rope(
+  q_gate, k, positions, cos_cache, sin_cache, q_norm_w, k_norm_w, eps,
+):
+  return _ext().fused_qk_norm_rope(
+    q_gate, k, positions, cos_cache, sin_cache, q_norm_w, k_norm_w, eps,
+  )
 
 def rotate_half(x):
   x1 = x[..., : x.shape[-1] // 2]
