@@ -18,11 +18,12 @@ from evo_infer.l_locator import (
   l_loss,
 )
 from evo_infer.l_locator.training import Anchors
+from evo_infer.common.hazard import hazard_predict
 from evo_infer.r_locator import (
-  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
-  SCAN_CHUNK, GDNRLocator, HazardRSession, RLocator, r_loss,
+  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, SCAN_CHUNK, GDNRLocator,
+  HazardRSession, RLocator, r_loss,
 )
-from evo_infer.r_locator.encoder import FeatureEncoder
+from evo_infer.common.encoder import FeatureEncoder
 from evo_infer.r_locator.gdn import GDNBlock
 from train.r_locator import train as train_r
 
@@ -38,9 +39,8 @@ def make_l(**overrides):
 
 def make_r(**overrides):
   kw = dict(
-    d_model=32, d=16, min_copy=MIN_COPY, max_scan=DEFAULT_MAX_SCAN,
-    max_train_len=MAX_TRAIN_LEN, scan_chunk=SCAN_CHUNK,
-    early_stop_eps=EARLY_STOP_EPS, n_heads=R_HEADS,
+    d_model=32, d=16, min_copy=MIN_COPY, max_train_len=MAX_TRAIN_LEN,
+    scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=R_HEADS,
   ) | overrides
   return RLocator(**kw)
 
@@ -173,8 +173,6 @@ class GDNRLocatorTest(unittest.TestCase):
     self.assertIsInstance(locator, GDNRLocator)
     self.assertTrue(locator.use_query_encoder)
     self.assertEqual(locator.anchor_batch_size, 16)
-    with self.assertRaises(AssertionError):
-      make_r(max_scan=MIN_COPY - 1)
     prompt = PATTERN * 3
     tokens = prompt + PATTERN + [9]
     hidden = hidden_states(len(tokens))
@@ -187,7 +185,7 @@ class GDNRLocatorTest(unittest.TestCase):
     torch.testing.assert_close(session.x[:len(tokens)], x)
     torch.testing.assert_close(session.last_q, q)
     left = 4
-    expected = locator.locate(x, left, None, q, None)
+    expected = locator.locate(x, left, q)
     self.assertEqual(session.locate(left), expected)
     self.assertGreaterEqual(expected, left + locator.min_copy)
     self.assertLessEqual(expected, len(tokens))
@@ -210,11 +208,15 @@ class GDNRLocatorTest(unittest.TestCase):
     x = torch.randn(64, DIMS["d"])
     visible = x.new_tensor([64, 50], dtype=torch.long)
     left = x.new_tensor([0, 10], dtype=torch.long)
-    ends = locator.predict_end(x, visible, left, None, None, None)
-    self.assertEqual(locator.locate(x, 0, None, None, None), ends[0].item())
-    self.assertEqual(
-      locator.locate(x[:50], 10, None, None, None), ends[1].item(),
+    m = visible - left
+    logits = locator.forward_logits(x, visible, left, m, None)
+    expected = hazard_predict(
+      logits, left, m, locator.min_copy, locator.end_cost_ratio,
     )
+    ends = locator.predict_end(x, visible, left, None)
+    torch.testing.assert_close(ends, expected)
+    self.assertEqual(locator.locate(x, 0, None), expected[0].item())
+    self.assertEqual(locator.locate(x[:50], 10, None), expected[1].item())
 
   def test_early_stop_hits_sharp_peak(self):
     locator = make_r(scan_chunk=4).eval()
@@ -232,7 +234,7 @@ class GDNRLocatorTest(unittest.TestCase):
       return vals.reshape(*feat.shape[:-1], 1)
 
     with patch.object(locator.stop_head, "forward", side_effect=sharp):
-      self.assertEqual(locator.locate(x, 0, None, None, None), peak)
+      self.assertEqual(locator.locate(x, 0, None), peak)
     self.assertLess(state["start"], len(x))
 
   def test_train_loss_and_training_loops(self):
@@ -317,9 +319,8 @@ class TinyRLocator(FeatureEncoder):
   def prepare_eval(self, x):
     return self.head(x).squeeze(-1)
 
-  def predict_end(self, x, visible, left, cache, q, max_scan):
+  def predict_end(self, x, visible, left, q):
     assert q is None
-    assert cache is not None
     return (left + self.min_copy).clamp_max(visible)
 
   def loss(self, x, anchors, q):

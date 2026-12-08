@@ -60,7 +60,6 @@ class Mix:
   right_window     : int   = 512
   top_m            : int   = 16
   top_r            : int   = 4
-  max_scan         : int   = 2048
   scan_chunk       : int   = 64
   early_stop_eps   : float = 1e-3
   start_threshold  : float = 0.5

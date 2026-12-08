@@ -15,8 +15,7 @@ from evo_infer.l_locator import (
   COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
 from evo_infer.r_locator import (
-  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
-  RLocator, SCAN_CHUNK,
+  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
 )
 from evo_infer.copygen import (
   MIN_COPY, MIN_MATCH, CopyGenHeads, CopyGenSession, SuffixMatcher,
@@ -115,8 +114,8 @@ class CopyGenRefactorTest(unittest.TestCase):
       n_heads=N_HEADS,
     ).eval()
     r_locator = RLocator(
-      self.model_cfg.hidden_size, 8, 2, DEFAULT_MAX_SCAN, MAX_TRAIN_LEN,
-      SCAN_CHUNK, EARLY_STOP_EPS, R_HEADS,
+      self.model_cfg.hidden_size, 8, 2, MAX_TRAIN_LEN, SCAN_CHUNK,
+      EARLY_STOP_EPS, R_HEADS,
     ).eval()
     actual = self.engine(
       "copy_locator", l_locator, r_locator,

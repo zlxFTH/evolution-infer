@@ -1,9 +1,7 @@
 import argparse
-import json
 import math
-import random
-from itertools import islice
 from pathlib import Path
+import random
 
 import torch
 import torch.nn.functional as F
@@ -11,7 +9,9 @@ import torch.nn.functional as F
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
 from evo_infer.copygen.heads import DEFAULT_DROPOUT
 from evo_infer.copygen.matcher import MAX_CANDIDATES
-from .utils import ROOT, load_backbone, prefill_hidden, save_checkpoint
+from .utils import (
+  ROOT, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
+)
 
 def training_example(row):
   turns = row["turns"] if "turns" in row else [row]
@@ -24,24 +24,22 @@ def training_example(row):
     if j:
       for tok in turn["prompt_ids"]:
         matcher.append(tok, 0)
-        matched.append(0)
-        lengths.append(0)
-        gen_mask.append(False)
+      n = len(turn["prompt_ids"])
+      matched.extend([0] * n)
+      lengths.extend([0] * n)
+      gen_mask.extend([False] * n)
     for seg, key in ((1, "cot_ids"), (2, "output_ids")):
       target = turn[key]
       for i, tok in enumerate(target):
         matched.append(matcher.longest)
-        best_len = 0
+        best = 0
         for s in matcher.candidates(MAX_CANDIDATES):
-          src_end = matcher.seg_ends[matcher.segs[s]]
-          limit = min(src_end - s, len(target) - i)
-          length = 0
-          while length < limit:
-            if matcher.tokens[s + length] != target[i + length]:
-              break
-            length += 1
-          best_len = max(best_len, length)
-        lengths.append(best_len)
+          limit = min(matcher.seg_ends[matcher.segs[s]] - s, len(target) - i)
+          k = 0
+          while k < limit and matcher.tokens[s + k] == target[i + k]:
+            k += 1
+          best = max(best, k)
+        lengths.append(best)
         gen_mask.append(True)
         matcher.append(tok, seg)
   if not any(gen_mask[max(1 - len(prompt), 0):]):
@@ -53,37 +51,34 @@ def train_loss(backbone, heads, example, device="cuda"):
   tokens = torch.tensor(ids, dtype=torch.long, device=device)
   with torch.no_grad():
     hidden, _ = prefill_hidden(backbone, tokens)
-
-  # The hidden state at t - 1 predicts the token at t.
   start, skip = max(p_len - 1, 0), max(1 - p_len, 0)
   n = max(0, min(len(ids) - start, len(hidden) - start, len(gen_mask) - skip))
-  labels = slice(skip, skip + n)
-  mask = torch.tensor(gen_mask[labels], device=device, dtype=torch.bool)
-  m = torch.tensor(matched[labels], device=device, dtype=torch.long)[mask]
-  l = torch.tensor(lengths[labels], device=device, dtype=torch.long)[mask]
+  sl = slice(skip, skip + n)
+  mask = torch.tensor(gen_mask[sl], device=device, dtype=torch.bool)
+  m = torch.tensor(matched[sl], device=device, dtype=torch.long)[mask]
+  l = torch.tensor(lengths[sl], device=device, dtype=torch.long)[mask]
   feat = heads.features(hidden[start : start + n][mask], m)
   copy = (m >= MIN_MATCH) & (l >= MIN_COPY)
   logits = heads.trigger_head(feat).float()
-  trig_loss = F.cross_entropy(logits, copy.long()) if len(m) else logits.sum()
+  trig = F.cross_entropy(logits, copy.long()) if len(m) else logits.sum()
   len_loss = F.smooth_l1_loss(
     heads.log_length(feat[copy]).squeeze(-1), l[copy].float().log(), beta=1.0,
-  ) if copy.any() else trig_loss.new_zeros(())
-  return trig_loss, len_loss
+  ) if copy.any() else trig.new_zeros(())
+  return trig, len_loss
 
 def load_examples(path, limit=None):
-  with path.open(encoding="utf-8") as stream:
-    return [
-      example for row in islice(map(json.loads, stream), limit)
-      if (example := training_example(row)) is not None
-    ]
+  return [
+    ex for row in load_jsonl(path, limit)
+    if (ex := training_example(row)) is not None
+  ]
 
 @torch.inference_mode()
 def validate(backbone, heads, examples, len_weight, device="cuda"):
   heads.eval()
-  total = 0.0
-  for example in examples:
-    trig, length = train_loss(backbone, heads, example, device)
-    total += (trig + len_weight * length).item()
+  total = sum(
+    (t + len_weight * l).item()
+    for t, l in (train_loss(backbone, heads, ex, device) for ex in examples)
+  )
   val_loss = total / len(examples)
   print(f"val_loss={val_loss:.6f}", flush=True)
   return val_loss
@@ -105,25 +100,12 @@ def main():
   p.add_argument("--lr", type=float, default=1e-4)
   p.add_argument("--len-weight", type=float, default=1.0)
   args = p.parse_args()
+  assert args.patience > 0, "--patience must be positive"
 
-  if args.patience < 1:
-    p.error("--patience must be positive")
   examples = load_examples(args.data, args.limit)
-  if not examples:
-    p.error("no training examples found")
-  validation = None
-  if args.validation_data is not None:
-    validation = load_examples(args.validation_data)
-    if not validation:
-      p.error("no validation examples found")
-  pos = total = 0
-  for _, p_len, matched, lengths, gen_mask in examples:
-    skip = max(1 - p_len, 0)
-    for m, length, gen in zip(matched[skip:], lengths[skip:], gen_mask[skip:]):
-      if gen:
-        total += 1
-        pos += m >= MIN_MATCH and length >= MIN_COPY
-  print(f"rows={len(examples)} copy={pos} gen={total - pos}", flush=True)
+  assert examples, "no training examples found"
+  val = load_examples(args.validation_data) if args.validation_data else None
+  assert val is None or val, "no validation examples found"
 
   torch.manual_seed(42)
   rng = random.Random(42)
@@ -135,9 +117,7 @@ def main():
   opt = torch.optim.AdamW(params, lr=args.lr)
   steps = args.epochs * math.ceil(len(examples) / args.grad_accum)
   sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
-  args.output.parent.mkdir(parents=True, exist_ok=True)
-  step = stale_epochs = 0
-  best_val_loss = math.inf
+  step, stale, best = 0, 0, math.inf
   for epoch in range(args.epochs):
     heads.train()
     rng.shuffle(examples)
@@ -153,24 +133,22 @@ def main():
       opt.step()
       sched.step()
       step += 1
-      trig, length = (losses / len(batch)).tolist()
-      print(
-        f"step {step}/{steps} trigger={trig:.4f} length={length:.4f}",
-        flush=True,
-      )
-      if validation is None and (step == 1 or step % 10 == 0 or step == steps):
+      t, l = (losses / len(batch)).tolist()
+      print(f"step {step}/{steps} trigger={t:.4f} length={l:.4f}", flush=True)
+      if val is None and (step == 1 or step % 10 == 0 or step == steps):
         save_checkpoint(heads, args.output)
-    if validation is not None:
-      print(f"epoch {epoch + 1}/{args.epochs}", flush=True)
-      val_loss = validate(backbone, heads, validation, args.len_weight)
-      if val_loss < best_val_loss:
-        best_val_loss, stale_epochs = val_loss, 0
-        save_checkpoint(heads, args.output)
-      else:
-        stale_epochs += 1
-        if stale_epochs >= args.patience:
-          print(f"early stop: best val_loss={best_val_loss:.6f}", flush=True)
-          break
+    if val is None:
+      continue
+    print(f"epoch {epoch + 1}/{args.epochs}", flush=True)
+    val_loss = validate(backbone, heads, val, args.len_weight)
+    if val_loss < best:
+      best, stale = val_loss, 0
+      save_checkpoint(heads, args.output)
+    else:
+      stale += 1
+      if stale >= args.patience:
+        print(f"early stop: best val_loss={best:.6f}", flush=True)
+        break
 
 if __name__ == "__main__":
   main()

@@ -1,7 +1,6 @@
 import torch
 import torch.nn.functional as F
 
-DEFAULT_MAX_SCAN = 512
 SCAN_CHUNK = 64
 MAX_TRAIN_LEN = 2048
 EARLY_STOP_EPS = 1e-3
@@ -26,20 +25,18 @@ class HazardRSession:
     q = self.model.encode_query([h[-1:] for h in hidden])
     self.x[start:end] = x
     self.visible = end
-    self.last_q = q[-1:]
+    self.last_q = q
 
   @torch.no_grad()
   def locate(self, left):
     v = self.visible
-    return self.model.locate(self.x[:v], left, None, self.last_q, None)
+    return self.model.locate(self.x[:v], left, self.last_q)
 
 def slice_source(x, visible, left, m, x_eos):
-  visible = torch.as_tensor(visible, device=x.device)
-  pos = left + torch.arange(m + 1, device=x.device)
-  safe = pos.minimum(visible - 1).clamp_min(0)
-  src = x[safe]
-  eos = x_eos.to(x.dtype)
-  return torch.where((pos == visible)[..., None], eos, src)
+  v, l = int(visible), int(left)
+  if l + m < v:
+    return x[l : l + m + 1]
+  return torch.cat((x[l:v], x_eos.to(x.dtype)[None]), dim=0)
 
 def hazard_loss(logits, visible, left, right, min_copy, m):
   offs = torch.arange(logits.size(1), device=logits.device)[None, :]
@@ -73,10 +70,8 @@ def hazard_predict(logits, left, m, min_copy, end_cost_ratio):
   utility = (exp_acc / cost).masked_fill(~valid, -torch.inf)
   return left + utility.argmax(dim=1) + 1
 
-def chunk_survival(logits, start_k, min_copy):
-  offs = torch.arange(
-    start_k, start_k + logits.size(1), device=logits.device,
-  )
-  keep = offs >= min_copy
-  terms = F.logsigmoid(-logits.to(torch.float32))
-  return float(terms.masked_fill(~keep[None, :], 0.0).sum())
+def chunk_survival(scores, start, min_copy):
+  skip = max(0, min_copy - start)
+  if skip >= scores.numel():
+    return 0.0
+  return F.logsigmoid(-scores[skip:].float()).sum().item()

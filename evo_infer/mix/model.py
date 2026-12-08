@@ -145,23 +145,20 @@ class MixEnd(FeatureEncoder):
   ):
     s, mx = params.spec, params.mix
     v = len(x)
-    span_cap = min(v - left, mx.max_scan, max_draft_len + 1)
+    span_cap = min(v - left, max_draft_len + 1)
     if span_cap < s.min_copy:
       return 0, -math.inf
     q_vec = x[v - 1:v] if q is None else q.reshape(1, -1).to(x.dtype)
     src = slice_source(x, v, left, span_cap, self.x_eos)
-    logits, conv, recur, log_surv, start = [], None, None, 0.0, 0
+    _, conv, recur = self.block.forward_seq(q_vec, None, None)
+    logits, log_surv, start = [], 0.0, 0
     while start < len(src):
       end = min(start + mx.scan_chunk, len(src))
-      block = src[start:end]
-      if start == 0:
-        block = torch.cat((q_vec, block), dim=0)
-      out, conv, recur = self.block.forward_seq(block, conv, recur)
-      feat = out[1:] if start == 0 else out
+      feat, conv, recur = self.block.forward_seq(src[start:end], conv, recur)
       q_exp = q_vec.to(feat.dtype).expand_as(feat)
       scores = self.stop_head(torch.cat((feat, q_exp), dim=-1)).squeeze(-1)
       logits.append(scores)
-      log_surv += chunk_survival(scores[None], start, s.min_copy)
+      log_surv += chunk_survival(scores, start, s.min_copy)
       start = end
       scanned = min(start - 1, span_cap - 1)
       if start > s.min_copy and scanned > 0:

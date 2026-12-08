@@ -21,8 +21,7 @@ from evo_infer.mix import Mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import DSpark, Model, SPEC_MODES, Spec
 from evo_infer.r_locator import (
-  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
-  RLocator, SCAN_CHUNK,
+  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
 )
 
 LAYERS = (0, 1, 2, 3)
@@ -53,8 +52,7 @@ class LLMTest(unittest.TestCase):
       n_heads=N_HEADS,
     ).eval()
     self.r_locator = RLocator(
-      32, 16, MIN_COPY, DEFAULT_MAX_SCAN, MAX_TRAIN_LEN, SCAN_CHUNK,
-      EARLY_STOP_EPS, R_HEADS,
+      32, 16, MIN_COPY, MAX_TRAIN_LEN, SCAN_CHUNK, EARLY_STOP_EPS, R_HEADS,
     ).eval()
     dspark_params = Params(
       model=self.model_cfg,

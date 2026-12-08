@@ -21,8 +21,8 @@ from evo_infer.l_locator import (
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
 from evo_infer.r_locator import (
-  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
-  RLocator, SCAN_CHUNK, r_loss,
+  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
+  r_loss,
 )
 from train.l_locator import train as train_l
 from train.locator_common import (
@@ -103,8 +103,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
 
   def _make_r(self):
     return RLocator(
-      8, 8, L_MIN_COPY, DEFAULT_MAX_SCAN, MAX_TRAIN_LEN, SCAN_CHUNK,
-      EARLY_STOP_EPS, R_HEADS,
+      8, 8, L_MIN_COPY, MAX_TRAIN_LEN, SCAN_CHUNK, EARLY_STOP_EPS, R_HEADS,
     )
 
   def test_r_loss_uses_positive_anchors_only(self):

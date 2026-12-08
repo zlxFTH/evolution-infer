@@ -11,8 +11,7 @@ from ..l_locator import (
 from ..mix import Mix
 from ..params import SPEC_MODES
 from ..r_locator import (
-  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
-  RLocator, SCAN_CHUNK,
+  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
 )
 from .drafter import (
   CopyGenDrafter, CopyLocatorDrafter, DSparkDrafter, MixDrafter, NGramDrafter,
@@ -70,8 +69,8 @@ class LLMEngine:
         right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
       )
       r_locator = RLocator(
-        dim, spec.locator_dim, spec.min_copy, DEFAULT_MAX_SCAN, MAX_TRAIN_LEN,
-        SCAN_CHUNK, EARLY_STOP_EPS, R_HEADS,
+        dim, spec.locator_dim, spec.min_copy, MAX_TRAIN_LEN, SCAN_CHUNK,
+        EARLY_STOP_EPS, R_HEADS,
       )
       if spec.l_ckpt is not None:
         l_locator = _load_state(l_locator, spec.l_ckpt, device, dtype)

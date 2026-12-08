@@ -23,8 +23,7 @@ from evo_infer.params import (
   Cache, DSpark, Mix as MixParams, Model, Params, Runtime, Scheduler, Spec,
 )
 from evo_infer.r_locator import (
-  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS,
-  RLocator, SCAN_CHUNK,
+  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
 )
 
 LAYERS = (0, 1, 2, 3)
@@ -36,7 +35,7 @@ def mix_params():
     spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
     dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
     mix=MixParams(
-      coarse_window=4, right_window=32, max_scan=128, scan_chunk=16,
+      coarse_window=4, right_window=32, scan_chunk=16,
     ),
   )
 
@@ -81,9 +80,8 @@ class MixTest(unittest.TestCase):
       right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
     )
     end = RLocator(
-      d_model=32, d=16, min_copy=4, max_scan=DEFAULT_MAX_SCAN,
-      max_train_len=MAX_TRAIN_LEN, scan_chunk=SCAN_CHUNK,
-      early_stop_eps=EARLY_STOP_EPS, n_heads=R_HEADS,
+      d_model=32, d=16, min_copy=4, max_train_len=MAX_TRAIN_LEN,
+      scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=R_HEADS,
     )
     self.mix.load_components(dspark, start, end)
     torch.testing.assert_close(

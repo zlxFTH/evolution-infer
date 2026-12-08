@@ -150,7 +150,7 @@ def _pick_multi_branch(
       probs = fine_logits.softmax(dim=0)
     best_i = int(probs.argmax().item())
     l_star = top[best_i][0]
-    max_extra = min(sess.visible - l_star - 1, mx.max_scan - 1, max_len)
+    max_extra = min(sess.visible - l_star - 1, max_len)
     agree = _build_agree(
       seq.token_ids, top, probs, best_i, max_extra, device,
     )

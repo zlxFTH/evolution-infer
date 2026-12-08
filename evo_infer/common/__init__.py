@@ -6,8 +6,8 @@ from .encoder import (
   HIDDEN_LAYERS, MIN_COPY, Anchors, FeatureEncoder, HiddenFusion,
 )
 from .hazard import (
-  DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK,
-  HazardRSession, chunk_survival, hazard_loss, hazard_predict, slice_source,
+  EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, HazardRSession, chunk_survival,
+  hazard_loss, hazard_predict, slice_source,
 )
 from .index import StartIndex, candidate_batch, candidate_batch_cpu
 
@@ -16,7 +16,7 @@ __all__ = [
   "StartIndex", "candidate_batch", "candidate_batch_cpu",
   "CachedAttnBlock", "SelfAttnBlock", "GDNBlock", "DraftBlock",
   "LowRankMarkovHead", "ConfidenceHead",
-  "DEFAULT_MAX_SCAN", "SCAN_CHUNK", "MAX_TRAIN_LEN", "EARLY_STOP_EPS",
+  "SCAN_CHUNK", "MAX_TRAIN_LEN", "EARLY_STOP_EPS",
   "HazardRSession", "slice_source", "hazard_loss", "hazard_predict",
   "chunk_survival",
 ]

@@ -1,11 +1,17 @@
 from dataclasses import replace
+from itertools import islice
+import json
 from pathlib import Path
 
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def load_backbone(path, device='cuda'):
+def load_jsonl(path, limit=None):
+  with path.open(encoding="utf-8") as stream:
+    return list(islice(map(json.loads, stream), limit))
+
+def load_backbone(path, device="cuda"):
   from evo_infer.model.qwen import load_qwen
   from evo_infer.params import Params, Runtime, Scheduler
 
@@ -34,6 +40,7 @@ def prefill_hidden(backbone, tokens):
   return backbone.model(positions, tokens, cache, ctx)
 
 def save_checkpoint(model, path):
+  path.parent.mkdir(parents=True, exist_ok=True)
   tmp = path.with_suffix(".tmp")
   torch.save(model.state_dict(), tmp)
   tmp.replace(path)
