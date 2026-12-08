@@ -17,10 +17,10 @@ from evo_infer.engine.sequence import Sequence
 from evo_infer.l_locator import (
   N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
-from evo_infer.mix import Mix, MixConfig, MixSession, propose_mix
+from evo_infer.mix import Mix, MixSession, propose_mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
-  Cache, DSpark, Model, Params, Runtime, Scheduler, Spec,
+  Cache, DSpark, Mix as MixParams, Model, Params, Runtime, Scheduler, Spec,
 )
 from evo_infer.r_locator import (
   DEFAULT_MAX_SCAN, EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, build_r_locator,
@@ -28,14 +28,16 @@ from evo_infer.r_locator import (
 
 LAYERS = (0, 1, 2, 3)
 
-def mix_config(**overrides):
-  base = dict(
-    block_size=4, hidden_size=32, dim=16, num_heads=4, markov_rank=8,
-    vocab_size=64, hidden_layers=LAYERS, min_copy=4, coarse_window=4,
-    right_window=32, max_scan=128, scan_chunk=16,
+def mix_params():
+  return Params(
+    runtime=Runtime(device="cpu"),
+    model=Model(hidden_size=32, vocab_size=64),
+    spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
+    dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
+    mix=MixParams(
+      coarse_window=4, right_window=32, max_scan=128, scan_chunk=16,
+    ),
   )
-  base.update(overrides)
-  return MixConfig(**base)
 
 def make_block_manager():
   params = Params(
@@ -56,8 +58,8 @@ def make_block_manager():
 class MixTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(13)
-    self.cfg = mix_config()
-    self.mix = Mix(self.cfg).eval()
+    self.params = mix_params()
+    self.mix = Mix(self.params).eval()
     self.embed_tokens = torch.nn.Embedding(64, 32)
     self.lm_head = torch.nn.Linear(32, 64, bias=False)
 

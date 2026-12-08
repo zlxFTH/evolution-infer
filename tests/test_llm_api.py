@@ -17,7 +17,7 @@ from evo_infer.engine.engine import LLMEngine
 from evo_infer.l_locator import (
   COARSE_WINDOW, MIN_COPY, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
-from evo_infer.mix import Mix, MixConfig
+from evo_infer.mix import Mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import DSpark, Model, SPEC_MODES, Spec
 from evo_infer.r_locator import build_r_locator
@@ -52,15 +52,13 @@ class LLMTest(unittest.TestCase):
     self.r_locator = build_r_locator(
       "two_stage", d_model=32, d=16, d_span=None, min_copy=MIN_COPY,
     ).eval()
-    self.dspark_model = DSparkModel(Params(
+    dspark_params = Params(
       model=self.model_cfg,
-      spec=Spec(hidden_layers=LAYERS),
+      spec=Spec(hidden_layers=LAYERS, locator_dim=16),
       dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
-    )).eval()
-    self.mix_model = Mix(MixConfig(
-      block_size=4, hidden_size=32, dim=16, num_heads=4, markov_rank=8,
-      vocab_size=64, hidden_layers=LAYERS,
-    )).eval()
+    )
+    self.dspark_model = DSparkModel(dspark_params).eval()
+    self.mix_model = Mix(dspark_params).eval()
 
   def params(self, max_gen_tokens=16384):
     params = Params(model=self.model_cfg, spec=Spec(hidden_layers=LAYERS))

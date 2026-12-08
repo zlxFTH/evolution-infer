@@ -25,11 +25,11 @@ def _build_agree(tokens, top, probs, best_i, max_extra, device):
 class MixSession:
   def __init__(self, mix, prompt_ids, max_new_tokens):
     self.mix = mix
-    self.cfg = mix.cfg
+    self.params = mix.params
     self.prompt_len = len(prompt_ids)
     self.visible = 0
     capacity = self.prompt_len + max_new_tokens
-    d = self.cfg.dim
+    d = self.params.dspark.draft_dim
     start = mix.start
     w = start.out_norm.weight
     self.start_x = w.new_empty((capacity, d))
@@ -42,7 +42,7 @@ class MixSession:
     self.end_q = None
     self.ctx_kv = None
     ids = prompt_ids.tolist() if torch.is_tensor(prompt_ids) else prompt_ids
-    self.index = StartIndex(ids, self.cfg.min_copy)
+    self.index = StartIndex(ids, self.params.spec.min_copy)
 
   @torch.no_grad()
   def commit(self, ids, hiddens, cached, device):
@@ -81,15 +81,16 @@ class MixSession:
   def locate_topk(self, candidates):
     v = self.visible
     qkv = (self.q_rot[:v], self.k_rot[:v], self.v[:v])
+    mx = self.params.mix
     return self.mix.start.locate_topk(
       self.start_x[:v], candidates, qkv=qkv, q=self.start_q,
-      top_r=self.cfg.top_r, threshold=self.cfg.start_threshold,
+      top_r=mx.top_r, threshold=mx.start_threshold,
     )
 
   def locate_utility(self, left, p_copy, agree, max_draft_len):
     return self.mix.end.locate_utility(
       self.end_x[:self.visible], left, q=self.end_q, p_copy=p_copy,
-      agree=agree, cfg=self.cfg, max_draft_len=max_draft_len,
+      agree=agree, params=self.params, max_draft_len=max_draft_len,
     )
 
 def _pad_ctx_kvs(sessions, seqs):
@@ -114,8 +115,8 @@ def _pad_ctx_kvs(sessions, seqs):
 def _pick_multi_branch(
   mix, state, row, seq, sess, cands, max_len, device, temperature,
 ):
-  cfg = mix.cfg
-  prefix = state.trusted_prefix(row, cfg.trusted_survival)
+  s, ds, mx = mix.params.spec, mix.params.dspark, mix.params.mix
+  prefix = state.trusted_prefix(row, mx.trusted_survival)
   if prefix:
     matched = [
       c for c in cands
@@ -125,7 +126,7 @@ def _pick_multi_branch(
       cands = matched
   p_copy, top = sess.locate_topk(cands)
   ds_tokens, ds_util = state.best_draft(
-    row, max_len, cfg.verify_cost_ratio, cfg.replay_cost,
+    row, max_len, mx.verify_cost_ratio, mx.replay_cost,
   )
   if not top:
     return ds_tokens, False
@@ -133,7 +134,7 @@ def _pick_multi_branch(
     l_star, agree = top[0][0], None
   else:
     steps = min(
-      cfg.block_size, min(sess.visible - pos - 1 for pos, _ in top),
+      ds.block_size, min(sess.visible - pos - 1 for pos, _ in top),
     )
     fine_logits = torch.tensor(
       [sc for _, sc in top], device=device, dtype=torch.float32,
@@ -149,12 +150,12 @@ def _pick_multi_branch(
       probs = fine_logits.softmax(dim=0)
     best_i = int(probs.argmax().item())
     l_star = top[best_i][0]
-    max_extra = min(sess.visible - l_star - 1, cfg.max_scan - 1, max_len)
+    max_extra = min(sess.visible - l_star - 1, mx.max_scan - 1, max_len)
     agree = _build_agree(
       seq.token_ids, top, probs, best_i, max_extra, device,
     )
   copy_d, copy_util = sess.locate_utility(l_star, p_copy, agree, max_len)
-  if copy_d >= cfg.min_copy - 1 and copy_util >= ds_util:
+  if copy_d >= s.min_copy - 1 and copy_util >= ds_util:
     return list(seq.token_ids[l_star + 1 : l_star + 1 + copy_d]), True
   return ds_tokens, False
 
@@ -162,7 +163,7 @@ def propose_mix(
   mix, embed_tokens, lm_head, sessions, seqs, budget, block_manager, reserve,
   temperature,
 ):
-  cfg = mix.cfg
+  s, mx = mix.params.spec, mix.params.mix
   extras, draft_probs = {}, {}
   need_draft = []
   cand_map = {}
@@ -173,7 +174,7 @@ def propose_mix(
     sess = sessions[seq.seq_id]
     cands = (
       sess.index.candidates(seq.token_ids[-1])
-      if max_len + 1 >= cfg.min_copy and sess.visible >= cfg.min_copy
+      if max_len + 1 >= s.min_copy and sess.visible >= s.min_copy
       else []
     )
     if len(cands) == 1:
@@ -181,7 +182,7 @@ def propose_mix(
       if top:
         left = top[0][0]
         d, _ = sess.locate_utility(left, p_copy, None, max_len)
-        if d >= cfg.min_copy - 1:
+        if d >= s.min_copy - 1:
           extra, budget = reserve(
             seq, list(seq.token_ids[left + 1 : left + 1 + d]),
             budget, block_manager,
@@ -211,7 +212,7 @@ def propose_mix(
       )
     else:
       draft, _ = state.best_draft(
-        row, max_len, cfg.verify_cost_ratio, cfg.replay_cost,
+        row, max_len, mx.verify_cost_ratio, mx.replay_cost,
       )
       is_copy = False
     extra, budget = reserve(seq, draft, budget, block_manager)

@@ -56,6 +56,22 @@ class DSpark:
   conf_weight     : float = 1.0
 
 @dataclass
+class Mix:
+  coarse_window    : int   = 5
+  right_window     : int   = 512
+  top_m            : int   = 16
+  top_r            : int   = 4
+  max_scan         : int   = 2048
+  scan_chunk       : int   = 64
+  early_stop_eps   : float = 1e-3
+  start_threshold  : float = 0.5
+  trusted_survival : float = 0.9
+  branch_threshold : float = 0.8
+  verify_cost_ratio: float = 0.05
+  end_cost_ratio   : float = 0.0023
+  replay_cost      : float = 1.0
+
+@dataclass
 class Cache:
   block_size            : int   = 256
   gpu_memory_utilization: float = 0.9
@@ -116,3 +132,4 @@ class Params:
   model    : Model     = field(default_factory=Model)
   spec     : Spec      = field(default_factory=Spec)
   dspark   : DSpark    = field(default_factory=DSpark)
+  mix      : Mix       = field(default_factory=Mix)

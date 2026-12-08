@@ -184,7 +184,7 @@ def make_example(job, text, tok, finished=True):
 
 def main():
   parser = argparse.ArgumentParser()
-  parser.add_argument("-n", "--n", type=int, default=2000)
+  parser.add_argument("-n", "--n", type=int, default=1000)
   parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
   parser.add_argument(
     "--max-prompt-tokens", type=int, default=MAX_PROMPT_TOKENS,

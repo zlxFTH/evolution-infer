@@ -8,7 +8,7 @@ from ..dspark import DSparkModel
 from ..l_locator import (
   COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
-from ..mix import Mix, MixConfig
+from ..mix import Mix
 from ..params import SPEC_MODES
 from ..r_locator import (
   DEFAULT_MAX_SCAN, DEFAULT_WINDOW, EARLY_STOP_EPS, MAX_TRAIN_LEN,
@@ -115,21 +115,8 @@ class LLMEngine:
       )
     self.mix_drafter = None
     if self.mode == 'mix':
-      d = self.params.dspark
-      assert d.draft_dim == spec.locator_dim
-      cfg = MixConfig(
-        block_size=d.block_size,
-        num_draft_layers=d.num_layers,
-        hidden_size=self.params.model.hidden_size,
-        dim=d.draft_dim,
-        num_heads=d.num_heads,
-        markov_rank=d.markov_rank,
-        markov_type=d.markov_type,
-        vocab_size=self.params.model.vocab_size,
-        hidden_layers=spec.hidden_layers,
-        min_copy=spec.min_copy,
-      )
-      mix_mod = Mix(cfg)
+      assert self.params.dspark.draft_dim == spec.locator_dim
+      mix_mod = Mix(self.params)
       if spec.mix_ckpt is not None:
         mix_mod = _load_state(mix_mod, spec.mix_ckpt, device, dtype)
       else:
