@@ -3,8 +3,8 @@ from torch import nn
 import torch.nn.functional as F
 
 from ..ops.gdn import (
-  batch_causal_conv1d, batch_gated_delta, can_use_fused_gdn_decode,
-  fused_gdn_decode,
+  batch_causal_conv1d, batch_gated_delta, can_use_chunk_gdn_tl,
+  can_use_fused_gdn_decode, fused_chunk_gdn_prefill, fused_gdn_decode,
 )
 from .norm import RMSNormGated
 
@@ -59,6 +59,14 @@ class LinearAttention(nn.Module):
 
     if can_use_fused_gdn_decode(qkv, m.linear_head_dim, batch_ctx):
       out = fused_gdn_decode(
+        qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
+        cache.recur_state[self.layer_id], batch_ctx,
+        m.linear_num_kq_heads, m.linear_num_v_heads, m.rms_norm_eps,
+      )
+      return self.out_proj(out)
+
+    if can_use_chunk_gdn_tl(qkv, m.linear_head_dim):
+      out = fused_chunk_gdn_prefill(
         qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
         cache.recur_state[self.layer_id], batch_ctx,
         m.linear_num_kq_heads, m.linear_num_v_heads, m.rms_norm_eps,

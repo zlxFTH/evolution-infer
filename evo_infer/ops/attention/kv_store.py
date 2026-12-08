@@ -1,6 +1,9 @@
 from functools import cache
+import os
 
 import torch
+
+os.environ.setdefault("CUDA_HOME", "/usr/local/cuda")
 
 @cache
 def _store_kernel(cache_shape, k_dtype, v_dtype):
