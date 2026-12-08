@@ -1,9 +1,11 @@
-from . import my_gdn, pytorch
 from .causal_conv1d import batch_causal_conv1d
-from .pytorch import gated_delta_recur
+from .chunk_gdn import batch_gated_delta, gated_delta_recur
+from .gdn_decode import can_use_fused_gdn_decode, fused_gdn_decode
 
-BACKENDS = {'pytorch': pytorch, 'my_gdn': my_gdn}
-
-def batch_gated_delta(q, k, v, g, beta, states, ctx, backend):
-  assert backend in BACKENDS
-  return BACKENDS[backend].batch_gated_delta(q, k, v, g, beta, states, ctx)
+__all__ = [
+  "batch_causal_conv1d",
+  "batch_gated_delta",
+  "can_use_fused_gdn_decode",
+  "fused_gdn_decode",
+  "gated_delta_recur",
+]

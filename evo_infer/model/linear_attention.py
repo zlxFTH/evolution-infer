@@ -2,7 +2,10 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from ..ops.gdn import batch_causal_conv1d, batch_gated_delta
+from ..ops.gdn import (
+  batch_causal_conv1d, batch_gated_delta, can_use_fused_gdn_decode,
+  fused_gdn_decode,
+)
 from .norm import RMSNormGated
 
 class LinearAttention(nn.Module):
@@ -43,19 +46,26 @@ class LinearAttention(nn.Module):
 
   def forward(self, x, cache, batch_ctx):
     m = self.params.model
-    r = self.params.runtime
     seq_len = x.shape[0]
 
     qkv = self.in_proj_qkv(x)
-    z = self.in_proj_z(x).view(
-      seq_len, m.linear_num_v_heads, m.linear_head_dim,
-    )
+    z = self.in_proj_z(x)
     a = self.in_proj_a(x)
     b = self.in_proj_b(x)
 
     qkv = batch_causal_conv1d(
       qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch_ctx,
     )
+
+    if can_use_fused_gdn_decode(qkv, m.linear_head_dim, batch_ctx):
+      out = fused_gdn_decode(
+        qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
+        cache.recur_state[self.layer_id], batch_ctx,
+        m.linear_num_kq_heads, m.linear_num_v_heads, m.rms_norm_eps,
+      )
+      return self.out_proj(out)
+
+    z = z.view(seq_len, m.linear_num_v_heads, m.linear_head_dim)
 
     q, k, v = torch.split(qkv, [m.qk_dim, m.qk_dim, m.v_dim], dim=-1)
     q = q.reshape(seq_len, m.linear_num_kq_heads, -1)
@@ -80,7 +90,6 @@ class LinearAttention(nn.Module):
 
     out = batch_gated_delta(
       q, k, v, g, beta, cache.recur_state[self.layer_id], batch_ctx,
-      r.gdn_backend,
     )
 
     out = out.to(x.dtype)
