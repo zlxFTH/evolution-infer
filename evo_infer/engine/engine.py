@@ -168,16 +168,19 @@ class LLMEngine:
       q_lens.append(length)
       kv_lens.append(end)
 
-    def tensor(ids):
+    def tensor(ids, dtype):
       return torch.tensor(
-        ids, dtype=torch.long, device=self.params.runtime.device,
+        ids, dtype=dtype, device=self.params.runtime.device,
       )
 
+    gdn_ids = [seq.gdn_id for seq in seqs]
     ctx = BatchContext(
-      is_prefill, q_offsets, q_lens, kv_lens, tensor(kv_slots),
-      [seq.block_table for seq in seqs], [seq.gdn_id for seq in seqs],
+      is_prefill, q_offsets, q_lens, kv_lens, tensor(kv_slots, torch.long),
+      [seq.block_table for seq in seqs], gdn_ids,
+      tensor(q_offsets, torch.int32), tensor(gdn_ids, torch.int32),
+      max(q_lens),
     )
-    return tensor(positions), tensor(input_ids), ctx
+    return tensor(positions, torch.long), tensor(input_ids, torch.long), ctx
 
   def _commit_drafters(self, seq, final_hidden, selected, start, end):
     if self.copy_mode == 'copygen':

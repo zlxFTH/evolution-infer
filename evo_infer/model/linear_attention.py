@@ -30,6 +30,16 @@ class LinearAttention(nn.Module):
     self.A_log = nn.Parameter(torch.zeros(m.linear_num_v_heads))
     self.norm = RMSNormGated(m.linear_head_dim, m.rms_norm_eps)
     self.out_proj = nn.Linear(m.v_dim, m.hidden_size, bias=False)
+    self._conv_w = None
+
+  def _conv_weight(self):
+    w = self.conv1d.weight
+    if (
+      self._conv_w is None or self._conv_w.dtype != w.dtype
+      or self._conv_w.device != w.device
+    ):
+      self._conv_w = w.squeeze(1).t().contiguous()
+    return self._conv_w
 
   def forward(self, x, cache, batch_ctx):
     m = self.params.model
@@ -44,8 +54,7 @@ class LinearAttention(nn.Module):
     b = self.in_proj_b(x)
 
     qkv = batch_causal_conv1d(
-      qkv.transpose(0, 1), self.conv1d.weight,
-      cache.conv_state[self.layer_id], batch_ctx, r.gdn_backend,
+      qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch_ctx,
     )
 
     q, k, v = torch.split(qkv, [m.qk_dim, m.qk_dim, m.v_dim], dim=-1)

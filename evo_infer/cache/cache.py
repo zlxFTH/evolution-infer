@@ -11,6 +11,9 @@ class BatchContext:
   kv_slots    : torch.Tensor
   block_tables: list[list[int]]
   gdn_ids     : list[int]
+  q_offsets_t : torch.Tensor
+  gdn_ids_t   : torch.Tensor
+  max_q_len   : int
 
 def single_ctx(length, block_size, device):
   pages = (length + block_size - 1) // block_size
@@ -18,6 +21,9 @@ def single_ctx(length, block_size, device):
     True, [0, length], [length], [length],
     torch.arange(length, dtype=torch.long, device=device),
     [list(range(pages))], [0],
+    torch.tensor([0, length], dtype=torch.int32, device=device),
+    torch.zeros(1, dtype=torch.int32, device=device),
+    length,
   )
 
 class PagedCache:

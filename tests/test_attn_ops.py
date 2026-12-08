@@ -75,10 +75,14 @@ class AttnOpsTest(unittest.TestCase):
     cu = [0]
     for n in q_lens:
       cu.append(cu[-1] + n)
+    gdn_ids = list(range(len(q_lens)))
     ctx = BatchContext(
       is_prefill=is_prefill, q_offsets=cu, q_lens=list(q_lens),
       kv_lens=list(ctx_lens), kv_slots=torch.cat(slots),
-      block_tables=tables, gdn_ids=list(range(len(q_lens))),
+      block_tables=tables, gdn_ids=gdn_ids,
+      q_offsets_t=torch.tensor(cu, dtype=torch.int32),
+      gdn_ids_t=torch.tensor(gdn_ids, dtype=torch.int32),
+      max_q_len=max(q_lens),
     )
     return {
       'q': torch.randn(sum(q_lens), self.heads, self.dim),
@@ -209,6 +213,9 @@ class AttnOpsTest(unittest.TestCase):
       is_prefill=True, q_offsets=[0, 3, 5], q_lens=[3, 2],
       kv_lens=[3, 2], kv_slots=torch.tensor([0, 1, 2, 4, 5]),
       block_tables=[[0], [1]], gdn_ids=[0, 1],
+      q_offsets_t=torch.tensor([0, 3, 5], dtype=torch.int32),
+      gdn_ids_t=torch.tensor([0, 1], dtype=torch.int32),
+      max_q_len=3,
     )
     cache = PagedCache(2, params)
 

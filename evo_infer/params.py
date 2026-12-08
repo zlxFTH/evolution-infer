@@ -86,7 +86,7 @@ class Model:
 
   @property
   def conv_shape(self):
-    return (self.conv_dim, self.linear_num_kernel - 1)
+    return (self.linear_num_kernel - 1, self.conv_dim)
 
   @property
   def recur_shape(self):

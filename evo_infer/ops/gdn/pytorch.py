@@ -74,22 +74,3 @@ def batch_gated_delta(q, k, v, g, beta, states, ctx):
     )
     states[gdn_id].copy_(state)
   return out
-
-def batch_causal_conv1d(qkv, weight, states, ctx):
-  out = torch.empty_like(qkv)
-  width = states.size(-1)
-  groups = weight.shape[0]
-  for i, (start, end) in enumerate(pairwise(ctx.q_offsets)):
-    q_len = end - start
-    qkv_i = qkv[:, start:end]
-    state = states[ctx.gdn_ids[i]]
-    if ctx.kv_lens[i] == q_len:
-      out[:, start:end] = F.conv1d(
-        qkv_i, weight, padding=width, groups=groups,
-      )[:, :q_len]
-      window = F.pad(qkv_i, (width - q_len, 0)) if q_len < width else qkv_i
-    else:
-      window = torch.cat((state, qkv_i), dim=1)
-      out[:, start:end] = F.conv1d(window, weight, groups=groups)
-    state.copy_(window[:, window.size(-1) - width:])
-  return F.silu(out).transpose(0, 1)
