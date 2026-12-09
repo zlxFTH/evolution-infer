@@ -1,2 +1,2 @@
 from ..utils.hazard import HazardRSession
-from .gdn import GDNRLocator, RLocator
+from .gdn import RLocator

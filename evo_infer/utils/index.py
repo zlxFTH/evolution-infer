@@ -47,11 +47,11 @@ def _match_length(tokens, t, pos, limit):
     length += 1
   return length
 
-def candidate_batch_cpu(tokens, prompt_len, anchors, min_copy):
+def candidate_batch_cpu(tokens, prompt_len, labels, min_copy):
   index = StartIndex(tokens[:prompt_len], min_copy)
-  rows = [None] * len(anchors)
-  for i in sorted(range(len(anchors)), key=lambda i: anchors[i][0]):
-    t, l, r = anchors[i]
+  rows = [None] * len(labels)
+  for i in sorted(range(len(labels)), key=lambda i: labels[i][0]):
+    t, l, r = labels[i]
     index.extend(tokens[index.t:t])
     candidates = index.candidates(tokens[t])
     positions = [p for p, _ in candidates]
@@ -69,6 +69,6 @@ def candidate_batch_cpu(tokens, prompt_len, anchors, min_copy):
 
   return tensor(0, -1), tensor(1, 0), tensor(2, 0)
 
-def candidate_batch(x, tokens, prompt_len, anchors, min_copy):
-  tensors = candidate_batch_cpu(tokens, prompt_len, anchors, min_copy)
+def candidate_batch(x, tokens, prompt_len, labels, min_copy):
+  tensors = candidate_batch_cpu(tokens, prompt_len, labels, min_copy)
   return tuple(t.to(x.device, non_blocking=True) for t in tensors)

@@ -8,7 +8,7 @@ from ..model.norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 from .encoder import MIN_COPY, FeatureEncoder
 from .index import StartIndex
-from .training import Anchors, candidate_batch
+from .training import Labels, candidate_batch
 
 COARSE_WINDOW = MIN_COPY
 RIGHT_WINDOW = 512
@@ -17,8 +17,7 @@ N_HEADS = 8
 
 class AttnLLocator(FeatureEncoder):
   start_threshold = 0.5
-  anchor_batch_size = 8
-  use_query_encoder = True
+  label_batch_size = 8
 
   def __init__(
     self, d_model, d, min_copy, coarse_window, right_window, top_m, n_heads,
@@ -87,7 +86,6 @@ class AttnLLocator(FeatureEncoder):
     )
 
   def _coarse(self, x, t, positions, overlaps, qkv, q):
-    q = x[t - 1] if q is None else q
     valid = (positions >= 0) & (positions <= t[:, None] - self.min_copy)
     safe = positions.clamp_min(0).minimum(t[:, None] - 1)
     q_rot, k_rot, v = self.project_qkv(x, 0) if qkv is None else qkv
@@ -174,11 +172,11 @@ class AttnLLocator(FeatureEncoder):
     idx = fine[0].argmax().item()
     return candidates[idx][0]
 
-  def loss(self, x, tokens, prompt_len, anchors, q, candidates):
-    batch = Anchors(x, anchors)
+  def loss(self, x, tokens, prompt_len, labels, q, candidates):
+    batch = Labels(x, labels)
     if candidates is None:
       candidates = candidate_batch(
-        x, tokens, prompt_len, anchors, self.min_copy,
+        x, tokens, prompt_len, labels, self.min_copy,
       )
     positions, overlaps, lengths = candidates
     valid = (

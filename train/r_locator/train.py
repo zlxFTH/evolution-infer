@@ -6,33 +6,31 @@ import torch
 from evo_infer.params import Model, Params
 from evo_infer.r_locator import RLocator
 from ..locator_common import (
-  LocatorDataset, backward_chunks, build_parser, gpu_autocast, load_hidden,
-  load_query, load_x, positive_anchors, prepare_splits, print_val_loss,
-  run_training, sample_anchors,
+  LocatorDataset, backward_chunks, build_labels, build_parser, gpu_autocast,
+  load_hidden, load_query, load_x, positive_labels, prepare_splits,
+  print_val_loss, run_training,
 )
 from ..utils import ROOT
 
-def backward_r(locator, x, anchors, n_pos, batch_size, q=None):
+def backward_r(locator, x, labels, n_pos, batch_size, q):
   return backward_chunks(
-    x, q, anchors, n_pos, batch_size,
-    lambda f, a, qc, _: locator.loss(f, a, qc),
+    x, q, labels, n_pos, batch_size,
+    lambda f, y, qc, _: locator.loss(f, y, qc),
   )
 
-def RDataset(items, min_copy, anchors_per_row, seed):
+def RDataset(items, min_copy, labels_per_row, seed):
   return LocatorDataset(
-    items, min_copy, anchors_per_row, seed, positive_only=True,
+    items, min_copy, labels_per_row, seed, positive_only=True,
   )
 
 @torch.no_grad()
-def eval_r(locator, validation, anchors_per_row=32):
+def eval_r(locator, validation, labels_per_row=32):
   locator.eval()
   rng = random.Random(17)
   totals = defaultdict(Counter)
   for row, source in validation:
-    tokens, anchors = sample_anchors(
-      row, rng, anchors_per_row, locator.min_copy,
-    )
-    positives = positive_anchors(anchors)
+    tokens, labels = build_labels(row, rng, labels_per_row, locator.min_copy)
+    positives = positive_labels(labels)
     if not positives:
       continue
     counts = totals[row.get("domain", "data")]
@@ -43,20 +41,19 @@ def eval_r(locator, validation, anchors_per_row=32):
       x = load_x(locator, hidden, last)
       q_all = load_query(locator, hidden, positives)
     del hidden
-    counts["anchors"] += len(positives)
+    counts["labels"] += len(positives)
     counts["positive"] += len(positives)
     with gpu_autocast(dev):
       for idx, (t, l, r) in enumerate(positives):
-        q = None if q_all is None else q_all[idx : idx + 1]
-        end = locator.locate(x[:t], l, q)
+        end = locator.locate(x[:t], l, q_all[idx : idx + 1])
         counts["end_exact"] += end == r
         counts["end_long"] += end > r
       losses = locator.loss(x, positives, q_all)
     counts["loss"] += sum(v.item() for v in losses.values())
   return totals
 
-def validate_r(locator, validation, anchors_per_row=32):
-  totals = eval_r(locator, validation, anchors_per_row)
+def validate_r(locator, validation, labels_per_row=32):
+  totals = eval_r(locator, validation, labels_per_row)
   for domain, c in sorted(totals.items()):
     print(
       f"val {domain} end_exact={c['end_exact']}/{c['positive']} "
@@ -71,7 +68,7 @@ def main():
   locator = RLocator(Params(model=Model(hidden_size=d_model))).cuda()
 
   def step(item, x, q, n, bs):
-    return backward_r(locator, x, item["anchors"], n, bs, q=q)
+    return backward_r(locator, x, item["labels"], n, bs, q=q)
 
   run_training(
     locator, train, validation, args, step, validate_r, positive_only=True,

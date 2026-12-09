@@ -44,9 +44,10 @@ class Spec:
 
 @dataclass
 class RLocator:
-  n_heads          : int = 4
-  scan_chunk       : int = 64
-  anchor_batch_size: int = 16
+  n_heads         : int   = 4
+  scan_chunk      : int   = 64
+  stop_threshold  : float = 0.5
+  label_batch_size: int   = 16
 
 @dataclass
 class DSpark:

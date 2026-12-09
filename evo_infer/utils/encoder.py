@@ -44,15 +44,9 @@ class HiddenFusion(nn.Module):
     )
     return self.out_norm(fused)
 
-class Anchors:
-  def __init__(self, x, anchors):
+class Labels:
+  def __init__(self, x, labels):
     self.t, self.l, self.r = x.new_tensor(
-      anchors, dtype=torch.long,
+      labels, dtype=torch.long,
     ).reshape(-1, 3).T
     self.positive = self.l >= 0
-
-  def ends(self):
-    return (
-      self.t[self.positive], self.l[self.positive],
-      self.r[self.positive],
-    )

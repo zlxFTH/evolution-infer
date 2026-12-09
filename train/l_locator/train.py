@@ -9,52 +9,48 @@ from evo_infer.l_locator import (
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
 from ..locator_common import (
-  LocatorDataset, backward_chunks, build_parser, gpu_autocast, load_hidden,
-  load_query, load_x, prepare_splits, print_val_loss, row_turns, run_training,
-  sample_anchors,
+  LocatorDataset, backward_chunks, build_labels, build_parser, gpu_autocast,
+  load_hidden, load_query, load_x, prepare_splits, print_val_loss, row_turns,
+  run_training,
 )
 from ..utils import ROOT
 
 def backward_l(
-  locator, x, q, tokens, prompt_len, anchors, candidates, n, batch_size,
+  locator, x, q, tokens, prompt_len, labels, candidates, n, batch_size,
 ):
-  def loss_fn(f, a, qc, sl):
+  def loss_fn(f, y, qc, sl):
     cands = tuple(t[sl] for t in candidates)
-    return locator.loss(f, tokens, prompt_len, a, qc, cands)
+    return locator.loss(f, tokens, prompt_len, y, qc, cands)
 
-  return backward_chunks(x, q, anchors, n, batch_size, loss_fn)
+  return backward_chunks(x, q, labels, n, batch_size, loss_fn)
 
-def LDataset(items, min_copy, anchors_per_row, seed):
+def LDataset(items, min_copy, labels_per_row, seed):
   return LocatorDataset(
-    items, min_copy, anchors_per_row, seed, with_candidates=True,
+    items, min_copy, labels_per_row, seed, with_candidates=True,
   )
 
 @torch.no_grad()
-def eval_l(locator, validation, anchors_per_row=32):
+def eval_l(locator, validation, labels_per_row=32):
   locator.eval()
   rng = random.Random(17)
   totals = defaultdict(Counter)
   for row, source in validation:
-    tokens, anchors = sample_anchors(
-      row, rng, anchors_per_row, locator.min_copy,
-    )
-    if not anchors:
+    tokens, labels = build_labels(row, rng, labels_per_row, locator.min_copy)
+    if not labels:
       continue
     counts = totals[row.get("domain", "data")]
     prompt = row_turns(row)[0]["prompt_ids"]
-    last = max(t for t, _, _ in anchors)
+    last = max(t for t, _, _ in labels)
     dev = locator.out_norm.weight.device
     hidden = load_hidden(source, tokens[:last])
     with gpu_autocast(dev):
       x = load_x(locator, hidden, last)
-      q_all = load_query(locator, hidden, anchors)
+      q_all = load_query(locator, hidden, labels)
       cache = locator.prepare_eval(x)
     del hidden
-    counts["anchors"] += len(anchors)
+    counts["labels"] += len(labels)
     index = StartIndex(prompt, locator.min_copy)
-    for idx, (t, l, r) in sorted(
-      enumerate(anchors), key=lambda kv: kv[1][0],
-    ):
+    for idx, (t, l, r) in sorted(enumerate(labels), key=lambda kv: kv[1][0]):
       index.extend(tokens[index.t:t])
       cands = index.candidates(tokens[t])
       if l >= 0:
@@ -66,7 +62,7 @@ def eval_l(locator, validation, anchors_per_row=32):
         )
       else:
         counts["negative"] += 1
-      q = None if q_all is None else q_all[idx : idx + 1]
+      q = q_all[idx : idx + 1]
       with gpu_autocast(dev):
         found = locator.locate(x[:t], cands, None, q, cache, None)
       if found is not None:
@@ -74,15 +70,15 @@ def eval_l(locator, validation, anchors_per_row=32):
         counts["false_positive"] += l < 0
         n = locator.min_copy
         counts["matched"] += tokens[found : found + n] == tokens[t : t + n]
-    raw = candidate_batch_cpu(tokens, len(prompt), anchors, locator.min_copy)
+    raw = candidate_batch_cpu(tokens, len(prompt), labels, locator.min_copy)
     cands = tuple(t.to(dev, non_blocking=True) for t in raw)
     with gpu_autocast(dev):
-      losses = locator.loss(x, tokens, len(prompt), anchors, q_all, cands)
+      losses = locator.loss(x, tokens, len(prompt), labels, q_all, cands)
     counts["loss"] += sum(v.item() for v in losses.values())
   return totals
 
-def validate_l(locator, validation, anchors_per_row=32):
-  totals = eval_l(locator, validation, anchors_per_row)
+def validate_l(locator, validation, labels_per_row=32):
+  totals = eval_l(locator, validation, labels_per_row)
   for domain, c in sorted(totals.items()):
     print(
       f"val {domain} recall={c['covered']}/{c['positive']} "
@@ -108,7 +104,7 @@ def main():
   def step(item, x, q, n, bs):
     cands = tuple(t.to(dev, non_blocking=True) for t in item["candidates"])
     return backward_l(
-      locator, x, q, item["tokens"], item["prompt_len"], item["anchors"],
+      locator, x, q, item["tokens"], item["prompt_len"], item["labels"],
       cands, n, bs,
     )
 

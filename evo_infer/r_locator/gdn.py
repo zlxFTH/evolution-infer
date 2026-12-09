@@ -1,18 +1,14 @@
 import math
 
 import torch
-from torch import nn
 import torch.nn.functional as F
 
 from ..model.mlp import GatedMLP
-from ..utils.encoder import Anchors, FeatureEncoder
+from ..utils.encoder import FeatureEncoder, Labels
 from ..utils.gdn_block import GDNBlock
 from ..utils.hazard import HazardRSession, hazard_loss
-from ..utils.slice_source import slice_source
 
-class GDNRLocator(FeatureEncoder):
-  use_query_encoder = True
-
+class RLocator(FeatureEncoder):
   def __init__(self, params):
     m, s, r = params.model, params.spec, params.r_locator
     d = s.locator_dim
@@ -20,9 +16,8 @@ class GDNRLocator(FeatureEncoder):
     assert d % r.n_heads == 0
     self.params = params
     self.min_copy = s.min_copy
-    self.anchor_batch_size = r.anchor_batch_size
+    self.label_batch_size = r.label_batch_size
     self.query_encoder = FeatureEncoder(m.hidden_size, d)
-    self.x_eos = nn.Parameter(torch.zeros(1, d))
     self.block = GDNBlock(d, r.n_heads)
     self.stop_head = GatedMLP(2 * d, d, 1)
 
@@ -37,60 +32,43 @@ class GDNRLocator(FeatureEncoder):
       torch.cat((feat, q.expand_as(feat)), dim=-1),
     ).squeeze(-1)
 
-  def forward_logits(self, x, t, l, m, q):
-    width = int(m.max().item())
+  def forward_logits(self, x, t, l, r, q):
     rows = []
     for i in range(len(t)):
-      src = slice_source(x, t[i], l[i], int(m[i]), self.x_eos)
+      end = min(int(r[i]) + 1, int(t[i]))
+      src = x[int(l[i]) : end]
       q_i = q[i : i + 1]
       out, _, _ = self.block.forward_seq(
         torch.cat((q_i, src), dim=0), None, None,
       )
       rows.append(self._score(out[1:], q_i))
-    padded = (F.pad(r, (0, width + 1 - r.numel())) for r in rows)
+    width = max(row.numel() for row in rows)
+    padded = (F.pad(row, (0, width - row.numel())) for row in rows)
     return torch.stack(list(padded))
 
-  def loss(self, x, anchors, q):
-    batch = Anchors(x, anchors)
-    t, l, r = batch.ends()
-    if not len(l):
-      return {"end": x.new_zeros(())}
-    if len(q) == len(batch.positive) and not batch.positive.all():
-      q = q[batch.positive]
-    m = r - l
-    logits = self.forward_logits(x, t, l, m, q)
-    return {"end": hazard_loss(logits, t, l, r, self.min_copy)}
+  # x: [T, d], labels: N 条 [(t, l, r)], q: (N, d)
+  def loss(self, x, labels, q):
+    b = Labels(x, labels)
+    logits = self.forward_logits(x, b.t, b.l, b.r, q)
+    return {"end": hazard_loss(logits, b.t, b.l, b.r, self.min_copy)}
 
   @torch.no_grad()
   def locate(self, x, l, q):
     t = len(x)
-    m = t - l
-    if m < self.min_copy:
+    if t - l < self.min_copy:
       return l
-    src = slice_source(x, t, l, m, self.x_eos)
+    src = x[l:t]
     _, conv, recur = self.block.forward_seq(q, None, None)
-    chunk = self.params.r_locator.scan_chunk
-    log_surv, best_p, best_k, start = 0.0, -math.inf, self.min_copy, 0
+    cfg = self.params.r_locator
+    thresh = math.log(cfg.stop_threshold / (1.0 - cfg.stop_threshold))
+    start = 0
     while start < len(src):
-      end = min(start + chunk, len(src))
+      end = min(start + cfg.scan_chunk, len(src))
       feat, conv, recur = self.block.forward_seq(src[start:end], conv, recur)
-      scores = self._score(feat, q).float()
       skip = max(0, self.min_copy - start)
-      if skip < scores.numel():
-        s = scores[skip:]
-        cum = F.logsigmoid(-s).cumsum(0)
-        enter = log_surv + F.pad(cum[:-1], (1, 0))
-        log_p = enter + F.logsigmoid(s)
-        if end == len(src):
-          log_p[-1] = enter[-1]
-        top_p, top_i = log_p.max(0)
-        if top_p.item() > best_p:
-          best_p = top_p.item()
-          best_k = start + skip + top_i.item()
-        log_surv += cum[-1].item()
+      if skip < feat.size(0):
+        hits = (self._score(feat[skip:], q) > thresh).nonzero()
+        if hits.numel():
+          return l + start + skip + hits[0].item()
       start = end
-      if log_surv <= best_p:
-        break
-    return l + best_k
-
-RLocator = GDNRLocator
+    return t

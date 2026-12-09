@@ -8,7 +8,6 @@ from ..utils.attn_block import CachedAttnBlock, SelfAttnBlock
 from ..utils.encoder import FeatureEncoder
 from ..utils.gdn_block import GDNBlock
 from ..utils.hazard import chunk_survival
-from ..utils.slice_source import slice_source
 from ..dspark import DraftState, DSparkModel
 from ..model.mlp import GatedMLP
 from ..model.norm import RMS_NORM_EPS, RMSNorm
@@ -134,7 +133,6 @@ class MixEnd(FeatureEncoder):
     while n_heads > 1 and d % n_heads:
       n_heads //= 2
     self.query_encoder = FeatureEncoder(m.hidden_size, d)
-    self.x_eos = nn.Parameter(torch.zeros(1, d))
     self.block = GDNBlock(d, n_heads)
     self.stop_head = GatedMLP(2 * d, d, 1)
 
@@ -150,7 +148,7 @@ class MixEnd(FeatureEncoder):
     span_cap = min(t - l, max_draft_len + 1)
     if span_cap < s.min_copy:
       return 0, -math.inf
-    src = slice_source(x, t, l, span_cap, self.x_eos)
+    src = x[l : l + span_cap]
     _, conv, recur = self.block.forward_seq(q, None, None)
     logits, log_surv, start = [], 0.0, 0
     while start < len(src):
@@ -162,7 +160,7 @@ class MixEnd(FeatureEncoder):
       logits.append(scores)
       log_surv += chunk_survival(scores, start, s.min_copy)
       start = end
-      scanned = min(start - 1, span_cap - 1)
+      scanned = start - 1
       if start > s.min_copy and scanned > 0:
         tail = 1.0 if agree is None else float(agree[scanned - 1])
         if tail < mx.branch_threshold:
@@ -172,13 +170,13 @@ class MixEnd(FeatureEncoder):
           and p_copy * math.exp(log_surv) * tail < mx.early_stop_eps
         ):
           break
-    n_extra = min(start - 2, span_cap - 1)
+    n_extra = start - 1
     if n_extra < s.min_copy - 1:
       return 0, -math.inf
     all_logits = torch.cat(logits, dim=0).float()
     offs = torch.arange(all_logits.numel(), device=x.device)
     cont = F.logsigmoid(-all_logits).masked_fill(offs < s.min_copy, 0.0)
-    r_surv = cont[:-1].cumsum(0)[1:n_extra + 1].exp()
+    r_surv = cont.cumsum(0)[1:n_extra + 1].exp()
     ag = (
       torch.ones(n_extra, device=x.device, dtype=torch.float32)
       if agree is None

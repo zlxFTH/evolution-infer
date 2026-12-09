@@ -73,7 +73,7 @@ def cache_features(rows, model, cache):
         print(f"features {i}/{len(missing)}", flush=True)
   return paths
 
-def sample_anchors(row, rng, count, min_copy):
+def build_labels(row, rng, count, min_copy):
   tokens, segments = [], []
   early, rest, seen, covered, bounds = [], [], set(), set(), set()
   for turn in row_turns(row):
@@ -86,10 +86,10 @@ def sample_anchors(row, rng, count, min_copy):
       for i, l, r in turn.get(f"copy_{key}", ()):
         start, size = offset + i, r - l
         for delta in range(size - min_copy + 1):
-          anchor = (start + delta, l + delta, r)
-          if anchor not in seen:
-            seen.add(anchor)
-            (early if delta < min_copy else rest).append(anchor)
+          label = (start + delta, l + delta, r)
+          if label not in seen:
+            seen.add(label)
+            (early if delta < min_copy else rest).append(label)
         covered.update(range(start, start + size))
         bounds.add(start + size)
 
@@ -104,18 +104,18 @@ def sample_anchors(row, rng, count, min_copy):
   n_pos = round(count * 0.45)
   n_early = round(count * 0.35)
   n_hard = round(count * 0.35)
-  anchors = (
+  labels = (
     take(early, n_early) + take(rest, n_pos - n_early)
     + take(hard, n_hard) + take(ordinary, count - n_pos - n_hard)
   )
-  if len(anchors) < count:
-    picked = set(anchors)
+  if len(labels) < count:
+    picked = set(labels)
     rem = [a for a in early + rest + hard + ordinary if a not in picked]
-    anchors += take(rem, count - len(anchors))
-  return tokens, anchors
+    labels += take(rem, count - len(labels))
+  return tokens, labels
 
-def positive_anchors(anchors):
-  return [a for a in anchors if a[1] >= 0]
+def positive_labels(labels):
+  return [x for x in labels if x[1] >= 0]
 
 def load_hidden(source, ids=None):
   if callable(source):
@@ -131,39 +131,34 @@ def load_x(locator, source, length, ids=None):
     h[:length].to(dev, non_blocking=True) for h in load_hidden(source, ids)
   ])
 
-def load_query(locator, source, anchors, ids=None):
-  if not getattr(locator, "use_query_encoder", False):
-    return None
+def load_query(locator, source, labels, ids=None):
   dev = locator.out_norm.weight.device
-  idx = [t - 1 for t, _, _ in anchors]
+  idx = [t - 1 for t, _, _ in labels]
   return locator.encode_query([
     h[idx].to(dev, non_blocking=True) for h in load_hidden(source, ids)
   ])
 
-def microbatch_size(anchors, limit=None):
-  return min(limit, len(anchors)) if limit and anchors else max(len(anchors), 1)
+def microbatch_size(labels, limit=None):
+  return min(limit, len(labels)) if limit and labels else max(len(labels), 1)
 
 def gpu_autocast(device):
   if device.type == "cuda":
     return torch.autocast("cuda", dtype=torch.bfloat16)
   return nullcontext()
 
-def backward_chunks(x, q, anchors, n, batch_size, loss_fn):
+def backward_chunks(x, q, labels, n, batch_size, loss_fn):
   totals = Counter()
-  if not anchors:
+  if not labels:
     return totals
-  split = len(anchors) > batch_size
+  split = len(labels) > batch_size
   feats = x.detach().requires_grad_() if split else x
-  queries = (
-    q.detach().requires_grad_(q.requires_grad)
-    if split and q is not None else q
-  )
+  queries = q.detach().requires_grad_(q.requires_grad) if split else q
   denom = max(n, 1)
-  for i in range(0, len(anchors), batch_size):
+  for i in range(0, len(labels), batch_size):
     sl = slice(i, i + batch_size)
-    q_c = None if queries is None else queries[sl]
     scaled = {
-      k: v / denom for k, v in loss_fn(feats, anchors[sl], q_c, sl).items()
+      k: v / denom
+      for k, v in loss_fn(feats, labels[sl], queries[sl], sl).items()
     }
     total = sum(scaled.values())
     if not total.requires_grad:
@@ -171,7 +166,7 @@ def backward_chunks(x, q, anchors, n, batch_size, loss_fn):
     total.backward()
     totals.update({k: v.detach() for k, v in scaled.items()})
   if split and feats.grad is not None:
-    if queries is not None and queries.grad is not None:
+    if queries.grad is not None:
       torch.autograd.backward((x, q), (feats.grad, queries.grad))
     else:
       x.backward(feats.grad)
@@ -179,12 +174,12 @@ def backward_chunks(x, q, anchors, n, batch_size, loss_fn):
 
 class LocatorDataset(Dataset):
   def __init__(
-    self, items, min_copy, anchors_per_row, seed, positive_only=False,
+    self, items, min_copy, labels_per_row, seed, positive_only=False,
     with_candidates=False,
   ):
     self.items = items
     self.min_copy = min_copy
-    self.anchors_per_row = anchors_per_row
+    self.labels_per_row = labels_per_row
     self.seed = seed
     self.positive_only = positive_only
     self.with_candidates = with_candidates
@@ -195,28 +190,28 @@ class LocatorDataset(Dataset):
   def __getitem__(self, idx):
     row, source = self.items[idx]
     rng = random.Random(self.seed + idx)
-    tokens, anchors = sample_anchors(
-      row, rng, self.anchors_per_row, self.min_copy,
+    tokens, labels = build_labels(
+      row, rng, self.labels_per_row, self.min_copy,
     )
     if self.positive_only:
-      anchors = positive_anchors(anchors)
-    if not anchors:
+      labels = positive_labels(labels)
+    if not labels:
       return None
-    last = max(t for t, _, _ in anchors)
+    last = max(t for t, _, _ in labels)
     if not callable(source):
       source = tuple(h[:last].clone() for h in load_hidden(source))
     p_len = prompt_length(row)
     cands = (
-      candidate_batch_cpu(tokens, p_len, anchors, self.min_copy)
+      candidate_batch_cpu(tokens, p_len, labels, self.min_copy)
       if self.with_candidates else None
     )
     return {
       "prompt_len": p_len, "tokens": tokens, "length": last,
-      "hidden_source": source, "anchors": anchors, "candidates": cands,
+      "hidden_source": source, "labels": labels, "candidates": cands,
     }
 
 def print_val_loss(totals):
-  n = sum(c["anchors"] for c in totals.values())
+  n = sum(c["labels"] for c in totals.values())
   val_loss = sum(c["loss"] for c in totals.values()) / n if n else math.inf
   print(f"val_loss={val_loss:.6f}", flush=True)
   return val_loss
@@ -236,7 +231,7 @@ def build_parser(default_output):
   p.add_argument("--patience", type=int, default=3)
   p.add_argument("--val-size", type=int, default=41)
   p.add_argument("--grad-accum", type=int, default=8)
-  p.add_argument("--anchors", type=int, default=100)
+  p.add_argument("--labels", type=int, default=100)
   p.add_argument("--workers", type=int, default=12)
   p.add_argument("--lr", type=float, default=3e-4)
   return p
@@ -273,32 +268,32 @@ def run_training(
     )
     print(f"initialized from {args.init}", flush=True)
     if val_items:
-      validate_fn(locator, val_items, args.anchors)
+      validate_fn(locator, val_items, args.labels)
 
   opt = torch.optim.AdamW(locator.parameters(), lr=args.lr)
   steps = args.epochs * math.ceil(len(train_items) / args.grad_accum)
   sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
   dev = locator.out_norm.weight.device
-  limit = getattr(locator, "anchor_batch_size", None)
+  limit = getattr(locator, "label_batch_size", None)
   workers = args.workers if args.cache is not None else 0
   step, stale, best = 0, 0, math.inf
 
   def flush(batch):
     nonlocal step
     items = [it for it in batch if it is not None]
-    n = sum(len(it["anchors"]) for it in items)
+    n = sum(len(it["labels"]) for it in items)
     if not n:
       return
     totals = Counter()
     opt.zero_grad(set_to_none=True)
     for it in items:
-      tokens, anchors, length = it["tokens"], it["anchors"], it["length"]
+      tokens, labels, length = it["tokens"], it["labels"], it["length"]
       hidden = load_hidden(it["hidden_source"], tokens[:length])
       with gpu_autocast(dev):
         x = load_x(locator, hidden, length)
-        q = load_query(locator, hidden, anchors)
+        q = load_query(locator, hidden, labels)
         del hidden
-        bs = microbatch_size(anchors, limit)
+        bs = microbatch_size(labels, limit)
         totals.update(step_fn(it, x, q, n, bs))
     torch.nn.utils.clip_grad_norm_(locator.parameters(), 1.0)
     opt.step()
@@ -312,7 +307,7 @@ def run_training(
   for epoch in range(args.epochs):
     locator.train()
     ds = LocatorDataset(
-      train_items, locator.min_copy, args.anchors, 42 + epoch * 100000,
+      train_items, locator.min_copy, args.labels, 42 + epoch * 100000,
       positive_only=positive_only, with_candidates=with_candidates,
     )
     loader = DataLoader(
@@ -331,7 +326,7 @@ def run_training(
     if not val_items:
       save_checkpoint(locator, args.output)
       continue
-    val_loss = validate_fn(locator, val_items, args.anchors)
+    val_loss = validate_fn(locator, val_items, args.labels)
     if val_loss < best:
       best, stale = val_loss, 0
       save_checkpoint(locator, args.output)
