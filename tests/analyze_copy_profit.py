@@ -20,6 +20,16 @@ LABELS = (
   "code", "contract", "literature", "codex", "claude", "chatgpt", "dspark",
   "Overall",
 )
+DISPLAY_NAMES = {
+  "code": "copygen/code",
+  "contract": "copygen/contract",
+  "literature": "copygen/literature",
+  "codex": "codex",
+  "claude": "claude",
+  "chatgpt": "chatgpt",
+  "dspark": "dspark",
+  "Overall": "Overall",
+}
 LEN_BUCKETS = (
   ("5-16", 5, 16),
   ("17-64", 17, 64),
@@ -42,14 +52,12 @@ TEXT_COLOR = "#2D3748"
 def setup_style():
   preferred = (
     "Noto Sans CJK SC",
-    "Noto Sans CJK",
-    "WenQuanYi Zen Hei",
-    "WenQuanYi Micro Hei",
+    "Source Han Sans SC",
+    "Noto Sans CJK JP",
     "PingFang SC",
+    "WenQuanYi Zen Hei",
     "Hiragino Sans GB",
-    "Heiti SC",
     "SimHei",
-    "Arial Unicode MS",
   )
   available = {f.name for f in font_manager.fontManager.ttflist}
   chosen = [name for name in preferred if name in available]
@@ -84,20 +92,21 @@ def load_records(dataset_dir, splits):
             continue
           row = json.loads(line)
           dom = row["domain"] if fixed_dom is None else fixed_dom
-          p_len = len(row["prompt_ids"])
           c_len = len(row["cot_ids"])
           o_ids = row["output_ids"]
           o_len = len(o_ids) - (1 if o_ids and o_ids[-1] == EOS_ID else 0)
           gen_len = max(1, c_len + o_len)
-          spans = row.get("copy_cot", []) + row.get("copy_output", [])
-          p_cp = sum(e - s for _, s, e in spans if e <= p_len)
-          s_cp = sum(e - s for _, s, e in spans if s >= p_len)
-          lens = [e - s for _, s, e in spans]
+          cot_spans = row.get("copy_cot", [])
+          out_spans = row.get("copy_output", [])
+          cot_cp = sum(e - s for _, s, e in cot_spans)
+          out_cp = sum(e - s for _, s, e in out_spans)
+          lens = [e - s for _, s, e in cot_spans + out_spans]
           by_dom[dom].append({
             "thinking": bool(row.get("thinking", False)),
             "gen": gen_len,
-            "p_cp": p_cp,
-            "s_cp": s_cp,
+            "out_cp": out_cp,
+            "cot_cp": cot_cp,
+            "n_spans": len(lens),
             "lens": lens,
           })
   return by_dom
@@ -109,26 +118,27 @@ def filter_rows(rows, mode):
     return [r for r in rows if not r["thinking"]]
   return rows
 
-def summarize_domain(rows):
+def summarize_rows(rows):
   n = len(rows)
   if n == 0:
     return {
-      "n": 0, "mac_p": 0.0, "mac_s": 0.0, "mic_p": 0.0, "mic_s": 0.0,
-      "trig_hi": 0.0, "trig_lo": 0.0, "avg_len": 0.0,
-      "buckets": [0.0] * len(LEN_BUCKETS),
+      "n": 0, "avg_out": 0.0, "avg_cot": 0.0, "tok_out": 0.0, "tok_cot": 0.0,
+      "trig_rate": 0.0, "avg_len": 0.0, "buckets": [0.0] * len(LEN_BUCKETS),
     }
-  mac_p = sum(r["p_cp"] / r["gen"] for r in rows) / n * 100.0
-  mac_s = sum(r["s_cp"] / r["gen"] for r in rows) / n * 100.0
+  avg_out = sum(r["out_cp"] / r["gen"] for r in rows) / n * 100.0
+  avg_cot = sum(r["cot_cp"] / r["gen"] for r in rows) / n * 100.0
   tot_gen = sum(r["gen"] for r in rows)
-  mic_p = sum(r["p_cp"] for r in rows) / tot_gen * 100.0
-  mic_s = sum(r["s_cp"] for r in rows) / tot_gen * 100.0
+  tot_out_cp = sum(r["out_cp"] for r in rows)
+  tot_cot_cp = sum(r["cot_cp"] for r in rows)
+  tok_out = tot_out_cp / tot_gen * 100.0
+  tok_cot = tot_cot_cp / tot_gen * 100.0
 
-  ratios = [(r["p_cp"] + r["s_cp"]) / r["gen"] for r in rows]
-  trig_hi = sum(x >= 0.10 for x in ratios) / n * 100.0
-  trig_lo = sum(0.0 < x < 0.10 for x in ratios) / n * 100.0
+  tot_spans = sum(r["n_spans"] for r in rows)
+  tot_cp = tot_out_cp + tot_cot_cp
+  tot_dec = (tot_gen - tot_cp) + tot_spans
+  trig_rate = tot_spans / max(1, tot_dec) * 100.0
 
   all_lens = [x for r in rows for x in r["lens"]]
-  tot_cp = sum(all_lens)
   avg_len = tot_cp / len(all_lens) if all_lens else 0.0
   buckets = [
     sum(x for x in all_lens if lo <= x <= hi) / tot_cp * 100.0
@@ -136,26 +146,20 @@ def summarize_domain(rows):
     for _, lo, hi in LEN_BUCKETS
   ]
   return {
-    "n": n, "mac_p": mac_p, "mac_s": mac_s, "mic_p": mic_p, "mic_s": mic_s,
-    "trig_hi": trig_hi, "trig_lo": trig_lo, "avg_len": avg_len,
-    "buckets": buckets,
+    "n": n, "avg_out": avg_out, "avg_cot": avg_cot,
+    "tok_out": tok_out, "tok_cot": tok_cot,
+    "trig_rate": trig_rate, "avg_len": avg_len, "buckets": buckets,
   }
 
 def build_metrics(by_dom, mode):
   res = {}
+  pooled = []
   for dom in DOMAINS:
-    res[dom] = summarize_domain(filter_rows(by_dom[dom], mode))
-  # Equal-weight macro average across the 7 domains for Overall.
-  k = len(DOMAINS)
-  overall = {"n": sum(res[d]["n"] for d in DOMAINS)}
-  for key in ("mac_p", "mac_s", "mic_p", "mic_s", "trig_hi", "trig_lo",
-              "avg_len"):
-    overall[key] = sum(res[d][key] for d in DOMAINS) / k
-  overall["buckets"] = [
-    sum(res[d]["buckets"][i] for d in DOMAINS) / k
-    for i in range(len(LEN_BUCKETS))
-  ]
-  res["Overall"] = overall
+    rows = filter_rows(by_dom[dom], mode)
+    res[dom] = summarize_rows(rows)
+    pooled.extend(rows)
+  # Sample-count weighted overall aggregation across all domains.
+  res["Overall"] = summarize_rows(pooled)
   return res
 
 def style_axes(ax, ylabel, title, ymax):
@@ -167,38 +171,38 @@ def style_axes(ax, ylabel, title, ymax):
   ax.spines["top"].set_visible(False)
   ax.spines["right"].set_visible(False)
 
-def plot_copy_profit(metrics, title, out_path):
-  fig, ax = plt.subplots(figsize=(12.5, 5.8))
+def plot_copy_profit(metrics, title, out_path, show_cot):
+  fig, ax = plt.subplots(figsize=(12.8, 5.8))
   xs = list(range(len(LABELS)))
   w = 0.36
 
-  mac_p = [metrics[d]["mac_p"] for d in LABELS]
-  mac_s = [metrics[d]["mac_s"] for d in LABELS]
-  mic_p = [metrics[d]["mic_p"] for d in LABELS]
-  mic_s = [metrics[d]["mic_s"] for d in LABELS]
+  avg_out = [metrics[d]["avg_out"] for d in LABELS]
+  avg_cot = [metrics[d]["avg_cot"] for d in LABELS]
+  tok_out = [metrics[d]["tok_out"] for d in LABELS]
+  tok_cot = [metrics[d]["tok_cot"] for d in LABELS]
 
   xl = [x - w / 2 - 0.02 for x in xs]
   xr = [x + w / 2 + 0.02 for x in xs]
 
-  ax.bar(xl, mac_p, w, color=BLUE_DARK, edgecolor=EDGE_COLOR, linewidth=0.8)
+  ax.bar(xl, avg_out, w, color=BLUE_DARK, edgecolor=EDGE_COLOR, linewidth=0.8)
   ax.bar(
-    xl, mac_s, w, bottom=mac_p, color=BLUE_LIGHT,
+    xl, avg_cot, w, bottom=avg_out, color=BLUE_LIGHT,
     edgecolor=EDGE_COLOR, linewidth=0.8,
   )
-  ax.bar(xr, mic_p, w, color=GREEN_DARK, edgecolor=EDGE_COLOR, linewidth=0.8)
+  ax.bar(xr, tok_out, w, color=GREEN_DARK, edgecolor=EDGE_COLOR, linewidth=0.8)
   ax.bar(
-    xr, mic_s, w, bottom=mic_p, color=GREEN_LIGHT,
+    xr, tok_cot, w, bottom=tok_out, color=GREEN_LIGHT,
     edgecolor=EDGE_COLOR, linewidth=0.8,
   )
 
-  for x, p, s in zip(xl, mac_p, mac_s):
-    tot = p + s
+  for x, o, c in zip(xl, avg_out, avg_cot):
+    tot = o + c
     ax.text(
       x, tot + 1.2, f"{tot:.1f}%", ha="center", va="bottom",
       fontsize=8.5, fontweight="bold", color="#3A6387",
     )
-  for x, p, s in zip(xr, mic_p, mic_s):
-    tot = p + s
+  for x, o, c in zip(xr, tok_out, tok_cot):
+    tot = o + c
     ax.text(
       x, tot + 1.2, f"{tot:.1f}%", ha="center", va="bottom",
       fontsize=8.5, fontweight="bold", color="#3B7361",
@@ -206,17 +210,25 @@ def plot_copy_profit(metrics, title, out_path):
 
   ax.axvline(len(DOMAINS) - 0.5, color="#CBD5E1", linestyle=":", linewidth=1.2)
   ax.set_xticks(xs)
-  ax.set_xticklabels(LABELS, fontsize=10.5)
+  ax.set_xticklabels([DISPLAY_NAMES[d] for d in LABELS], fontsize=9.8)
   style_axes(ax, "Copy Token 占比（%）", title, 108)
 
-  handles = [
-    Patch(facecolor=BLUE_DARK, label="样本均值 Macro（来自 Prompt）"),
-    Patch(facecolor=BLUE_LIGHT, label="样本均值 Macro（来自 CoT / 自生成）"),
-    Patch(facecolor=GREEN_DARK, label="Token 总量占比 Micro（来自 Prompt）"),
-    Patch(facecolor=GREEN_LIGHT, label="Token 总量占比 Micro（来自 CoT / 自生成）"),
-  ]
+  if show_cot:
+    handles = [
+      Patch(facecolor=BLUE_DARK, label="样本均值（Output 阶段 Copy）"),
+      Patch(facecolor=BLUE_LIGHT, label="样本均值（CoT 阶段 Copy）"),
+      Patch(facecolor=GREEN_DARK, label="Token 总量占比（Output 阶段 Copy）"),
+      Patch(facecolor=GREEN_LIGHT, label="Token 总量占比（CoT 阶段 Copy）"),
+    ]
+    ncol = 2
+  else:
+    handles = [
+      Patch(facecolor=BLUE_DARK, label="样本均值（Output 阶段 Copy）"),
+      Patch(facecolor=GREEN_DARK, label="Token 总量占比（Output 阶段 Copy）"),
+    ]
+    ncol = 2
   ax.legend(
-    handles=handles, loc="upper right", ncol=2, frameon=True,
+    handles=handles, loc="upper right", ncol=ncol, frameon=True,
     facecolor="white", edgecolor="#E2E8F0", fontsize=9,
   )
   fig.tight_layout()
@@ -224,11 +236,11 @@ def plot_copy_profit(metrics, title, out_path):
   plt.close(fig)
 
 def plot_len_buckets(metrics, title, out_path):
-  fig, ax = plt.subplots(figsize=(13.0, 5.8))
+  fig, ax = plt.subplots(figsize=(13.8, 5.8))
   xs = list(range(len(LABELS)))
   n_b = len(LEN_BUCKETS)
-  w = 0.19
-  offsets = [(i - (n_b - 1) / 2) * (w + 0.015) for i in range(n_b)]
+  w = 0.195
+  offsets = [(i - (n_b - 1) / 2) * (w + 0.02) for i in range(n_b)]
 
   for i, (bname, _, _) in enumerate(LEN_BUCKETS):
     vals = [metrics[d]["buckets"][i] for d in LABELS]
@@ -241,15 +253,15 @@ def plot_len_buckets(metrics, title, out_path):
       if v >= 0.5:
         ax.text(
           x, v + 1.1, f"{v:.1f}%", ha="center", va="bottom",
-          fontsize=7.5, color=TEXT_COLOR,
+          fontsize=7.3, color=TEXT_COLOR,
         )
 
   ax.axvline(len(DOMAINS) - 0.5, color="#CBD5E1", linestyle=":", linewidth=1.2)
   xlabels = [
-    f"{d}\n(均值 {metrics[d]['avg_len']:.1f})" for d in LABELS
+    f"{DISPLAY_NAMES[d]}\n(均值 {metrics[d]['avg_len']:.1f})" for d in LABELS
   ]
   ax.set_xticks(xs)
-  ax.set_xticklabels(xlabels, fontsize=9.5)
+  ax.set_xticklabels(xlabels, fontsize=9.2)
   style_axes(ax, "各长度段 Copy Token 占比（%）", title, 105)
   ax.legend(
     title="单次 Copy 区间长度", loc="upper right", ncol=4, frameon=True,
@@ -260,77 +272,114 @@ def plot_len_buckets(metrics, title, out_path):
   plt.close(fig)
 
 def plot_copy_trigger(m_on, m_off, m_all, out_path):
-  fig, ax = plt.subplots(figsize=(13.0, 5.8))
+  fig, (ax_top, ax_bot) = plt.subplots(
+    2, 1, sharex=True, figsize=(13.8, 6.2),
+    gridspec_kw={"height_ratios": [1.0, 3.6], "hspace": 0.08},
+  )
   xs = list(range(len(LABELS)))
-  w = 0.25
+  w = 0.255
   series = (
-    ("开启 CoT", m_on, -w - 0.02, BLUE_DARK, BLUE_LIGHT, "#3A6387"),
-    ("关闭 CoT", m_off, 0.0, GREEN_DARK, GREEN_LIGHT, "#3B7361"),
-    ("全部汇总", m_all, w + 0.02, PURPLE_DARK, PURPLE_LIGHT, "#55507A"),
+    ("开启 CoT", m_on, -w - 0.025, BLUE_DARK, "#3A6387"),
+    ("关闭 CoT", m_off, 0.0, GREEN_DARK, "#3B7361"),
+    ("全部汇总", m_all, w + 0.025, PURPLE_DARK, "#55507A"),
   )
 
-  for _, met, off, c_hi, c_lo, c_txt in series:
+  for label, met, off, color, c_txt in series:
     pos = [x + off for x in xs]
-    hi = [met[d]["trig_hi"] for d in LABELS]
-    lo = [met[d]["trig_lo"] for d in LABELS]
-    ax.bar(pos, hi, w, color=c_hi, edgecolor=EDGE_COLOR, linewidth=0.8)
-    ax.bar(
-      pos, lo, w, bottom=hi, color=c_lo, edgecolor=EDGE_COLOR, linewidth=0.8,
+    vals = [met[d]["trig_rate"] for d in LABELS]
+    ax_top.bar(
+      pos, vals, w, label=label, color=color,
+      edgecolor=EDGE_COLOR, linewidth=0.8,
     )
-    for x, v_hi, v_lo in zip(pos, hi, lo):
-      tot = v_hi + v_lo
-      ax.text(
-        x, tot + 1.0, f"{tot:.1f}%", ha="center", va="bottom",
-        fontsize=7.8, fontweight="bold", color=c_txt,
-      )
-      if v_hi >= 16.0:
-        ax.text(
-          x, v_hi / 2.0, f"{v_hi:.0f}%", ha="center", va="center",
-          fontsize=7.5, fontweight="bold", color="white",
+    ax_bot.bar(
+      pos, vals, w, color=color, edgecolor=EDGE_COLOR, linewidth=0.8,
+    )
+    for x, v in zip(pos, vals):
+      if v > 32.0:
+        ax_top.text(
+          x, v + 1.5, f"{v:.1f}%", ha="center", va="bottom",
+          fontsize=8.0, fontweight="bold", color=c_txt,
+        )
+      else:
+        ax_bot.text(
+          x, v + 0.55, f"{v:.1f}%", ha="center", va="bottom",
+          fontsize=7.8, fontweight="bold", color=c_txt,
         )
 
-  ax.axvline(len(DOMAINS) - 0.5, color="#CBD5E1", linestyle=":", linewidth=1.2)
-  ax.set_xticks(xs)
-  ax.set_xticklabels(LABELS, fontsize=10.5)
-  style_axes(
-    ax, "触发 Copy 样本占比（%）",
-    "各子域 Copy 触发率对比（min_copy = 5，柱顶：>0%，深色内：>=10%）", 112,
+  ax_top.set_ylim(85, 110)
+  ax_bot.set_ylim(0, 32)
+  for ax in (ax_top, ax_bot):
+    ax.axvline(
+      len(DOMAINS) - 0.5, color="#CBD5E1", linestyle=":", linewidth=1.2,
+    )
+    ax.yaxis.grid(True, linestyle="--", linewidth=0.7, color=GRID_COLOR)
+    ax.set_axisbelow(True)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+  ax_top.spines["bottom"].set_visible(False)
+  ax_top.tick_params(bottom=False, labelbottom=False)
+  ax_top.set_yticks([90, 100])
+  ax_bot.set_yticks([0, 5, 10, 15, 20, 25, 30])
+
+  # Draw subtle diagonal break marks on the y-axis spine.
+  d_kw = dict(color="#94A3B8", clip_on=False, linewidth=1.1)
+  ax_top.plot((-0.008, 0.008), (-0.06, 0.06), transform=ax_top.transAxes,
+              **d_kw)
+  ax_bot.plot((-0.008, 0.008), (0.985, 1.015), transform=ax_bot.transAxes,
+              **d_kw)
+
+  ax_bot.set_xticks(xs)
+  ax_bot.set_xticklabels([DISPLAY_NAMES[d] for d in LABELS], fontsize=9.8)
+  fig.supylabel("决策位置 Copy 触发率（%）", fontsize=11, fontweight="bold")
+  ax_top.set_title(
+    "各子域决策位置 Copy 触发率对比（min_copy = 5，Overall 按样本数加权）",
+    fontsize=13, fontweight="bold", pad=12,
   )
-  handles = [
-    Patch(facecolor=BLUE_DARK, label="开启 CoT（copy >= 10%）"),
-    Patch(facecolor=BLUE_LIGHT, label="开启 CoT（0% < copy < 10%）"),
-    Patch(facecolor=GREEN_DARK, label="关闭 CoT（copy >= 10%）"),
-    Patch(facecolor=GREEN_LIGHT, label="关闭 CoT（0% < copy < 10%）"),
-    Patch(facecolor=PURPLE_DARK, label="全部汇总（copy >= 10%）"),
-    Patch(facecolor=PURPLE_LIGHT, label="全部汇总（0% < copy < 10%）"),
-  ]
-  ax.legend(
-    handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.24),
-    ncol=3, frameon=True, facecolor="white", edgecolor="#E2E8F0", fontsize=8.8,
+
+  formula = (
+    "触发率 = Copy 区间数 / 决策位置数\n"
+    "决策位置数 = 总生成 Token − Copy Token + Copy 区间数"
   )
-  fig.tight_layout()
-  fig.savefig(out_path, dpi=300, bbox_inches="tight")
+  ax_top.text(
+    0.992, 0.88, formula, transform=ax_top.transAxes,
+    ha="right", va="top", fontsize=8.8, color=TEXT_COLOR,
+    bbox=dict(
+      boxstyle="round,pad=0.45", facecolor="white", edgecolor="#CBD5E1",
+      linewidth=0.9,
+    ),
+  )
+  ax_bot.legend(
+    handles=[
+      Patch(facecolor=BLUE_DARK, label="开启 CoT"),
+      Patch(facecolor=GREEN_DARK, label="关闭 CoT"),
+      Patch(facecolor=PURPLE_DARK, label="全部汇总"),
+    ],
+    loc="upper right", ncol=3, frameon=True,
+    facecolor="white", edgecolor="#E2E8F0", fontsize=9.2,
+  )
+  fig.subplots_adjust(left=0.075, right=0.985, top=0.91, bottom=0.09)
+  fig.savefig(out_path, dpi=300)
   plt.close(fig)
 
 def print_table(name, metrics):
   print(f"\n=== {name} ===")
   hdr = (
-    f"{'domain':11s} | {'n':4s} | {'macro%':6s} {'(P/S)':11s} | "
-    f"{'micro%':6s} {'(P/S)':11s} | {'avgL':5s} | "
-    f"{'5-16/17-64/65-512/512+':23s} | {'>0%':5s} {'>=10%':5s}"
+    f"{'domain':11s} | {'n':4s} | {'样本均值':6s} {'(Out/CoT)':11s} | "
+    f"{'Token占比':7s} {'(Out/CoT)':11s} | {'avgL':5s} | "
+    f"{'5-16/17-64/65-512/512+':23s} | {'触发率':6s}"
   )
   print(hdr)
   for d in LABELS:
     m = metrics[d]
-    mac = m["mac_p"] + m["mac_s"]
-    mic = m["mic_p"] + m["mic_s"]
+    avg = m["avg_out"] + m["avg_cot"]
+    tok = m["tok_out"] + m["tok_cot"]
     b = "/".join(f"{x:4.1f}" for x in m["buckets"])
-    tr = m["trig_hi"] + m["trig_lo"]
     print(
-      f"{d:11s} | {m['n']:4d} | {mac:5.1f}% "
-      f"({m['mac_p']:4.1f}/{m['mac_s']:4.1f}) | "
-      f"{mic:5.1f}% ({m['mic_p']:4.1f}/{m['mic_s']:4.1f}) | "
-      f"{m['avg_len']:5.1f} | {b:23s} | {tr:4.1f}% {m['trig_hi']:4.1f}%",
+      f"{d:11s} | {m['n']:4d} | {avg:5.1f}% "
+      f"({m['avg_out']:4.1f}/{m['avg_cot']:4.1f}) | "
+      f"{tok:5.1f}% ({m['tok_out']:4.1f}/{m['tok_cot']:4.1f}) | "
+      f"{m['avg_len']:5.1f} | {b:23s} | {m['trig_rate']:5.2f}%",
     )
 
 def main():
@@ -349,27 +398,30 @@ def main():
   args.out_dir.mkdir(parents=True, exist_ok=True)
   plot_copy_profit(
     m_on,
-    "Copy Token 收益占比 —— 开启 CoT（min_copy = 5，Overall 为 7 域等权平均）",
+    "Copy Token 收益占比 —— 开启 CoT（min_copy = 5，Overall 按样本数加权）",
     args.out_dir / "copy_profit_cot_on.png",
+    show_cot=True,
   )
   plot_copy_profit(
     m_off,
-    "Copy Token 收益占比 —— 关闭 CoT（min_copy = 5，Overall 为 7 域等权平均）",
+    "Copy Token 收益占比 —— 关闭 CoT（min_copy = 5，Overall 按样本数加权）",
     args.out_dir / "copy_profit_cot_off.png",
+    show_cot=False,
   )
   plot_copy_profit(
     m_all,
-    "Copy Token 收益占比 —— 全部汇总（min_copy = 5，Overall 为 7 域等权平均）",
+    "Copy Token 收益占比 —— 全部汇总（min_copy = 5，Overall 按样本数加权）",
     args.out_dir / "copy_profit_all.png",
+    show_cot=True,
   )
   plot_len_buckets(
     m_on,
-    "Copy 区间长度分段 Token 占比 —— 开启 CoT（min_copy = 5，横轴附平均长度）",
+    "Copy 区间长度分段 Token 占比 —— 开启 CoT（min_copy = 5，Overall 按样本数加权）",
     args.out_dir / "copy_profit_avg_len_cot_on.png",
   )
   plot_len_buckets(
     m_off,
-    "Copy 区间长度分段 Token 占比 —— 关闭 CoT（min_copy = 5，横轴附平均长度）",
+    "Copy 区间长度分段 Token 占比 —— 关闭 CoT（min_copy = 5，Overall 按样本数加权）",
     args.out_dir / "copy_profit_avg_len_cot_off.png",
   )
   plot_copy_trigger(
