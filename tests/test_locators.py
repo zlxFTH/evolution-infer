@@ -17,7 +17,6 @@ from evo_infer.l_locator import (
   MIN_COPY, N_HEADS, RIGHT_WINDOW, TOP_M, AttnLLocator, build_l_locator,
 )
 from evo_infer.l_locator.training import Anchors
-from evo_infer.utils.hazard import hazard_predict
 from evo_infer.params import Model, Params, RLocator as RParams, Spec
 from evo_infer.r_locator import GDNRLocator, HazardRSession, RLocator
 from evo_infer.utils.encoder import FeatureEncoder
@@ -206,25 +205,26 @@ class GDNRLocatorTest(unittest.TestCase):
     self.assertGreater(x.grad[:90].abs().sum().item(), 0.)
 
   def test_streaming_matches_forward_logits(self):
-    locator = make_r(scan_chunk=4, early_stop_eps=0.0).eval()
+    locator = make_r(scan_chunk=4).eval()
     x = torch.randn(64, DIMS["d"])
     q = torch.randn(2, DIMS["d"])
     t = x.new_tensor([64, 50], dtype=torch.long)
     l = x.new_tensor([0, 10], dtype=torch.long)
     m = t - l
     logits = locator.forward_logits(x, t, l, m, q)
-    expected = [
-      hazard_predict(
-        logits[i, :int(m[i]) + 1], int(l[i]), locator.min_copy,
-        locator.params.r_locator.end_cost_ratio,
-      )
-      for i in range(len(t))
-    ]
+    expected = []
+    for i in range(len(t)):
+      s = logits[i, locator.min_copy : int(m[i]) + 1].float()
+      cum = F.logsigmoid(-s).cumsum(0)
+      enter = F.pad(cum[:-1], (1, 0))
+      log_p = enter + F.logsigmoid(s)
+      log_p[-1] = enter[-1]
+      expected.append(int(l[i]) + locator.min_copy + log_p.argmax().item())
     self.assertEqual(locator.locate(x, 0, q[0:1]), expected[0])
     self.assertEqual(locator.locate(x[:50], 10, q[1:2]), expected[1])
 
   def test_early_stop_hits_sharp_peak(self):
-    locator = make_r(scan_chunk=4, end_cost_ratio=None).eval()
+    locator = make_r(scan_chunk=4).eval()
     x = torch.randn(40, DIMS["d"])
     q = torch.randn(1, DIMS["d"])
     peak = 12

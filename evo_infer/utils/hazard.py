@@ -37,21 +37,6 @@ def hazard_loss(logits, t, l, r, min_copy):
   bce = F.binary_cross_entropy_with_logits(logits, targets, reduction="none")
   return bce.masked_fill(~mask, 0).sum()
 
-def hazard_predict(scores, l, min_copy, end_cost_ratio):
-  s = scores.float()
-  m = len(s) - 1
-  cont = F.logsigmoid(-s)
-  cont[:min_copy] = 0.0
-  log_surv = cont[:-1].cumsum(0)
-  lengths = torch.arange(1, m + 1, device=s.device)
-  if end_cost_ratio is None or end_cost_ratio <= 0:
-    score = log_surv + F.logsigmoid(s[1:])
-    score[-1] = log_surv[-1]
-  else:
-    exp_acc = 1 + log_surv.exp().cumsum(0)
-    score = exp_acc / (1 + end_cost_ratio * lengths)
-  return int(l) + min_copy + score[min_copy - 1:].argmax().item()
-
 def chunk_survival(scores, start, min_copy):
   skip = max(0, min_copy - start)
   if skip >= scores.numel():

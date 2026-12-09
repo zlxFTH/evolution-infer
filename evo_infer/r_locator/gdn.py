@@ -7,9 +7,7 @@ import torch.nn.functional as F
 from ..model.mlp import GatedMLP
 from ..utils.encoder import Anchors, FeatureEncoder
 from ..utils.gdn_block import GDNBlock
-from ..utils.hazard import (
-  HazardRSession, chunk_survival, hazard_loss, hazard_predict,
-)
+from ..utils.hazard import HazardRSession, hazard_loss
 from ..utils.slice_source import slice_source
 
 class GDNRLocator(FeatureEncoder):
@@ -65,27 +63,34 @@ class GDNRLocator(FeatureEncoder):
 
   @torch.no_grad()
   def locate(self, x, l, q):
-    r = self.params.r_locator
     t = len(x)
     m = t - l
     if m < self.min_copy:
       return l
     src = slice_source(x, t, l, m, self.x_eos)
     _, conv, recur = self.block.forward_seq(q, None, None)
-    chunks, log_surv, start = [], 0.0, 0
-    eps = r.early_stop_eps
-    limit = math.log(eps) if eps > 0 else -math.inf
+    chunk = self.params.r_locator.scan_chunk
+    log_surv, best_p, best_k, start = 0.0, -math.inf, self.min_copy, 0
     while start < len(src):
-      end = min(start + r.scan_chunk, len(src))
+      end = min(start + chunk, len(src))
       feat, conv, recur = self.block.forward_seq(src[start:end], conv, recur)
-      scores = self._score(feat, q)
-      chunks.append(scores)
-      log_surv += chunk_survival(scores, start, self.min_copy)
+      scores = self._score(feat, q).float()
+      skip = max(0, self.min_copy - start)
+      if skip < scores.numel():
+        s = scores[skip:]
+        cum = F.logsigmoid(-s).cumsum(0)
+        enter = log_surv + F.pad(cum[:-1], (1, 0))
+        log_p = enter + F.logsigmoid(s)
+        if end == len(src):
+          log_p[-1] = enter[-1]
+        top_p, top_i = log_p.max(0)
+        if top_p.item() > best_p:
+          best_p = top_p.item()
+          best_k = start + skip + top_i.item()
+        log_surv += cum[-1].item()
       start = end
-      if start > self.min_copy and log_surv < limit:
+      if log_surv <= best_p:
         break
-    return hazard_predict(
-      torch.cat(chunks), l, self.min_copy, r.end_cost_ratio,
-    )
+    return l + best_k
 
 RLocator = GDNRLocator
