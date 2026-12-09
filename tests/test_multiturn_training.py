@@ -76,7 +76,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     locator = LLocator(
       8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
     )
-    x = locator(self.hidden)
+    x = locator.encode_src(self.hidden)
     idx = [t - 1 for t, _, _ in self.labels]
     q = locator.encode_query([h[idx] for h in self.hidden])
     losses = locator.loss(
@@ -89,11 +89,11 @@ class MultiTurnLocatorTest(unittest.TestCase):
     for name, param in locator.named_parameters():
       self.assertIsNotNone(param.grad, name)
       self.assertTrue(param.grad.isfinite().all(), name)
-    key = ("projs.", "query_encoder.projs.")
+    key = ("src_encoder.projs.", "query_encoder.projs.")
     for name, param in locator.named_parameters():
       if name.startswith(key):
         self.assertGreater(param.grad.abs().sum().item(), 0., name)
-    grad = locator.out_norm.weight.grad
+    grad = locator.src_encoder.out_norm.weight.grad
     self.assertIsNotNone(grad)
     self.assertGreater(grad.abs().sum().item(), 0.)
 
@@ -104,7 +104,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
 
   def test_r_loss_is_finite_and_backpropagates(self):
     locator = self._make_r()
-    x = locator(self.hidden)
+    x = locator.encode_src(self.hidden)
     pos = positive_labels(self.labels)
     q = locator.encode_query(
       [h[[t - 1 for t, _, _ in pos]] for h in self.hidden],
@@ -139,7 +139,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
         split = deepcopy(locator)
 
         def run(model, batch_size):
-          x = model(self.hidden)
+          x = model.encode_src(self.hidden)
           rows = self.labels if target == "l" else pos
           q = model.encode_query(
             [h[[t - 1 for t, _, _ in rows]] for h in self.hidden],

@@ -126,13 +126,13 @@ def load_hidden(source, ids=None):
   return tuple(h.reshape(-1, h.size(-1)) for h in hidden)
 
 def load_x(locator, source, length, ids=None):
-  dev = locator.out_norm.weight.device
-  return locator([
+  dev = locator.src_encoder.out_norm.weight.device
+  return locator.encode_src([
     h[:length].to(dev, non_blocking=True) for h in load_hidden(source, ids)
   ])
 
 def load_query(locator, source, labels, ids=None):
-  dev = locator.out_norm.weight.device
+  dev = locator.src_encoder.out_norm.weight.device
   idx = [t - 1 for t, _, _ in labels]
   return locator.encode_query([
     h[idx].to(dev, non_blocking=True) for h in load_hidden(source, ids)
@@ -273,8 +273,15 @@ def run_training(
   opt = torch.optim.AdamW(locator.parameters(), lr=args.lr)
   steps = args.epochs * math.ceil(len(train_items) / args.grad_accum)
   sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
-  dev = locator.out_norm.weight.device
-  limit = getattr(locator, "label_batch_size", None)
+  dev = locator.src_encoder.out_norm.weight.device
+  min_copy = (
+    locator.params.spec.min_copy
+    if hasattr(locator, "params") else locator.min_copy
+  )
+  limit = (
+    locator.params.r_locator.label_batch_size if hasattr(locator, "params")
+    else getattr(locator, "label_batch_size", None)
+  )
   workers = args.workers if args.cache is not None else 0
   step, stale, best = 0, 0, math.inf
 
@@ -307,7 +314,7 @@ def run_training(
   for epoch in range(args.epochs):
     locator.train()
     ds = LocatorDataset(
-      train_items, locator.min_copy, args.labels, 42 + epoch * 100000,
+      train_items, min_copy, args.labels, 42 + epoch * 100000,
       positive_only=positive_only, with_candidates=with_candidates,
     )
     loader = DataLoader(

@@ -29,13 +29,14 @@ def eval_r(locator, validation, labels_per_row=32):
   rng = random.Random(17)
   totals = defaultdict(Counter)
   for row, source in validation:
-    tokens, labels = build_labels(row, rng, labels_per_row, locator.min_copy)
+    min_copy = locator.params.spec.min_copy
+    tokens, labels = build_labels(row, rng, labels_per_row, min_copy)
     positives = positive_labels(labels)
     if not positives:
       continue
     counts = totals[row.get("domain", "data")]
     last = max(t for t, _, _ in positives)
-    dev = locator.out_norm.weight.device
+    dev = locator.src_encoder.out_norm.weight.device
     hidden = load_hidden(source, tokens[:last])
     with gpu_autocast(dev):
       x = load_x(locator, hidden, last)

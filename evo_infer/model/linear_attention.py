@@ -5,7 +5,7 @@ from ..ops.gdn import (
   batch_causal_conv1d, can_use_fused_gdn_decode, fused_chunk_gdn,
   fused_gdn_decode,
 )
-from .norm import RMSNormGated
+from ..utils.norm import RMSNormGated
 
 class LinearAttention(nn.Module):
   def __init__(self, layer_id, params):

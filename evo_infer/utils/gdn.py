@@ -5,8 +5,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from ..cache.cache import BatchContext
-from ..model.mlp import GatedMLP
-from ..model.norm import RMS_NORM_EPS, RMSNorm, RMSNormGated
+from .mlp import GatedMLP
+from .norm import RMS_NORM_EPS, RMSNorm, RMSNormGated
 from ..ops.gdn import (
   batch_causal_conv1d, can_use_fused_gdn_decode, fused_chunk_gdn,
   fused_gdn_decode, gated_delta_recur,
@@ -20,7 +20,7 @@ def _gdn_single_ctx(s, dev):
     True, [0, s], [s], [s], gdn_t, [[]], [0], q_off_t, gdn_t, s,
   )
 
-class GDNBlock(nn.Module):
+class GDN(nn.Module):
   N_HEADS = 4
   CONV_KERNEL = 4
 

@@ -4,7 +4,7 @@ from ..ops.norm import fused_add_rms_norm
 from .attention import Attention
 from .linear_attention import LinearAttention
 from .mlp import MLP
-from .norm import RMSNorm
+from ..utils.norm import RMSNorm
 
 class DecoderBlock(nn.Module):
   def __init__(self, id, params):

@@ -31,14 +31,14 @@ class MixSession:
     capacity = self.prompt_len + max_new_tokens
     d = self.params.dspark.draft_dim
     start = mix.start
-    w = start.out_norm.weight
+    w = start.src_encoder.out_norm.weight
     self.start_x = w.new_empty((capacity, d))
     shape = (capacity, start.n_heads, d // start.n_heads)
     self.q_rot = self.start_x.new_empty(shape)
     self.k_rot = self.start_x.new_empty(shape)
     self.v = self.start_x.new_empty(shape)
     self.start_q = None
-    self.end_x = mix.end.out_norm.weight.new_empty((capacity, d))
+    self.end_x = mix.end.src_encoder.out_norm.weight.new_empty((capacity, d))
     self.end_q = None
     self.ctx_kv = None
     ids = prompt_ids.tolist() if torch.is_tensor(prompt_ids) else prompt_ids
@@ -50,7 +50,7 @@ class MixSession:
       return
     start_pos = cached
     end_pos = start_pos + len(ids)
-    sx = self.mix.start(hiddens)
+    sx = self.mix.start.encode_src(hiddens)
     sq = self.mix.start.encode_query([h[-1:] for h in hiddens])
     q_rot, k_rot, v = self.mix.start.project_qkv(sx, start_pos)
     self.start_x[start_pos:end_pos] = sx
@@ -58,7 +58,7 @@ class MixSession:
     self.k_rot[start_pos:end_pos] = k_rot
     self.v[start_pos:end_pos] = v
     self.start_q = sq[-1:]
-    self.end_x[start_pos:end_pos] = self.mix.end(hiddens)
+    self.end_x[start_pos:end_pos] = self.mix.end.encode_src(hiddens)
     self.end_q = self.mix.end.encode_query([h[-1:] for h in hiddens])[-1:]
     positions = torch.arange(start_pos, end_pos, device=device)
     new_kvs = self.mix.draft.encode_context(hiddens, positions)

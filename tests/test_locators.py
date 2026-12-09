@@ -20,7 +20,7 @@ from evo_infer.l_locator.training import Labels
 from evo_infer.params import Model, Params, RLocator as RParams, Spec
 from evo_infer.r_locator import HazardRSession, RLocator
 from evo_infer.utils.encoder import FeatureEncoder
-from evo_infer.r_locator.gdn import GDNBlock
+from evo_infer.utils.gdn import GDN
 from train.r_locator import train as train_r
 
 DIMS = {"d_model": 32, "d": 16}
@@ -54,12 +54,12 @@ class LLocatorTest(unittest.TestCase):
   def test_encoders_and_independent_query_encoder(self):
     locator = make_l()
     hidden = hidden_states(6)
-    x = locator(hidden)
+    x = locator.encode_src(hidden)
     self.assertEqual(x.shape, (6, DIMS["d"]))
     q = locator.encode_query(hidden)
     torch.testing.assert_close(q, locator.query_encoder(hidden))
     self.assertFalse(torch.allclose(q, x))
-    params = dict(locator.named_parameters())
+    params = dict(locator.src_encoder.named_parameters())
     for name, param in locator.query_encoder.named_parameters():
       self.assertNotEqual(param.data_ptr(), params[name].data_ptr(), name)
 
@@ -125,7 +125,7 @@ class LLocatorTest(unittest.TestCase):
       start = session.t
       session.commit(tokens[start:end], [h[start:end] for h in hidden])
     self.assertEqual(session.t, len(tokens))
-    x = locator(hidden)
+    x = locator.encode_src(hidden)
     torch.testing.assert_close(session.x[:len(tokens)], x)
     q = locator.encode_query([h[-1:] for h in hidden])
     torch.testing.assert_close(session.last_q, q)
@@ -148,7 +148,7 @@ class LLocatorTest(unittest.TestCase):
     t = len(prompt)
     labels = [(t, 0, MIN_COPY), (t + 1, -1, -1)]
     hidden = hidden_states(len(tokens) - 1)
-    x = locator(hidden)
+    x = locator.encode_src(hidden)
     idx = [y[0] - 1 for y in labels]
     q = locator.encode_query([h[idx] for h in hidden])
     losses = locator.loss(x, tokens, t, labels, q, None)
@@ -161,7 +161,7 @@ class LLocatorTest(unittest.TestCase):
       if param.grad is not None:
         self.assertTrue(param.grad.isfinite().all(), name)
     for name, param in locator.named_parameters():
-      if name.startswith(("projs.", "query_encoder.projs.")):
+      if name.startswith(("src_encoder.projs.", "query_encoder.projs.")):
         self.assertGreater(param.grad.abs().sum().item(), 0., name)
     norm = locator.query_encoder.out_norm.weight.grad
     self.assertGreater(norm.abs().sum().item(), 0.)
@@ -173,7 +173,7 @@ class RLocatorTest(unittest.TestCase):
   def test_build_and_session_propose(self):
     locator = make_r()
     self.assertIsInstance(locator, RLocator)
-    self.assertEqual(locator.label_batch_size, 16)
+    self.assertEqual(locator.params.r_locator.label_batch_size, 16)
     prompt = PATTERN * 3
     tokens = prompt + PATTERN + [9]
     hidden = hidden_states(len(tokens))
@@ -181,14 +181,14 @@ class RLocatorTest(unittest.TestCase):
     self.assertIsInstance(session, HazardRSession)
     session.commit(tokens, hidden)
     self.assertEqual(session.t, len(tokens))
-    x = locator(hidden)
+    x = locator.encode_src(hidden)
     q = locator.encode_query([h[-1:] for h in hidden])
     torch.testing.assert_close(session.x[:len(tokens)], x)
     torch.testing.assert_close(session.last_q, q)
     l = 4
     expected = locator.locate(x, l, q)
     self.assertEqual(session.locate(l), expected)
-    self.assertGreaterEqual(expected, l + locator.min_copy)
+    self.assertGreaterEqual(expected, l + locator.params.spec.min_copy)
     self.assertLessEqual(expected, len(tokens))
     drafter = CopyLocatorDrafter(make_l(), locator)
     self.assertIsInstance(drafter.r_locator, RLocator)
@@ -205,31 +205,23 @@ class RLocatorTest(unittest.TestCase):
     self.assertEqual(x.grad[90:].abs().sum().item(), 0.)
     self.assertGreater(x.grad[:90].abs().sum().item(), 0.)
 
-  def test_streaming_matches_forward_logits(self):
+  def test_streaming_matches_forward_scores(self):
     locator = make_r(scan_chunk=4).eval()
+    min_copy = locator.params.spec.min_copy
     x = torch.randn(64, DIMS["d"])
     q = torch.randn(2, DIMS["d"])
-    t = x.new_tensor([64, 50], dtype=torch.long)
-    l = x.new_tensor([0, 10], dtype=torch.long)
-    logits = locator.forward_logits(x, t, l, t, q)
-    expected = []
-    for i in range(len(t)):
-      s = logits[i, locator.min_copy : int(t[i] - l[i])]
+    for i, (t, l) in enumerate(((64, 0), (50, 10))):
+      s = locator.forward_scores(x, l, t, q[i : i + 1])[min_copy:]
       hits = (s > 0.0).nonzero()
-      end = (
-        int(l[i]) + locator.min_copy + hits[0].item()
-        if hits.numel() else int(t[i])
-      )
-      expected.append(end)
-    self.assertEqual(locator.locate(x, 0, q[0:1]), expected[0])
-    self.assertEqual(locator.locate(x[:50], 10, q[1:2]), expected[1])
+      expected = l + min_copy + hits[0].item() if hits.numel() else t
+      self.assertEqual(locator.locate(x[:t], l, q[i : i + 1]), expected)
 
   def test_early_stop_hits_sharp_peak(self):
     locator = make_r(scan_chunk=4).eval()
     x = torch.randn(40, DIMS["d"])
     q = torch.randn(1, DIMS["d"])
     peak = 12
-    state = {"start": locator.min_copy}
+    state = {"start": locator.params.spec.min_copy}
 
     def sharp(feat):
       n = feat.size(-2)
@@ -249,7 +241,7 @@ class RLocatorTest(unittest.TestCase):
     tokens = [i % 7 for i in range(120)]
     labels = [(120, 4, 80), (90, 30, 90)]
     hidden = hidden_states(len(tokens))
-    x = locator(hidden)
+    x = locator.encode_src(hidden)
     idx = [t - 1 for t, _, _ in labels]
     q = locator.encode_query([h[idx] for h in hidden])
     losses = locator.loss(x, labels, q)
@@ -257,8 +249,8 @@ class RLocatorTest(unittest.TestCase):
     self.assertTrue(losses["end"].isfinite())
     losses["end"].backward()
     modules = {
-      "encoder": locator.projs, "query": locator.query_encoder,
-      "block": locator.block, "stop": locator.stop_head,
+      "encoder": locator.src_encoder.projs, "query": locator.query_encoder,
+      "gdn": locator.gdn, "stop": locator.stop_head,
     }
     for name, module in modules.items():
       grads = [p.grad for p in module.parameters()]
@@ -267,7 +259,7 @@ class RLocatorTest(unittest.TestCase):
       self.assertGreater(total, 0., name)
       for grad in grads:
         self.assertTrue(grad.isfinite().all(), name)
-    x = locator(hidden)
+    x = locator.encode_src(hidden)
     q = locator.encode_query([h[idx] for h in hidden])
     totals = train_r.backward_r(locator, x, labels, len(labels), 1, q=q)
     self.assertEqual(list(totals), ["end"])
@@ -290,7 +282,7 @@ class RLocatorTest(unittest.TestCase):
 
   def test_block_streaming_matches_full(self):
     torch.manual_seed(3)
-    block = GDNBlock(DIMS["d"], 4).eval()
+    block = GDN(DIMS["d"], 4).eval()
     states = torch.randn(12, DIMS["d"])
     with torch.no_grad():
       full, conv, recur = block.forward_seq(states, None, None)
@@ -313,12 +305,18 @@ class BackendRegistryTest(unittest.TestCase):
     with self.assertRaises(AssertionError):
       build_l_locator("missing")
 
-class TinyRLocator(FeatureEncoder):
+class TinyRLocator(nn.Module):
   def __init__(self, d_model=32, d=16, min_copy=MIN_COPY):
-    super().__init__(d_model, d)
-    self.min_copy = min_copy
-    self.query_encoder = FeatureEncoder(d_model, d)
+    super().__init__()
+    self.params = Params(
+      model=Model(hidden_size=d_model), spec=Spec(min_copy=min_copy),
+    )
+    self.src_encoder = FeatureEncoder(self.params, d)
+    self.query_encoder = FeatureEncoder(self.params, d)
     self.head = nn.Linear(d, 1)
+
+  def encode_src(self, hidden):
+    return self.src_encoder(hidden)
 
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
@@ -328,7 +326,7 @@ class TinyRLocator(FeatureEncoder):
 
   def locate(self, x, l, q):
     assert q is not None
-    return min(l + self.min_copy, len(x))
+    return min(l + self.params.spec.min_copy, len(x))
 
   def loss(self, x, labels, q):
     assert q is not None
@@ -366,7 +364,7 @@ class DecoupledRBackendTest(unittest.TestCase):
     self.assertGreater(counts["loss"], 0.)
 
   def test_backward_r_uses_backend_loss(self):
-    x = self.locator(self.hidden)
+    x = self.locator.encode_src(self.hidden)
     idx = [t - 1 for t, _, _ in self.labels]
     q = self.locator.encode_query([h[idx] for h in self.hidden])
     totals = train_r.backward_r(

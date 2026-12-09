@@ -41,7 +41,7 @@ def eval_l(locator, validation, labels_per_row=32):
     counts = totals[row.get("domain", "data")]
     prompt = row_turns(row)[0]["prompt_ids"]
     last = max(t for t, _, _ in labels)
-    dev = locator.out_norm.weight.device
+    dev = locator.src_encoder.out_norm.weight.device
     hidden = load_hidden(source, tokens[:last])
     with gpu_autocast(dev):
       x = load_x(locator, hidden, last)
@@ -99,7 +99,7 @@ def main():
     coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
     n_heads=N_HEADS,
   ).cuda()
-  dev = locator.out_norm.weight.device
+  dev = locator.src_encoder.out_norm.weight.device
 
   def step(item, x, q, n, bs):
     cands = tuple(t.to(dev, non_blocking=True) for t in item["candidates"])

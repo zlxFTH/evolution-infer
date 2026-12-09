@@ -3,9 +3,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from ..utils.attn_block import CachedAttnBlock, SelfAttnBlock
-from ..model.mlp import GatedMLP
-from ..model.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.mlp import GatedMLP
+from ..utils.norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
+from ..params import Model, Params
 from .encoder import MIN_COPY, FeatureEncoder
 from .index import StartIndex
 from .training import Labels, candidate_batch
@@ -15,18 +16,20 @@ RIGHT_WINDOW = 512
 TOP_M = 16
 N_HEADS = 8
 
-class AttnLLocator(FeatureEncoder):
+class AttnLLocator(nn.Module):
   start_threshold = 0.5
   label_batch_size = 8
 
   def __init__(
     self, d_model, d, min_copy, coarse_window, right_window, top_m, n_heads,
   ):
-    super().__init__(d_model, d)
+    super().__init__()
     while n_heads > 1 and (d % n_heads or (d // n_heads) % 2):
       n_heads //= 2
     self.min_copy = min_copy
-    self.query_encoder = FeatureEncoder(d_model, d)
+    p = Params(model=Model(hidden_size=d_model))
+    self.src_encoder = FeatureEncoder(p, d)
+    self.query_encoder = FeatureEncoder(p, d)
     self.d = d
     self.n_heads = n_heads
     self.coarse_window = coarse_window
@@ -45,6 +48,9 @@ class AttnLLocator(FeatureEncoder):
     self.fine_block1 = CachedAttnBlock(d, n_heads)
     self.fine_block2 = SelfAttnBlock(d, n_heads)
     self.fine_head = GatedMLP(d, d, 1)
+
+  def encode_src(self, hidden):
+    return self.src_encoder(hidden)
 
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
@@ -204,7 +210,7 @@ class LSession:
     self.model = model
     self.prompt_len = len(prompt_ids)
     self.t = 0
-    weight = model.out_norm.weight
+    weight = model.src_encoder.out_norm.weight
     capacity = self.prompt_len + max_new_tokens
     self.x = weight.new_empty((capacity, weight.numel()))
     shape = (capacity, model.n_heads, model.d // model.n_heads)
@@ -222,7 +228,7 @@ class LSession:
       return
     start = self.t
     end = start + len(ids)
-    x = self.model(hidden)
+    x = self.model.encode_src(hidden)
     q = self.model.encode_query([h[-1:] for h in hidden])
     q_rot, k_rot, v = self.model.project_qkv(x, start)
     self.x[start:end] = x

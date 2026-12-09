@@ -4,7 +4,7 @@ from torch import nn
 from ..ops.activation import mul_sigmoid
 from ..ops.attention import paged_attention
 from ..ops.rope import can_use_fused_qk_norm_rope, fused_qk_norm_rope
-from .norm import RMSNorm
+from ..utils.norm import RMSNorm
 from .rope import RoPE
 
 class Attention(nn.Module):

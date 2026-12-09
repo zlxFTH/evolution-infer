@@ -2,8 +2,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..model.mlp import GatedMLP
-from ..model.norm import RMS_NORM_EPS, RMSNorm
+from .mlp import GatedMLP
+from .norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 
 class CachedAttnBlock(nn.Module):

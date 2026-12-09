@@ -1,26 +1,34 @@
 import math
 
 import torch
+from torch import nn
 import torch.nn.functional as F
 
-from ..model.mlp import GatedMLP
-from ..utils.encoder import FeatureEncoder, Labels
-from ..utils.gdn_block import GDNBlock
-from ..utils.hazard import HazardRSession, hazard_loss
+from ..utils.mlp import GatedMLP
+from ..utils.encoder import FeatureEncoder
+from ..utils.gdn import GDN
+from ..utils.hazard import HazardRSession
 
-class RLocator(FeatureEncoder):
+class RLocator(nn.Module):
   def __init__(self, params):
-    m, s, r = params.model, params.spec, params.r_locator
-    d = s.locator_dim
-    super().__init__(m.hidden_size, d)
-    assert d % r.n_heads == 0
-    self.params = params
-    self.min_copy = s.min_copy
-    self.label_batch_size = r.label_batch_size
-    self.query_encoder = FeatureEncoder(m.hidden_size, d)
-    self.block = GDNBlock(d, r.n_heads)
-    self.stop_head = GatedMLP(2 * d, d, 1)
+    super().__init__()
 
+    s, r = params.spec, params.r_locator
+    d = s.locator_dim
+
+    assert d % r.n_heads == 0
+
+    self.params        = params
+    self.src_encoder   = FeatureEncoder(params, d)
+    self.query_encoder = FeatureEncoder(params, d)
+    self.gdn           = GDN(d, r.n_heads)
+    self.stop_head     = GatedMLP(2 * d, d, 1)
+
+  # hidden: 4 * list[(n, d_model)]
+  def encode_src(self, hidden):
+    return self.src_encoder(hidden)
+
+  # hidden: 4 * list[(n, d_model)]
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
 
@@ -32,40 +40,44 @@ class RLocator(FeatureEncoder):
       torch.cat((feat, q.expand_as(feat)), dim=-1),
     ).squeeze(-1)
 
-  def forward_logits(self, x, t, l, r, q):
-    rows = []
-    for i in range(len(t)):
-      end = min(int(r[i]) + 1, int(t[i]))
-      src = x[int(l[i]) : end]
-      q_i = q[i : i + 1]
-      out, _, _ = self.block.forward_seq(
-        torch.cat((q_i, src), dim=0), None, None,
-      )
-      rows.append(self._score(out[1:], q_i))
-    width = max(row.numel() for row in rows)
-    padded = (F.pad(row, (0, width - row.numel())) for row in rows)
-    return torch.stack(list(padded))
+  def forward_scores(self, x, l, end, q):
+    out, _, _ = self.gdn.forward_seq(
+      torch.cat((q, x[l : end]), dim=0), None, None,
+    )
+    return self._score(out[1 :], q)
 
-  # x: [T, d], labels: N 条 [(t, l, r)], q: (N, d)
   def loss(self, x, labels, q):
-    b = Labels(x, labels)
-    logits = self.forward_logits(x, b.t, b.l, b.r, q)
-    return {"end": hazard_loss(logits, b.t, b.l, b.r, self.min_copy)}
+    min_copy = self.params.spec.min_copy
+    total = x.new_zeros(())
+    for i, (t, l, r) in enumerate(labels):
+      end = min(r + 1, t)
+      if end - l <= min_copy:
+        continue
+      scores = self.forward_scores(x, l, end, q[i : i + 1])
+      s = scores[min_copy :]
+      targets = torch.zeros_like(s)
+      if r < t:
+        targets[-1] = 1.0
+      total = total + F.binary_cross_entropy_with_logits(
+        s, targets, reduction="sum",
+      )
+    return {"end": total}
 
   @torch.no_grad()
   def locate(self, x, l, q):
+    min_copy = self.params.spec.min_copy
     t = len(x)
-    if t - l < self.min_copy:
+    if t - l < min_copy:
       return l
     src = x[l:t]
-    _, conv, recur = self.block.forward_seq(q, None, None)
+    _, conv, recur = self.gdn.forward_seq(q, None, None)
     cfg = self.params.r_locator
     thresh = math.log(cfg.stop_threshold / (1.0 - cfg.stop_threshold))
     start = 0
     while start < len(src):
       end = min(start + cfg.scan_chunk, len(src))
-      feat, conv, recur = self.block.forward_seq(src[start:end], conv, recur)
-      skip = max(0, self.min_copy - start)
+      feat, conv, recur = self.gdn.forward_seq(src[start:end], conv, recur)
+      skip = max(0, min_copy - start)
       if skip < feat.size(0):
         hits = (self._score(feat[skip:], q) > thresh).nonzero()
         if hits.numel():

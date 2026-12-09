@@ -6,25 +6,26 @@ from torch import nn
 
 from ..utils.attn_block import CachedAttnBlock, SelfAttnBlock
 from ..utils.encoder import FeatureEncoder
-from ..utils.gdn_block import GDNBlock
+from ..utils.gdn import GDN
 from ..utils.hazard import chunk_survival
 from ..dspark import DraftState, DSparkModel
-from ..model.mlp import GatedMLP
-from ..model.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.mlp import GatedMLP
+from ..utils.norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 
 MixDraft = DSparkModel
 
-class MixStart(FeatureEncoder):
+class MixStart(nn.Module):
   def __init__(self, params):
-    m, s, ds, mx = params.model, params.spec, params.dspark, params.mix
+    super().__init__()
+    s, ds, mx = params.spec, params.dspark, params.mix
     d = ds.draft_dim
-    super().__init__(m.hidden_size, d)
     n_heads = ds.num_heads
     while n_heads > 1 and (d % n_heads or (d // n_heads) % 2):
       n_heads //= 2
     self.min_copy = s.min_copy
-    self.query_encoder = FeatureEncoder(m.hidden_size, d)
+    self.src_encoder = FeatureEncoder(params, d)
+    self.query_encoder = FeatureEncoder(params, d)
     self.d = d
     self.n_heads = n_heads
     self.coarse_window = mx.coarse_window
@@ -43,6 +44,9 @@ class MixStart(FeatureEncoder):
     self.fine_block1 = CachedAttnBlock(d, n_heads)
     self.fine_block2 = SelfAttnBlock(d, n_heads)
     self.fine_head = GatedMLP(d, d, 1)
+
+  def encode_src(self, hidden):
+    return self.src_encoder(hidden)
 
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
@@ -124,17 +128,20 @@ class MixStart(FeatureEncoder):
         out.append((candidates[idx][0], val))
     return p_copy, out
 
-class MixEnd(FeatureEncoder):
+class MixEnd(nn.Module):
   def __init__(self, params):
-    m, ds = params.model, params.dspark
-    d = ds.draft_dim
-    super().__init__(m.hidden_size, d)
-    n_heads = GDNBlock.N_HEADS
+    super().__init__()
+    d = params.dspark.draft_dim
+    n_heads = GDN.N_HEADS
     while n_heads > 1 and d % n_heads:
       n_heads //= 2
-    self.query_encoder = FeatureEncoder(m.hidden_size, d)
-    self.block = GDNBlock(d, n_heads)
+    self.src_encoder = FeatureEncoder(params, d)
+    self.query_encoder = FeatureEncoder(params, d)
+    self.gdn = GDN(d, n_heads)
     self.stop_head = GatedMLP(2 * d, d, 1)
+
+  def encode_src(self, hidden):
+    return self.src_encoder(hidden)
 
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
@@ -149,11 +156,11 @@ class MixEnd(FeatureEncoder):
     if span_cap < s.min_copy:
       return 0, -math.inf
     src = x[l : l + span_cap]
-    _, conv, recur = self.block.forward_seq(q, None, None)
+    _, conv, recur = self.gdn.forward_seq(q, None, None)
     logits, log_surv, start = [], 0.0, 0
     while start < len(src):
       end = min(start + mx.scan_chunk, len(src))
-      feat, conv, recur = self.block.forward_seq(src[start:end], conv, recur)
+      feat, conv, recur = self.gdn.forward_seq(src[start:end], conv, recur)
       scores = self.stop_head(
         torch.cat((feat, q.expand_as(feat)), dim=-1),
       ).squeeze(-1)

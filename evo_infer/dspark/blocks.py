@@ -2,8 +2,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..model.mlp import GatedMLP
-from ..model.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.mlp import GatedMLP
+from ..utils.norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 
 class DraftBlock(nn.Module):

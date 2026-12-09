@@ -4,7 +4,7 @@ import torch
 from torch import nn
 
 from .blocks import ConfidenceHead, DraftBlock, LowRankMarkovHead
-from ..utils.encoder import HiddenFusion
+from ..utils.encoder import FeatureEncoder
 from ..engine.sampling import sample_tokens
 
 @dataclass(slots=True)
@@ -40,14 +40,10 @@ class ParallelBackbone(nn.Module):
   def __init__(self, params):
     super().__init__()
     d = params.dspark
-    m = params.model
-    s = params.spec
     self.block_size = d.block_size
     self.mask_emb = nn.Parameter(torch.empty(d.draft_dim))
     nn.init.normal_(self.mask_emb, std=d.draft_dim ** -0.5)
-    self.fusion = HiddenFusion(
-      m.hidden_size, d.draft_dim, len(s.hidden_layers),
-    )
+    self.fusion = FeatureEncoder(params, d.draft_dim)
     self.layers = nn.ModuleList(
       DraftBlock(d.draft_dim, d.num_heads) for _ in range(d.num_layers)
     )

@@ -1,7 +1,7 @@
 from torch import nn
 
 from .decoder_block import DecoderBlock
-from .norm import RMSNorm
+from ..utils.norm import RMSNorm
 
 class QwenModel(nn.Module):
   def __init__(self, params):
