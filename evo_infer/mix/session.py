@@ -1,7 +1,7 @@
 import torch
 import torch.nn.functional as F
 
-from ..common.index import StartIndex
+from ..utils.index import StartIndex
 
 def _future_lcp(tokens, pos_a, pos_b, max_len):
   k = 0
@@ -27,7 +27,7 @@ class MixSession:
     self.mix = mix
     self.params = mix.params
     self.prompt_len = len(prompt_ids)
-    self.visible = 0
+    self.t = 0
     capacity = self.prompt_len + max_new_tokens
     d = self.params.dspark.draft_dim
     start = mix.start
@@ -71,25 +71,25 @@ class MixSession:
           torch.cat((k_old, k_new), dim=0),
           torch.cat((v_old, v_new), dim=0),
         )
-    n_prompt = max(0, min(len(ids), self.prompt_len - self.visible))
+    n_prompt = max(0, min(len(ids), self.prompt_len - self.t))
     generated = ids[n_prompt:]
     if torch.is_tensor(generated):
       generated = generated.tolist()
     self.index.extend(generated)
-    self.visible = end_pos
+    self.t = end_pos
 
   def locate_topk(self, candidates):
-    v = self.visible
-    qkv = (self.q_rot[:v], self.k_rot[:v], self.v[:v])
+    t = self.t
+    qkv = (self.q_rot[:t], self.k_rot[:t], self.v[:t])
     mx = self.params.mix
     return self.mix.start.locate_topk(
-      self.start_x[:v], candidates, qkv=qkv, q=self.start_q,
+      self.start_x[:t], candidates, qkv=qkv, q=self.start_q,
       top_r=mx.top_r, threshold=mx.start_threshold,
     )
 
-  def locate_utility(self, left, p_copy, agree, max_draft_len):
+  def locate_utility(self, l, p_copy, agree, max_draft_len):
     return self.mix.end.locate_utility(
-      self.end_x[:self.visible], left, q=self.end_q, p_copy=p_copy,
+      self.end_x[:self.t], l, q=self.end_q, p_copy=p_copy,
       agree=agree, params=self.params, max_draft_len=max_draft_len,
     )
 
@@ -134,7 +134,7 @@ def _pick_multi_branch(
     l_star, agree = top[0][0], None
   else:
     steps = min(
-      ds.block_size, min(sess.visible - pos - 1 for pos, _ in top),
+      ds.block_size, min(sess.t - pos - 1 for pos, _ in top),
     )
     fine_logits = torch.tensor(
       [sc for _, sc in top], device=device, dtype=torch.float32,
@@ -150,7 +150,7 @@ def _pick_multi_branch(
       probs = fine_logits.softmax(dim=0)
     best_i = int(probs.argmax().item())
     l_star = top[best_i][0]
-    max_extra = min(sess.visible - l_star - 1, max_len)
+    max_extra = min(sess.t - l_star - 1, max_len)
     agree = _build_agree(
       seq.token_ids, top, probs, best_i, max_extra, device,
     )
@@ -174,17 +174,17 @@ def propose_mix(
     sess = sessions[seq.seq_id]
     cands = (
       sess.index.candidates(seq.token_ids[-1])
-      if max_len + 1 >= s.min_copy and sess.visible >= s.min_copy
+      if max_len + 1 >= s.min_copy and sess.t >= s.min_copy
       else []
     )
     if len(cands) == 1:
       p_copy, top = sess.locate_topk(cands)
       if top:
-        left = top[0][0]
-        d, _ = sess.locate_utility(left, p_copy, None, max_len)
+        l = top[0][0]
+        d, _ = sess.locate_utility(l, p_copy, None, max_len)
         if d >= s.min_copy - 1:
           extra, budget = reserve(
-            seq, list(seq.token_ids[left + 1 : left + 1 + d]),
+            seq, list(seq.token_ids[l + 1 : l + 1 + d]),
             budget, block_manager,
           )
           if extra:

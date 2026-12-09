@@ -3,7 +3,6 @@ import random
 
 import torch
 
-from evo_infer.common.encoder import Anchors
 from evo_infer.r_locator import (
   EARLY_STOP_EPS, MAX_TRAIN_LEN, MIN_COPY, N_HEADS, RLocator, SCAN_CHUNK,
 )
@@ -48,13 +47,11 @@ def eval_r(locator, validation, anchors_per_row=32):
     counts["anchors"] += len(positives)
     counts["positive"] += len(positives)
     with gpu_autocast(dev):
-      for i in range(0, len(positives), 8):
-        chunk = positives[i : i + 8]
-        visible, left, right = Anchors(x, chunk).ends()
-        q = None if q_all is None else q_all[i : i + 8]
-        ends = locator.predict_end(x, visible, left, q)
-        counts["end_exact"] += (ends == right).sum().item()
-        counts["end_long"] += (ends > right).sum().item()
+      for idx, (t, l, right) in enumerate(positives):
+        q = None if q_all is None else q_all[idx : idx + 1]
+        end = locator.locate(x[:t], l, q)
+        counts["end_exact"] += end == right
+        counts["end_long"] += end > right
       losses = locator.loss(x, positives, q_all)
     counts["loss"] += sum(v.item() for v in losses.values())
   return totals

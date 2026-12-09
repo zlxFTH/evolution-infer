@@ -18,18 +18,18 @@ class CopyGenSession:
     self.tail = deque(maxlen=len(self.ends))
     self.stage = 1 if self.ends else 2
     self.threshold = trigger_threshold
-    self.visible = 0
+    self.t = 0
     self.last_hidden = None
 
   def commit(self, ids, hidden):
-    start = self.visible
+    start = self.t
     for tok in ids[max(0, self.prompt_len - start):]:
       self.matcher.append(tok, self.stage)
       if self.stage == 1:
         self.tail.append(tok)
         if tuple(self.tail) == self.ends:
           self.stage = 2
-    self.visible += len(ids)
+    self.t += len(ids)
     self.last_hidden = hidden
 
   def propose(self, history, next_id, budget):

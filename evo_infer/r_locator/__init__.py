@@ -1,6 +1,6 @@
-from ..common.blocks import GDNBlock
-from ..common.encoder import HIDDEN_LAYERS, MIN_COPY
-from ..common.hazard import (
+from ..utils.blocks import GDNBlock
+from ..utils.encoder import HIDDEN_LAYERS, MIN_COPY
+from ..utils.hazard import (
   EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, HazardRSession,
 )
 from .gdn import GDNRLocator

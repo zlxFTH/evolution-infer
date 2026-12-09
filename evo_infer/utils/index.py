@@ -25,7 +25,7 @@ class StartIndex:
     self.positions = defaultdict(list)
     for pos, token in enumerate(prompt_ids):
       self.positions[token].append(pos)
-    self.visible = len(prompt_ids)
+    self.t = len(prompt_ids)
     self.suffixes = _prompt_overlaps(prompt_ids)
 
   def extend(self, tokens):
@@ -33,12 +33,12 @@ class StartIndex:
       positions = self.positions[token]
       previous = self.suffixes
       self.suffixes = {pos + 1: 1 + previous.get(pos, 0) for pos in positions}
-      positions.append(self.visible)
-      self.visible += 1
+      positions.append(self.t)
+      self.t += 1
 
   def candidates(self, next_id):
     positions = self.positions.get(next_id, ())
-    count = bisect_right(positions, self.visible - self.min_copy)
+    count = bisect_right(positions, self.t - self.min_copy)
     return [(pos, self.suffixes.get(pos, 0)) for pos in positions[:count]]
 
 def _match_length(tokens, t, pos, limit):
@@ -51,12 +51,12 @@ def candidate_batch_cpu(tokens, prompt_len, anchors, min_copy):
   index = StartIndex(tokens[:prompt_len], min_copy)
   rows = [None] * len(anchors)
   for i in sorted(range(len(anchors)), key=lambda i: anchors[i][0]):
-    t, left, right = anchors[i]
-    index.extend(tokens[index.visible:t])
+    t, l, right = anchors[i]
+    index.extend(tokens[index.t:t])
     candidates = index.candidates(tokens[t])
     positions = [p for p, _ in candidates]
     overlaps = [o for _, o in candidates]
-    limit = right - left if left >= 0 else 0
+    limit = right - l if l >= 0 else 0
     lengths = [
       _match_length(tokens, t, p, min(t - p, limit)) for p in positions
     ]

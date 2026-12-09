@@ -1,3 +1,3 @@
-from ..common.index import StartIndex
+from ..utils.index import StartIndex
 
 __all__ = ["StartIndex"]

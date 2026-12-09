@@ -109,12 +109,20 @@ class MultiTurnLocatorTest(unittest.TestCase):
   def test_r_loss_uses_positive_anchors_only(self):
     locator = self._make_r()
     x = locator(self.hidden)
-    losses = r_loss(locator, x, positive_anchors(self.anchors), None)
+    pos = positive_anchors(self.anchors)
+    q = locator.encode_query(
+      [h[[t - 1 for t, _, _ in pos]] for h in self.hidden],
+    )
+    losses = r_loss(locator, x, pos, q)
     self.assertCountEqual(losses, ("end",))
     for value in losses.values():
       self.assertTrue(value.isfinite())
       self.assertGreater(value.item(), 0.)
-    negatives = r_loss(locator, x, [(t, -1, -1) for t in (6, 18, 41)], None)
+    neg_anchors = [(t, -1, -1) for t in (6, 18, 41)]
+    neg_q = locator.encode_query(
+      [h[[t - 1 for t, _, _ in neg_anchors]] for h in self.hidden],
+    )
+    negatives = r_loss(locator, x, neg_anchors, neg_q)
     for value in negatives.values():
       self.assertEqual(value.item(), 0.)
     sum(losses.values()).backward()
@@ -147,8 +155,11 @@ class MultiTurnLocatorTest(unittest.TestCase):
               model, x, None, self.tokens, prompt_len, self.anchors, cands,
               n, batch_size,
             )
+          q = model.encode_query(
+            [h[[t - 1 for t, _, _ in self.anchors]] for h in self.hidden],
+          )
           return train_r.backward_r(
-            model, x, self.anchors, self.n_pos, batch_size,
+            model, x, self.anchors, self.n_pos, batch_size, q=q,
           )
 
         full = run(locator, n)
@@ -165,7 +176,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertIsNone(r_item["candidates"])
     self.assertEqual(len(l_item["anchors"]), len(self.anchors))
     self.assertEqual(len(r_item["anchors"]), self.n_pos)
-    self.assertTrue(all(left >= 0 for _, left, _ in r_item["anchors"]))
+    self.assertTrue(all(l >= 0 for _, l, _ in r_item["anchors"]))
     no_copy = {"turns": [dict(
       prompt_ids=list(range(1, 20)), cot_ids=list(range(1, 10)),
       output_ids=[], copy_cot=[], copy_output=[],

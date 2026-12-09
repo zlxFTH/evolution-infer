@@ -2,7 +2,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..common.blocks import CachedAttnBlock, SelfAttnBlock
+from ..utils.blocks import CachedAttnBlock, SelfAttnBlock
 from ..model.mlp import GatedMLP
 from ..model.norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
@@ -68,12 +68,12 @@ class AttnLLocator(FeatureEncoder):
   def new_session(self, prompt_ids, max_new_tokens, min_start_prob):
     return LSession(self, prompt_ids, max_new_tokens, min_start_prob)
 
-  def _window(self, x, q_rot, k_rot, v, safe, visible, window, valid):
+  def _window(self, x, q_rot, k_rot, v, safe, t, window, valid):
     b, m = safe.shape
     offs = torch.arange(window, device=x.device)
     win_pos = safe[:, :, None] + offs[None, None, :]
-    win_valid = valid[:, :, None] & (win_pos < visible[:, None, None])
-    win_safe = win_pos.minimum(visible[:, None, None] - 1)
+    win_valid = valid[:, :, None] & (win_pos < t[:, None, None])
+    win_safe = win_pos.minimum(t[:, None, None] - 1)
     mask = torch.cat(
       (torch.ones((b, m, 1), dtype=torch.bool, device=x.device), win_valid),
       dim=2,
@@ -86,16 +86,16 @@ class AttnLLocator(FeatureEncoder):
       mask,
     )
 
-  def _coarse(self, x, visible, positions, overlaps, qkv, q):
-    q = x[visible - 1] if q is None else q
-    valid = (positions >= 0) & (positions <= visible[:, None] - self.min_copy)
-    safe = positions.clamp_min(0).minimum(visible[:, None] - 1)
+  def _coarse(self, x, t, positions, overlaps, qkv, q):
+    q = x[t - 1] if q is None else q
+    valid = (positions >= 0) & (positions <= t[:, None] - self.min_copy)
+    safe = positions.clamp_min(0).minimum(t[:, None] - 1)
     q_rot, k_rot, v = self.project_qkv(x, 0) if qkv is None else qkv
     suffix = overlaps.to(x.dtype).log1p()[..., None]
     k = positions.size(1)
     virt = self.cand_init(torch.cat((q[:, None].expand(-1, k, -1), suffix), -1))
     xw, qw, kw, vw, cmask = self._window(
-      x, q_rot, k_rot, v, safe, visible, self.coarse_window, valid,
+      x, q_rot, k_rot, v, safe, t, self.coarse_window, valid,
     )
     c_states = self.coarse_block1(virt, safe, xw, qw, kw, vw, cmask)
     c_states = self.coarse_block2(c_states, cmask)
@@ -105,13 +105,13 @@ class AttnLLocator(FeatureEncoder):
     return coarse, valid, safe, virt, q_rot, k_rot, v
 
   def _fine(
-    self, x, visible, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
+    self, x, t, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
   ):
     top_valid = valid.gather(1, top_idx)
     top_safe = safe.gather(1, top_idx)
     top_virt = virt.gather(1, top_idx[:, :, None].expand(-1, -1, self.d))
     xw, qw, kw, vw, fmask = self._window(
-      x, q_rot, k_rot, v, top_safe, visible, self.right_window, top_valid,
+      x, q_rot, k_rot, v, top_safe, t, self.right_window, top_valid,
     )
     f_states = self.fine_block1(top_virt, top_safe, xw, qw, kw, vw, fmask)
     f_states = self.fine_block2(f_states, fmask)
@@ -122,14 +122,14 @@ class AttnLLocator(FeatureEncoder):
     return fine.scatter(1, top_idx, scores)
 
   def forward_start(
-    self, x, visible, positions, overlaps, qkv, q, force_include,
+    self, x, t, positions, overlaps, qkv, q, force_include,
   ):
     k = positions.size(1)
     if k == 0:
       empty = x.new_empty((positions.size(0), 0))
       return empty, empty
     coarse, valid, safe, virt, q_rot, k_rot, v = self._coarse(
-      x, visible, positions, overlaps, qkv, q,
+      x, t, positions, overlaps, qkv, q,
     )
     _, top_idx = coarse.topk(min(self.top_m, k), dim=1)
     if force_include is not None:
@@ -140,7 +140,7 @@ class AttnLLocator(FeatureEncoder):
         top_idx = top_idx.clone()
         top_idx[replace, -1] = force_include[replace]
     fine = self._fine(
-      x, visible, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
+      x, t, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
     )
     return coarse, fine
 
@@ -156,12 +156,12 @@ class AttnLLocator(FeatureEncoder):
     if not candidates:
       return None
     if qkv is None and cache is not None:
-      v = len(x)
-      qkv = tuple(p[:v] for p in cache)
-    visible = x.new_tensor([len(x)], dtype=torch.long)
+      t_len = len(x)
+      qkv = tuple(p[:t_len] for p in cache)
+    t = x.new_tensor([len(x)], dtype=torch.long)
     positions, overlaps = x.new_tensor(candidates, dtype=torch.long).T
     coarse, valid, safe, virt, q_rot, k_rot, v = self._coarse(
-      x, visible, positions[None], overlaps[None], qkv, q,
+      x, t, positions[None], overlaps[None], qkv, q,
     )
     ok = self.choose_start(coarse[0], overlaps, min_start_prob)
     if not ok:
@@ -169,7 +169,7 @@ class AttnLLocator(FeatureEncoder):
     k = len(candidates)
     top_idx = coarse.topk(min(self.top_m, k), dim=1).indices
     fine = self._fine(
-      x, visible, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
+      x, t, top_idx, valid, safe, virt, q_rot, k_rot, v, k,
     )
     idx = fine[0].argmax().item()
     return candidates[idx][0]
@@ -183,14 +183,14 @@ class AttnLLocator(FeatureEncoder):
     positions, overlaps, lengths = candidates
     valid = (
       (positions >= 0)
-      & (positions <= batch.visible[:, None] - self.min_copy)
+      & (positions <= batch.t[:, None] - self.min_copy)
     )
-    matches = lengths == (batch.right - batch.left)[:, None]
+    matches = lengths == (batch.right - batch.l)[:, None]
     pos_cands = matches & batch.positive[:, None]
     has_match = pos_cands.any(1)
     force = torch.where(has_match, pos_cands.to(torch.long).argmax(1), -1)
     coarse, fine = self.forward_start(
-      x, batch.visible, positions, overlaps, None, q, force,
+      x, batch.t, positions, overlaps, None, q, force,
     )
     coarse_valid = valid & (~batch.positive[:, None] | has_match[:, None])
     fine_valid = coarse_valid & torch.isfinite(fine)
@@ -205,7 +205,7 @@ class LSession:
   def __init__(self, model, prompt_ids, max_new_tokens, min_start_prob):
     self.model = model
     self.prompt_len = len(prompt_ids)
-    self.visible = 0
+    self.t = 0
     weight = model.out_norm.weight
     capacity = self.prompt_len + max_new_tokens
     self.x = weight.new_empty((capacity, weight.numel()))
@@ -222,7 +222,7 @@ class LSession:
   def commit(self, ids, hidden):
     if not len(ids):
       return
-    start = self.visible
+    start = self.t
     end = start + len(ids)
     x = self.model(hidden)
     q = self.model.encode_query([h[-1:] for h in hidden])
@@ -236,7 +236,7 @@ class LSession:
     if torch.is_tensor(generated):
       generated = generated.tolist()
     self.index.extend(generated)
-    self.visible = end
+    self.t = end
     self.last_q = q[-1:]
 
   @torch.no_grad()
@@ -244,10 +244,10 @@ class LSession:
     candidates = self.index.candidates(next_id)
     if not candidates:
       return None
-    v = self.visible
-    qkv = (self.q_rot[:v], self.k_rot[:v], self.v[:v])
+    t = self.t
+    qkv = (self.q_rot[:t], self.k_rot[:t], self.v[:t])
     return self.model.locate(
-      self.x[:v], candidates, qkv, self.last_q, None, self.min_start_prob,
+      self.x[:t], candidates, qkv, self.last_q, None, self.min_start_prob,
     )
 
 def _balanced_bce(logits, pos_mask, valid_mask, is_pos):

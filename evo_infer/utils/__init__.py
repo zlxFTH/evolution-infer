@@ -7,9 +7,10 @@ from .encoder import (
 )
 from .hazard import (
   EARLY_STOP_EPS, MAX_TRAIN_LEN, SCAN_CHUNK, HazardRSession, chunk_survival,
-  hazard_loss, hazard_predict, slice_source,
+  hazard_loss, hazard_predict,
 )
 from .index import StartIndex, candidate_batch, candidate_batch_cpu
+from .slice_source import slice_source
 
 __all__ = [
   "HIDDEN_LAYERS", "MIN_COPY", "FeatureEncoder", "HiddenFusion", "Anchors",

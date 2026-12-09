@@ -46,13 +46,13 @@ class HiddenFusion(nn.Module):
 
 class Anchors:
   def __init__(self, x, anchors):
-    self.visible, self.left, self.right = x.new_tensor(
+    self.t, self.l, self.right = x.new_tensor(
       anchors, dtype=torch.long,
     ).reshape(-1, 3).T
-    self.positive = self.left >= 0
+    self.positive = self.l >= 0
 
   def ends(self):
     return (
-      self.visible[self.positive], self.left[self.positive],
+      self.t[self.positive], self.l[self.positive],
       self.right[self.positive],
     )

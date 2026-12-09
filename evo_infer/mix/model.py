@@ -4,9 +4,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..common.blocks import CachedAttnBlock, GDNBlock, SelfAttnBlock
-from ..common.encoder import FeatureEncoder
-from ..common.hazard import chunk_survival, slice_source
+from ..utils.blocks import CachedAttnBlock, GDNBlock, SelfAttnBlock
+from ..utils.encoder import FeatureEncoder
+from ..utils.hazard import chunk_survival
+from ..utils.slice_source import slice_source
 from ..dspark import DraftState, DSparkModel
 from ..model.mlp import GatedMLP
 from ..model.norm import RMS_NORM_EPS, RMSNorm
@@ -58,12 +59,12 @@ class MixStart(FeatureEncoder):
       apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v,
     )
 
-  def _window(self, x, q_rot, k_rot, v, safe, visible, window, valid):
+  def _window(self, x, q_rot, k_rot, v, safe, t, window, valid):
     b, m = safe.shape
     offs = torch.arange(window, device=x.device)
     win_pos = safe[:, :, None] + offs[None, None, :]
-    win_valid = valid[:, :, None] & (win_pos < visible[:, None, None])
-    win_safe = win_pos.minimum(visible[:, None, None] - 1)
+    win_valid = valid[:, :, None] & (win_pos < t[:, None, None])
+    win_safe = win_pos.minimum(t[:, None, None] - 1)
     mask = torch.cat(
       (torch.ones((b, m, 1), dtype=torch.bool, device=x.device), win_valid),
       dim=2,
@@ -80,18 +81,18 @@ class MixStart(FeatureEncoder):
   def locate_topk(self, x, candidates, *, qkv, q, top_r, threshold):
     if not candidates:
       return 0.0, []
-    visible = len(x)
-    vis_t = x.new_tensor([visible], dtype=torch.long)
+    t = len(x)
+    t_vec = x.new_tensor([t], dtype=torch.long)
     positions, overlaps = x.new_tensor(candidates, dtype=torch.long).T
     pos = positions[None]
-    valid = (pos >= 0) & (pos <= visible - self.min_copy)
-    safe = pos.clamp_min(0).minimum(vis_t[:, None] - 1)
+    valid = (pos >= 0) & (pos <= t - self.min_copy)
+    safe = pos.clamp_min(0).minimum(t_vec[:, None] - 1)
     q_rot, k_rot, v = qkv
     suffix = overlaps[None].to(x.dtype).log1p()[..., None]
     k = len(candidates)
     virt = self.cand_init(torch.cat((q[:, None].expand(-1, k, -1), suffix), -1))
     xw, qw, kw, vw, cmask = self._window(
-      x, q_rot, k_rot, v, safe, vis_t, self.coarse_window, valid,
+      x, q_rot, k_rot, v, safe, t_vec, self.coarse_window, valid,
     )
     c_states = self.coarse_block1(virt, safe, xw, qw, kw, vw, cmask)
     c_states = self.coarse_block2(c_states, cmask)
@@ -105,7 +106,7 @@ class MixStart(FeatureEncoder):
     top_safe = safe.gather(1, top_idx)
     top_virt = virt.gather(1, top_idx[:, :, None].expand(-1, -1, self.d))
     xw, qw, kw, vw, fmask = self._window(
-      x, q_rot, k_rot, v, top_safe, vis_t, self.right_window, top_valid,
+      x, q_rot, k_rot, v, top_safe, t_vec, self.right_window, top_valid,
     )
     f_states = self.fine_block1(top_virt, top_safe, xw, qw, kw, vw, fmask)
     f_states = self.fine_block2(f_states, fmask)
@@ -132,7 +133,7 @@ class MixEnd(FeatureEncoder):
     while n_heads > 1 and d % n_heads:
       n_heads //= 2
     self.query_encoder = FeatureEncoder(m.hidden_size, d)
-    self.x_eos = nn.Parameter(torch.zeros(d))
+    self.x_eos = nn.Parameter(torch.zeros(1, d))
     self.block = GDNBlock(d, n_heads)
     self.stop_head = GatedMLP(2 * d, d, 1)
 
@@ -141,22 +142,22 @@ class MixEnd(FeatureEncoder):
 
   @torch.inference_mode()
   def locate_utility(
-    self, x, left, *, q, p_copy, agree, params, max_draft_len,
+    self, x, l, *, q, p_copy, agree, params, max_draft_len,
   ):
     s, mx = params.spec, params.mix
-    v = len(x)
-    span_cap = min(v - left, max_draft_len + 1)
+    t = len(x)
+    span_cap = min(t - l, max_draft_len + 1)
     if span_cap < s.min_copy:
       return 0, -math.inf
-    q_vec = x[v - 1:v] if q is None else q.reshape(1, -1).to(x.dtype)
-    src = slice_source(x, v, left, span_cap, self.x_eos)
-    _, conv, recur = self.block.forward_seq(q_vec, None, None)
+    src = slice_source(x, t, l, span_cap, self.x_eos)
+    _, conv, recur = self.block.forward_seq(q, None, None)
     logits, log_surv, start = [], 0.0, 0
     while start < len(src):
       end = min(start + mx.scan_chunk, len(src))
       feat, conv, recur = self.block.forward_seq(src[start:end], conv, recur)
-      q_exp = q_vec.to(feat.dtype).expand_as(feat)
-      scores = self.stop_head(torch.cat((feat, q_exp), dim=-1)).squeeze(-1)
+      scores = self.stop_head(
+        torch.cat((feat, q.expand_as(feat)), dim=-1),
+      ).squeeze(-1)
       logits.append(scores)
       log_surv += chunk_survival(scores, start, s.min_copy)
       start = end

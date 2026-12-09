@@ -52,14 +52,14 @@ def eval_l(locator, validation, anchors_per_row=32):
     del hidden
     counts["anchors"] += len(anchors)
     index = StartIndex(prompt, locator.min_copy)
-    for idx, (t, left, right) in sorted(
+    for idx, (t, l, right) in sorted(
       enumerate(anchors), key=lambda kv: kv[1][0],
     ):
-      index.extend(tokens[index.visible:t])
+      index.extend(tokens[index.t:t])
       cands = index.candidates(tokens[t])
-      if left >= 0:
+      if l >= 0:
         counts["positive"] += 1
-        length = right - left
+        length = right - l
         ans = tokens[t : t + length]
         counts["covered"] += any(
           p + length <= t and tokens[p : p + length] == ans for p, _ in cands
@@ -71,7 +71,7 @@ def eval_l(locator, validation, anchors_per_row=32):
         found = locator.locate(x[:t], cands, None, q, cache, None)
       if found is not None:
         counts["proposed"] += 1
-        counts["false_positive"] += left < 0
+        counts["false_positive"] += l < 0
         n = locator.min_copy
         counts["matched"] += tokens[found : found + n] == tokens[t : t + n]
     raw = candidate_batch_cpu(tokens, len(prompt), anchors, locator.min_copy)

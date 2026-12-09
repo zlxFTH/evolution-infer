@@ -3,8 +3,8 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from ..common.blocks import ConfidenceHead, DraftBlock, LowRankMarkovHead
-from ..common.encoder import HiddenFusion
+from ..utils.blocks import ConfidenceHead, DraftBlock, LowRankMarkovHead
+from ..utils.encoder import HiddenFusion
 from ..engine.sampling import sample_tokens
 
 @dataclass(slots=True)

@@ -18,12 +18,12 @@ from evo_infer.l_locator import (
   l_loss,
 )
 from evo_infer.l_locator.training import Anchors
-from evo_infer.common.hazard import hazard_predict
+from evo_infer.utils.hazard import hazard_predict
 from evo_infer.r_locator import (
   EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, SCAN_CHUNK, GDNRLocator,
   HazardRSession, RLocator, r_loss,
 )
-from evo_infer.common.encoder import FeatureEncoder
+from evo_infer.utils.encoder import FeatureEncoder
 from evo_infer.r_locator.gdn import GDNBlock
 from train.r_locator import train as train_r
 
@@ -78,18 +78,18 @@ class LLocatorTest(unittest.TestCase):
   def test_forward_start_masks_invalid_candidates(self):
     locator = make_l()
     x = torch.randn(12, DIMS["d"])
-    visible = x.new_tensor([12], dtype=torch.long)
+    t = x.new_tensor([12], dtype=torch.long)
     positions = x.new_tensor([[0, 2, -1]], dtype=torch.long)
     overlaps = x.new_tensor([[0, 1, 0]], dtype=torch.long)
     coarse, fine = locator.forward_start(
-      x, visible, positions, overlaps, None, None, torch.tensor([1]),
+      x, t, positions, overlaps, None, None, torch.tensor([1]),
     )
     self.assertEqual(coarse.shape, (1, 3))
     self.assertEqual(fine.shape, (1, 3))
     self.assertEqual(coarse[0, 2].item(), -torch.inf)
     self.assertTrue(fine[0, 1].isfinite())
     empty, _ = locator.forward_start(
-      x, visible, positions[:, :0], overlaps[:, :0], None, None, None,
+      x, t, positions[:, :0], overlaps[:, :0], None, None, None,
     )
     self.assertEqual(empty.shape, (1, 0))
 
@@ -120,9 +120,9 @@ class LLocatorTest(unittest.TestCase):
     hidden = hidden_states(len(tokens))
     session = locator.new_session(prompt, len(extra) + 1, None)
     for end in (len(prompt), len(tokens)):
-      start = session.visible
+      start = session.t
       session.commit(tokens[start:end], [h[start:end] for h in hidden])
-    self.assertEqual(session.visible, len(tokens))
+    self.assertEqual(session.t, len(tokens))
     x = locator(hidden)
     torch.testing.assert_close(session.x[:len(tokens)], x)
     q = locator.encode_query([h[-1:] for h in hidden])
@@ -179,15 +179,15 @@ class GDNRLocatorTest(unittest.TestCase):
     session = locator.new_session(prompt, len(tokens) - len(prompt))
     self.assertIsInstance(session, HazardRSession)
     session.commit(tokens, hidden)
-    self.assertEqual(session.visible, len(tokens))
+    self.assertEqual(session.t, len(tokens))
     x = locator(hidden)
     q = locator.encode_query([h[-1:] for h in hidden])
     torch.testing.assert_close(session.x[:len(tokens)], x)
     torch.testing.assert_close(session.last_q, q)
-    left = 4
-    expected = locator.locate(x, left, q)
-    self.assertEqual(session.locate(left), expected)
-    self.assertGreaterEqual(expected, left + locator.min_copy)
+    l = 4
+    expected = locator.locate(x, l, q)
+    self.assertEqual(session.locate(l), expected)
+    self.assertGreaterEqual(expected, l + locator.min_copy)
     self.assertLessEqual(expected, len(tokens))
     drafter = CopyLocatorDrafter(make_l(), locator)
     self.assertIsInstance(drafter.r_locator, GDNRLocator)
@@ -196,32 +196,37 @@ class GDNRLocatorTest(unittest.TestCase):
     locator = make_r().eval()
     anchors = [(90, 8, 40), (85, 2, 30)]
     x = torch.randn(96, DIMS["d"], requires_grad=True)
-    loss = r_loss(locator, x, anchors, None)["end"]
-    prefix = r_loss(locator, x[:90], anchors, None)["end"]
+    q = torch.randn(len(anchors), DIMS["d"])
+    loss = r_loss(locator, x, anchors, q)["end"]
+    prefix = r_loss(locator, x[:90], anchors, q)["end"]
     torch.testing.assert_close(prefix, loss)
     loss.backward()
     self.assertEqual(x.grad[90:].abs().sum().item(), 0.)
     self.assertGreater(x.grad[:90].abs().sum().item(), 0.)
 
-  def test_streaming_matches_predict_end(self):
+  def test_streaming_matches_forward_logits(self):
     locator = make_r(scan_chunk=4, early_stop_eps=0.0).eval()
     x = torch.randn(64, DIMS["d"])
-    visible = x.new_tensor([64, 50], dtype=torch.long)
-    left = x.new_tensor([0, 10], dtype=torch.long)
-    m = visible - left
-    logits = locator.forward_logits(x, visible, left, m, None)
-    expected = hazard_predict(
-      logits, left, m, locator.min_copy, locator.end_cost_ratio,
-    )
-    ends = locator.predict_end(x, visible, left, None)
-    torch.testing.assert_close(ends, expected)
-    self.assertEqual(locator.locate(x, 0, None), expected[0].item())
-    self.assertEqual(locator.locate(x[:50], 10, None), expected[1].item())
+    q = torch.randn(2, DIMS["d"])
+    t = x.new_tensor([64, 50], dtype=torch.long)
+    l = x.new_tensor([0, 10], dtype=torch.long)
+    m = t - l
+    logits = locator.forward_logits(x, t, l, m, q)
+    expected = [
+      hazard_predict(
+        logits[i, :int(m[i]) + 1], int(l[i]), locator.min_copy,
+        locator.end_cost_ratio,
+      )
+      for i in range(len(t))
+    ]
+    self.assertEqual(locator.locate(x, 0, q[0:1]), expected[0])
+    self.assertEqual(locator.locate(x[:50], 10, q[1:2]), expected[1])
 
   def test_early_stop_hits_sharp_peak(self):
     locator = make_r(scan_chunk=4).eval()
     locator.end_cost_ratio = None
     x = torch.randn(40, DIMS["d"])
+    q = torch.randn(1, DIMS["d"])
     peak = 12
     state = {"start": 0}
 
@@ -234,7 +239,7 @@ class GDNRLocatorTest(unittest.TestCase):
       return vals.reshape(*feat.shape[:-1], 1)
 
     with patch.object(locator.stop_head, "forward", side_effect=sharp):
-      self.assertEqual(locator.locate(x, 0, None), peak)
+      self.assertEqual(locator.locate(x, 0, q), peak)
     self.assertLess(state["start"], len(x))
 
   def test_train_loss_and_training_loops(self):
@@ -319,19 +324,19 @@ class TinyRLocator(FeatureEncoder):
   def prepare_eval(self, x):
     return self.head(x).squeeze(-1)
 
-  def predict_end(self, x, visible, left, q):
+  def locate(self, x, l, q):
     assert q is None
-    return (left + self.min_copy).clamp_max(visible)
+    return min(l + self.min_copy, len(x))
 
   def loss(self, x, anchors, q):
     assert q is None
     batch = Anchors(x, anchors)
-    _, left, right = batch.ends()
-    if not len(left):
+    _, l, right = batch.ends()
+    if not len(l):
       return {"custom": x.new_zeros(())}
     scores = self.prepare_eval(x)
     picked = scores.gather(0, (right - 1).clamp_min(0))
-    target = (right - left).to(picked.dtype)
+    target = (right - l).to(picked.dtype)
     return {"custom": F.smooth_l1_loss(picked, target)}
 
 class DecoupledRBackendTest(unittest.TestCase):
