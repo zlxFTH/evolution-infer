@@ -21,9 +21,8 @@ from evo_infer.l_locator import (
 from evo_infer.l_locator.training import candidate_batch_cpu
 from evo_infer.r_locator import RLocator
 from train.l_locator import train as train_l
-from train.utils.data import build_labels, positive_labels
-from train.utils.features import prompt_length, token_ids
 from train.r_locator import train as train_r
+from train.utils.features import token_ids
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
 from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
 from train.copygen import train_loss, training_example, validate
@@ -48,14 +47,15 @@ LOCATOR_ROW = {"turns": [
 class MultiTurnLocatorTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(42)
-    self.tokens, self.labels = build_labels(
+    self.tokens, self.labels = train_l.l_labels(
       LOCATOR_ROW, random.Random(17), 32, 5,
     )
     self.hidden = tuple(
       torch.randn(len(self.tokens) - 1, DIMS["d_model"])
       for _ in HIDDEN_LAYERS
     )
-    self.n_pos = len(positive_labels(self.labels))
+    _, self.r_labels = train_r.r_labels(LOCATOR_ROW, 5)
+    self.n_pos = len(self.r_labels)
 
   def test_tokens_and_label_offsets(self):
     first, second = LOCATOR_ROW["turns"]
@@ -64,14 +64,16 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertEqual(token_ids(first), prefix)
     self.assertEqual(token_ids(LOCATOR_ROW), prefix + suffix)
     self.assertEqual(self.tokens, prefix + suffix)
-    self.assertEqual(prompt_length(LOCATOR_ROW), 13)
+    self.assertEqual(train_l.prompt_length(LOCATOR_ROW), 13)
     expected = {(13 + i, i, 11) for i in range(7)}
     expected.update({
       (24, -1, -1), (25, -1, -1), (34, 13, 18), (39, 26, 31), (44, -1, -1),
     })
     self.assertEqual(len(self.labels), len(expected))
     self.assertEqual(set(self.labels), expected)
-    self.assertEqual(self.n_pos, 9)
+    self.assertEqual(self.r_labels, [
+      (13, 0, 11), (18, 5, 11), (34, 13, 18), (39, 26, 31),
+    ])
 
   def test_l_loss_is_finite_and_backpropagates(self):
     locator = LLocator(
@@ -81,7 +83,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     idx = [t - 1 for t, _, _ in self.labels]
     q = locator.encode_query([h[idx] for h in self.hidden])
     losses = locator.loss(
-      x, self.tokens, prompt_length(LOCATOR_ROW), self.labels, q, None,
+      x, self.tokens, train_l.prompt_length(LOCATOR_ROW), self.labels, q, None,
     )
     self.assertCountEqual(losses, ("coarse", "start"))
     for value in losses.values():
@@ -106,7 +108,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
   def test_r_loss_is_finite_and_backpropagates(self):
     locator = self._make_r()
     x = locator.encode_src(self.hidden)
-    pos = positive_labels(self.labels)
+    pos = self.r_labels
     q = locator.encode_query(
       [h[[t - 1 for t, _, _ in pos]] for h in self.hidden],
     )
@@ -122,9 +124,9 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertGreater(stop_grad.abs().sum().item(), 0.)
 
   def test_backward_matches_full_batch_for_both_targets(self):
-    prompt_len = prompt_length(LOCATOR_ROW)
+    prompt_len = train_l.prompt_length(LOCATOR_ROW)
     n = len(self.labels)
-    pos = positive_labels(self.labels)
+    pos = self.r_labels
     cands = candidate_batch_cpu(self.tokens, prompt_len, self.labels, 5)
     for target in ("l", "r"):
       with self.subTest(target=target):
@@ -161,9 +163,9 @@ class MultiTurnLocatorTest(unittest.TestCase):
   def test_dataset_filters_by_target(self):
     items = [(LOCATOR_ROW, self.hidden)]
     l_item = train_l.LDataset(items, 5, 32, 7)[0]
-    r_item = train_r.RDataset(items, 5, 32, 7)[0]
+    r_item = train_r.RDataset(items, 5, 7)[0]
     self.assertIsNotNone(l_item["candidates"])
-    self.assertIsNone(r_item["candidates"])
+    self.assertNotIn("candidates", r_item)
     self.assertEqual(len(l_item["labels"]), len(self.labels))
     self.assertEqual(len(r_item["labels"]), self.n_pos)
     self.assertTrue(all(l >= 0 for _, l, _ in r_item["labels"]))
@@ -171,7 +173,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
       prompt_ids=list(range(1, 20)), cot_ids=list(range(1, 10)),
       output_ids=[], copy_cot=[], copy_output=[],
     )]}
-    self.assertIsNone(train_r.RDataset([(no_copy, self.hidden)], 5, 32, 7)[0])
+    self.assertIsNone(train_r.RDataset([(no_copy, self.hidden)], 5, 7)[0])
 
   def test_eval_and_validate_for_both_targets(self):
     with TemporaryDirectory() as tmp:
@@ -182,7 +184,9 @@ class MultiTurnLocatorTest(unittest.TestCase):
           lambda: LLocator(
             8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
           ),
-          train_l.eval_l, train_l.validate_l, len(self.labels), "recall=",
+          lambda loc, val: train_l.eval_l(loc, val, 32),
+          lambda loc, val: train_l.validate_l(loc, val, 32),
+          len(self.labels), "recall=",
         ),
         (
           self._make_r,
@@ -192,11 +196,11 @@ class MultiTurnLocatorTest(unittest.TestCase):
       for make_loc, evaluate, validate_case, used, token in cases:
         with self.subTest(token=token):
           locator = make_loc()
-          counts = evaluate(locator, [(LOCATOR_ROW, path)], 32)["data"]
+          counts = evaluate(locator, [(LOCATOR_ROW, path)])["data"]
           self.assertEqual(counts["labels"], used)
           self.assertGreater(counts["loss"], 0.)
           with redirect_stdout(io.StringIO()) as log:
-            value = validate_case(locator, [(LOCATOR_ROW, path)], 32)
+            value = validate_case(locator, [(LOCATOR_ROW, path)])
           self.assertIsInstance(value, float)
           self.assertTrue(value < float("inf"))
           self.assertIn(token, log.getvalue())

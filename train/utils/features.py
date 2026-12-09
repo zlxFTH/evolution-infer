@@ -8,7 +8,9 @@ from tempfile import TemporaryDirectory
 import torch
 
 from evo_infer.params import Spec
-from .common import CACHE_DIR, ROOT, load_backbone, load_jsonl, prefill_hidden
+from .common import (
+  CACHE_DIR, DATASET_DIR, ROOT, load_backbone, load_jsonl, prefill_hidden,
+)
 
 class HiddenExtractor:
   def __init__(self, model):
@@ -23,9 +25,6 @@ class HiddenExtractor:
 
 def row_turns(row):
   return row["turns"] if "turns" in row else [row]
-
-def prompt_length(row):
-  return len(row_turns(row)[0]["prompt_ids"])
 
 def token_ids(row):
   return [
@@ -66,6 +65,15 @@ def cache_features(rows, model, cache):
         print(f"features {i}/{len(missing)}", flush=True)
   return paths
 
+def attach_cache(groups, model, cache):
+  flat  = [r for g in groups for r in g]
+  paths = cache_features(flat, model, cache)
+  out, pos = [], 0
+  for g in groups:
+    out.append(list(zip(g, paths[pos : pos + len(g)])))
+    pos += len(g)
+  return out, load_hidden(paths[0])[0].size(-1)
+
 def locator_device(locator):
   return next(locator.parameters()).device
 
@@ -79,8 +87,7 @@ def load_hidden(source, ids=None):
     return source(ids)
   if isinstance(source, (tuple, list)):
     return source
-  hidden = torch.load(source, map_location="cpu", weights_only=True, mmap=True)
-  return tuple(h.reshape(-1, h.size(-1)) for h in hidden)
+  return torch.load(source, map_location="cpu", weights_only=True, mmap=True)
 
 def encode_inputs(locator, source, tokens, labels):
   dev    = locator_device(locator)
@@ -99,9 +106,7 @@ def encode_inputs(locator, source, tokens, labels):
 if __name__ == "__main__":
   p = argparse.ArgumentParser()
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
-  p.add_argument(
-    "--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl",
-  )
+  p.add_argument("--data", type=Path, default=DATASET_DIR / "train.jsonl")
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   args = p.parse_args()
   cache_features(load_jsonl(args.data), args.model, args.cache)

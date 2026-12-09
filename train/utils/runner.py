@@ -6,8 +6,8 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader
 
-from .common import CACHE_DIR, ROOT, save_checkpoint
-from .data import SEED, LocatorDataset
+from .common import CACHE_DIR, DATASET_DIR, ROOT, SEED, save_checkpoint
+from .data import LocatorDataset
 from .features import encode_inputs, gpu_autocast, locator_device
 
 GRAD_CLIP = 1.0
@@ -51,26 +51,24 @@ def print_val_loss(totals):
 def build_parser(default_output):
   p = argparse.ArgumentParser()
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
+  p.add_argument("--data", type=Path, default=DATASET_DIR / "train.jsonl")
   p.add_argument(
-    "--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl",
+    "--validation-data", type=Path, default=DATASET_DIR / "valid.jsonl",
   )
-  p.add_argument("--validation-data", type=Path)
   p.add_argument("--init", type=Path)
   p.add_argument("--output", type=Path, default=default_output)
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   p.add_argument("--limit", type=int)
   p.add_argument("--epochs", type=int, default=12)
   p.add_argument("--patience", type=int, default=3)
-  p.add_argument("--val-size", type=int, default=41)
   p.add_argument("--grad-accum", type=int, default=8)
-  p.add_argument("--labels", type=int, default=100)
   p.add_argument("--workers", type=int, default=12)
   p.add_argument("--lr", type=float, default=3e-4)
   return p
 
 def run_training(
-  locator, train_items, val_items, args, step_fn, validate_fn,
-  min_copy, batch_limit=None, positive_only=False, with_candidates=False,
+  locator, train_items, val_items, args, make_item, step_fn, validate_fn,
+  batch_limit=None,
 ):
   print(f"train={len(train_items)} validation={len(val_items)}", flush=True)
   if args.init is not None:
@@ -79,13 +77,13 @@ def run_training(
     )
     print(f"initialized from {args.init}", flush=True)
     if val_items:
-      validate_fn(locator, val_items, args.labels)
+      validate_fn(locator, val_items)
 
   opt     = torch.optim.AdamW(locator.parameters(), lr=args.lr)
   steps   = args.epochs * math.ceil(len(train_items) / args.grad_accum)
   sched   = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
   dev     = locator_device(locator)
-  workers = args.workers if args.cache is not None else 0
+  workers = args.workers
   step, stale, best = 0, 0, math.inf
 
   def flush(batch):
@@ -116,8 +114,7 @@ def run_training(
   for epoch in range(args.epochs):
     locator.train()
     ds = LocatorDataset(
-      train_items, min_copy, args.labels, SEED + epoch * 100000,
-      positive_only=positive_only, with_candidates=with_candidates,
+      train_items, make_item, SEED + epoch * len(train_items),
     )
     loader = DataLoader(
       ds, batch_size=None, shuffle=True, num_workers=workers,
@@ -136,7 +133,7 @@ def run_training(
     if not val_items:
       save_checkpoint(locator, args.output)
       continue
-    val_loss = validate_fn(locator, val_items, args.labels)
+    val_loss = validate_fn(locator, val_items)
     if val_loss < best:
       best, stale = val_loss, 0
       save_checkpoint(locator, args.output)

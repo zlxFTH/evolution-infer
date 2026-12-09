@@ -274,12 +274,11 @@ class RLocatorTest(unittest.TestCase):
       return hidden
 
     with patch(
-      "train.r_locator.train.build_labels",
+      "train.r_locator.train.r_labels",
       return_value=(tokens, labels),
     ):
-      counts = train_r.eval_r(locator, [({}, source)], 32)["data"]
+      counts = train_r.eval_r(locator, [({}, source)])["data"]
     self.assertEqual(counts["labels"], len(labels))
-    self.assertEqual(counts["positive"], len(labels))
     self.assertGreater(counts["loss"], 0.)
 
   def test_block_streaming_matches_full(self):
@@ -357,12 +356,11 @@ class DecoupledRBackendTest(unittest.TestCase):
       return hidden
 
     with patch(
-      "train.r_locator.train.build_labels",
+      "train.r_locator.train.r_labels",
       return_value=(self.tokens, self.labels),
     ):
-      counts = train_r.eval_r(self.locator, [({}, source)], 32)["data"]
+      counts = train_r.eval_r(self.locator, [({}, source)])["data"]
     self.assertEqual(counts["labels"], len(self.labels))
-    self.assertEqual(counts["positive"], len(self.labels))
     self.assertGreater(counts["loss"], 0.)
 
   def test_backward_r_uses_backend_loss(self):

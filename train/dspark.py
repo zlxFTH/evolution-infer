@@ -10,7 +10,7 @@ import torch.nn.functional as F
 from evo_infer.dspark import DSparkModel
 from evo_infer.params import DSpark
 from .utils.common import (
-  ROOT, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
+  ROOT, SEED, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
 )
 
 def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, params):
@@ -133,8 +133,8 @@ def main():
   assert examples, "No training examples with a full draft block found"
   print(f"rows={len(examples)}", flush=True)
 
-  torch.manual_seed(42)
-  rng = random.Random(42)
+  torch.manual_seed(SEED)
+  rng = random.Random(SEED)
   target = load_backbone(args.model)
   drafter = DSparkModel(replace(target.params, dspark=cfg)).to("cuda").train()
   train_params = list(drafter.parameters())

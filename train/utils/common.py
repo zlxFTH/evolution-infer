@@ -1,12 +1,13 @@
-from dataclasses import replace
 from itertools import islice
 import json
 from pathlib import Path
 
 import torch
 
-ROOT      = Path(__file__).resolve().parents[2]
-CACHE_DIR = ROOT / "cache"
+ROOT        = Path(__file__).resolve().parents[2]
+CACHE_DIR   = ROOT / "cache"
+DATASET_DIR = ROOT / "dataset/copygen"
+SEED        = 1120
 
 def load_jsonl(path, limit=None):
   with path.open(encoding="utf-8") as stream:
@@ -24,7 +25,6 @@ def load_backbone(path, device="cuda"):
 
 def prefill_hidden(backbone, tokens):
   from evo_infer.cache.cache import PagedCache, single_ctx
-  from evo_infer.params import Scheduler
 
   n          = tokens.numel()
   positions  = torch.arange(n, device=tokens.device)
@@ -34,8 +34,7 @@ def prefill_hidden(backbone, tokens):
   cache      = getattr(backbone, "_cache", None)
 
   if cache is None or cache.num_blocks < pages:
-    single_params   = replace(params, scheduler=Scheduler(max_num_seqs=1))
-    cache           = PagedCache(pages, single_params)
+    cache           = PagedCache(pages, params)
     backbone._cache = cache
 
   cache.reset_gdn(0)

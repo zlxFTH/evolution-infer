@@ -10,7 +10,7 @@ from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
 from evo_infer.copygen.heads import DEFAULT_DROPOUT
 from evo_infer.copygen.matcher import MAX_CANDIDATES
 from .utils.common import (
-  ROOT, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
+  ROOT, SEED, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
 )
 
 def training_example(row):
@@ -107,8 +107,8 @@ def main():
   val = load_examples(args.validation_data) if args.validation_data else None
   assert val is None or val, "no validation examples found"
 
-  torch.manual_seed(42)
-  rng = random.Random(42)
+  torch.manual_seed(SEED)
+  rng = random.Random(SEED)
   backbone = load_backbone(args.model)
   heads = CopyGenHeads(
     backbone.params.model.hidden_size, DEFAULT_DROPOUT,
