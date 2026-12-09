@@ -99,10 +99,10 @@ class CopyLocatorDrafter:
       l = l_state.locate(last)
       if l is None:
         continue
-      right = self.r_states[sid].locate(l)
-      if right - l < self.min_copy:
+      r = self.r_states[sid].locate(l)
+      if r - l < self.min_copy:
         continue
-      end = min(right, l + 1 + max_draft_len)
+      end = min(r, l + 1 + max_draft_len)
       extra, budget = _reserve(
         seq, seq.token_ids[l + 1:end], budget, block_manager,
       )

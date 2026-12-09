@@ -4,8 +4,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..utils.blocks import CachedAttnBlock, GDNBlock, SelfAttnBlock
+from ..utils.attn_block import CachedAttnBlock, SelfAttnBlock
 from ..utils.encoder import FeatureEncoder
+from ..utils.gdn_block import GDNBlock
 from ..utils.hazard import chunk_survival
 from ..utils.slice_source import slice_source
 from ..dspark import DraftState, DSparkModel

@@ -43,6 +43,14 @@ class Spec:
     assert isinstance(self.mode, str) and self.mode in SPEC_MODES
 
 @dataclass
+class RLocator:
+  n_heads          : int          = 4
+  scan_chunk       : int          = 64
+  early_stop_eps   : float        = 1e-3
+  end_cost_ratio   : float | None = 0.0023
+  anchor_batch_size: int          = 16
+
+@dataclass
 class DSpark:
   block_size      : int   = 8
   num_layers      : int   = 2
@@ -129,5 +137,6 @@ class Params:
   cache    : Cache     = field(default_factory=Cache)
   model    : Model     = field(default_factory=Model)
   spec     : Spec      = field(default_factory=Spec)
+  r_locator: RLocator  = field(default_factory=RLocator)
   dspark   : DSpark    = field(default_factory=DSpark)
   mix      : Mix       = field(default_factory=Mix)

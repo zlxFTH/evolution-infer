@@ -15,14 +15,11 @@ from evo_infer.engine.drafter import CopyLocatorDrafter
 from evo_infer.l_locator import (
   COARSE_WINDOW, DEFAULT_L_BACKEND, HIDDEN_LAYERS, L_BACKENDS, LLocator,
   MIN_COPY, N_HEADS, RIGHT_WINDOW, TOP_M, AttnLLocator, build_l_locator,
-  l_loss,
 )
 from evo_infer.l_locator.training import Anchors
 from evo_infer.utils.hazard import hazard_predict
-from evo_infer.r_locator import (
-  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, SCAN_CHUNK, GDNRLocator,
-  HazardRSession, RLocator, r_loss,
-)
+from evo_infer.params import Model, Params, RLocator as RParams, Spec
+from evo_infer.r_locator import GDNRLocator, HazardRSession, RLocator
 from evo_infer.utils.encoder import FeatureEncoder
 from evo_infer.r_locator.gdn import GDNBlock
 from train.r_locator import train as train_r
@@ -38,11 +35,15 @@ def make_l(**overrides):
   return build_l_locator("attn", **kw)
 
 def make_r(**overrides):
-  kw = dict(
-    d_model=32, d=16, min_copy=MIN_COPY, max_train_len=MAX_TRAIN_LEN,
-    scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=R_HEADS,
-  ) | overrides
-  return RLocator(**kw)
+  d_model = overrides.pop("d_model", 32)
+  d = overrides.pop("d", 16)
+  min_copy = overrides.pop("min_copy", MIN_COPY)
+  params = Params(
+    model=Model(hidden_size=d_model),
+    spec=Spec(locator_dim=d, min_copy=min_copy),
+    r_locator=RParams(**overrides),
+  )
+  return RLocator(params)
 
 def hidden_states(length):
   return tuple(torch.randn(length, DIMS["d_model"]) for _ in HIDDEN_LAYERS)
@@ -149,7 +150,7 @@ class LLocatorTest(unittest.TestCase):
     x = locator(hidden)
     idx = [anchor[0] - 1 for anchor in anchors]
     q = locator.encode_query([h[idx] for h in hidden])
-    losses = l_loss(locator, x, tokens, t, anchors, q, None)
+    losses = locator.loss(x, tokens, t, anchors, q, None)
     self.assertCountEqual(losses, ("coarse", "start"))
     for loss in losses.values():
       self.assertTrue(loss.isfinite())
@@ -197,8 +198,8 @@ class GDNRLocatorTest(unittest.TestCase):
     anchors = [(90, 8, 40), (85, 2, 30)]
     x = torch.randn(96, DIMS["d"], requires_grad=True)
     q = torch.randn(len(anchors), DIMS["d"])
-    loss = r_loss(locator, x, anchors, q)["end"]
-    prefix = r_loss(locator, x[:90], anchors, q)["end"]
+    loss = locator.loss(x, anchors, q)["end"]
+    prefix = locator.loss(x[:90], anchors, q)["end"]
     torch.testing.assert_close(prefix, loss)
     loss.backward()
     self.assertEqual(x.grad[90:].abs().sum().item(), 0.)
@@ -215,7 +216,7 @@ class GDNRLocatorTest(unittest.TestCase):
     expected = [
       hazard_predict(
         logits[i, :int(m[i]) + 1], int(l[i]), locator.min_copy,
-        locator.end_cost_ratio,
+        locator.params.r_locator.end_cost_ratio,
       )
       for i in range(len(t))
     ]
@@ -223,8 +224,7 @@ class GDNRLocatorTest(unittest.TestCase):
     self.assertEqual(locator.locate(x[:50], 10, q[1:2]), expected[1])
 
   def test_early_stop_hits_sharp_peak(self):
-    locator = make_r(scan_chunk=4).eval()
-    locator.end_cost_ratio = None
+    locator = make_r(scan_chunk=4, end_cost_ratio=None).eval()
     x = torch.randn(40, DIMS["d"])
     q = torch.randn(1, DIMS["d"])
     peak = 12
@@ -331,12 +331,12 @@ class TinyRLocator(FeatureEncoder):
   def loss(self, x, anchors, q):
     assert q is None
     batch = Anchors(x, anchors)
-    _, l, right = batch.ends()
+    _, l, r = batch.ends()
     if not len(l):
       return {"custom": x.new_zeros(())}
     scores = self.prepare_eval(x)
-    picked = scores.gather(0, (right - 1).clamp_min(0))
-    target = (right - l).to(picked.dtype)
+    picked = scores.gather(0, (r - 1).clamp_min(0))
+    target = (r - l).to(picked.dtype)
     return {"custom": F.smooth_l1_loss(picked, target)}
 
 class DecoupledRBackendTest(unittest.TestCase):

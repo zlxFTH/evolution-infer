@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from ..utils.blocks import ConfidenceHead, DraftBlock, LowRankMarkovHead
+from .blocks import ConfidenceHead, DraftBlock, LowRankMarkovHead
 from ..utils.encoder import HiddenFusion
 from ..engine.sampling import sample_tokens
 

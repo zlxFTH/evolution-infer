@@ -1,10 +1,6 @@
 import torch
 import torch.nn.functional as F
 
-SCAN_CHUNK = 64
-MAX_TRAIN_LEN = 2048
-EARLY_STOP_EPS = 1e-3
-
 class HazardRSession:
   def __init__(self, model, prompt_ids, max_new_tokens):
     self.model = model
@@ -31,14 +27,11 @@ class HazardRSession:
   def locate(self, l):
     return self.model.locate(self.x[:self.t], l, self.last_q)
 
-def hazard_loss(logits, t, l, right, min_copy, m):
+def hazard_loss(logits, t, l, r, min_copy):
   offs = torch.arange(logits.size(1), device=logits.device)[None, :]
-  length = right - l
-  in_range = (offs >= min_copy) & (offs <= m[:, None])
-  cont_mask = in_range & (offs < length[:, None])
-  stop_mask = (
-    in_range & (offs == length[:, None]) & (right < t)[:, None]
-  )
+  length = (r - l)[:, None]
+  cont_mask = (offs >= min_copy) & (offs < length)
+  stop_mask = (offs >= min_copy) & (offs == length) & (r < t)[:, None]
   mask = cont_mask | stop_mask
   targets = stop_mask.to(logits.dtype)
   bce = F.binary_cross_entropy_with_logits(logits, targets, reduction="none")

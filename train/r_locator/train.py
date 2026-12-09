@@ -3,9 +3,8 @@ import random
 
 import torch
 
-from evo_infer.r_locator import (
-  EARLY_STOP_EPS, MAX_TRAIN_LEN, MIN_COPY, N_HEADS, RLocator, SCAN_CHUNK,
-)
+from evo_infer.params import Model, Params
+from evo_infer.r_locator import RLocator
 from ..locator_common import (
   LocatorDataset, backward_chunks, build_parser, gpu_autocast, load_hidden,
   load_query, load_x, positive_anchors, prepare_splits, print_val_loss,
@@ -47,11 +46,11 @@ def eval_r(locator, validation, anchors_per_row=32):
     counts["anchors"] += len(positives)
     counts["positive"] += len(positives)
     with gpu_autocast(dev):
-      for idx, (t, l, right) in enumerate(positives):
+      for idx, (t, l, r) in enumerate(positives):
         q = None if q_all is None else q_all[idx : idx + 1]
         end = locator.locate(x[:t], l, q)
-        counts["end_exact"] += end == right
-        counts["end_long"] += end > right
+        counts["end_exact"] += end == r
+        counts["end_long"] += end > r
       losses = locator.loss(x, positives, q_all)
     counts["loss"] += sum(v.item() for v in losses.values())
   return totals
@@ -69,10 +68,7 @@ def validate_r(locator, validation, anchors_per_row=32):
 def main():
   args = build_parser(ROOT / "checkpoints/r_locator.pt").parse_args()
   train, validation, d_model = prepare_splits(args)
-  locator = RLocator(
-    d_model=d_model, d=512, min_copy=MIN_COPY, max_train_len=MAX_TRAIN_LEN,
-    scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=N_HEADS,
-  ).cuda()
+  locator = RLocator(Params(model=Model(hidden_size=d_model))).cuda()
 
   def step(item, x, q, n, bs):
     return backward_r(locator, x, item["anchors"], n, bs, q=q)

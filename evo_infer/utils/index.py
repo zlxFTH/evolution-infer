@@ -51,12 +51,12 @@ def candidate_batch_cpu(tokens, prompt_len, anchors, min_copy):
   index = StartIndex(tokens[:prompt_len], min_copy)
   rows = [None] * len(anchors)
   for i in sorted(range(len(anchors)), key=lambda i: anchors[i][0]):
-    t, l, right = anchors[i]
+    t, l, r = anchors[i]
     index.extend(tokens[index.t:t])
     candidates = index.candidates(tokens[t])
     positions = [p for p, _ in candidates]
     overlaps = [o for _, o in candidates]
-    limit = right - l if l >= 0 else 0
+    limit = r - l if l >= 0 else 0
     lengths = [
       _match_length(tokens, t, p, min(t - p, limit)) for p in positions
     ]

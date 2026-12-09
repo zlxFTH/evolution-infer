@@ -14,9 +14,7 @@ if str(ROOT) not in sys.path:
 from evo_infer.l_locator import (
   COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
-from evo_infer.r_locator import (
-  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
-)
+from evo_infer.r_locator import RLocator
 from evo_infer.copygen import (
   MIN_COPY, MIN_MATCH, CopyGenHeads, CopyGenSession, SuffixMatcher,
 )
@@ -113,10 +111,9 @@ class CopyGenRefactorTest(unittest.TestCase):
       coarse_window=2, right_window=RIGHT_WINDOW, top_m=TOP_M,
       n_heads=N_HEADS,
     ).eval()
-    r_locator = RLocator(
-      self.model_cfg.hidden_size, 8, 2, MAX_TRAIN_LEN, SCAN_CHUNK,
-      EARLY_STOP_EPS, R_HEADS,
-    ).eval()
+    r_locator = RLocator(Params(
+      model=self.model_cfg, spec=Spec(locator_dim=8, min_copy=2),
+    )).eval()
     actual = self.engine(
       "copy_locator", l_locator, r_locator,
     ).generate(prompts, count)

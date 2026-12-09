@@ -17,13 +17,10 @@ if str(ROOT) not in sys.path:
 
 from evo_infer.l_locator import (
   COARSE_WINDOW, HIDDEN_LAYERS, LLocator, MIN_COPY as L_MIN_COPY, N_HEADS,
-  RIGHT_WINDOW, TOP_M, l_loss,
+  RIGHT_WINDOW, TOP_M,
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
-from evo_infer.r_locator import (
-  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
-  r_loss,
-)
+from evo_infer.r_locator import RLocator
 from train.l_locator import train as train_l
 from train.locator_common import (
   positive_anchors, prompt_length, sample_anchors, token_ids,
@@ -82,9 +79,8 @@ class MultiTurnLocatorTest(unittest.TestCase):
     x = locator(self.hidden)
     idx = [t - 1 for t, _, _ in self.anchors]
     q = locator.encode_query([h[idx] for h in self.hidden])
-    losses = l_loss(
-      locator, x, self.tokens, prompt_length(LOCATOR_ROW), self.anchors,
-      q, None,
+    losses = locator.loss(
+      x, self.tokens, prompt_length(LOCATOR_ROW), self.anchors, q, None,
     )
     self.assertCountEqual(losses, ("coarse", "start"))
     for value in losses.values():
@@ -102,9 +98,9 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertGreater(grad.abs().sum().item(), 0.)
 
   def _make_r(self):
-    return RLocator(
-      8, 8, L_MIN_COPY, MAX_TRAIN_LEN, SCAN_CHUNK, EARLY_STOP_EPS, R_HEADS,
-    )
+    return RLocator(Params(
+      model=Model(hidden_size=8), spec=Spec(locator_dim=8, min_copy=L_MIN_COPY),
+    ))
 
   def test_r_loss_uses_positive_anchors_only(self):
     locator = self._make_r()
@@ -113,7 +109,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     q = locator.encode_query(
       [h[[t - 1 for t, _, _ in pos]] for h in self.hidden],
     )
-    losses = r_loss(locator, x, pos, q)
+    losses = locator.loss(x, pos, q)
     self.assertCountEqual(losses, ("end",))
     for value in losses.values():
       self.assertTrue(value.isfinite())
@@ -122,7 +118,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     neg_q = locator.encode_query(
       [h[[t - 1 for t, _, _ in neg_anchors]] for h in self.hidden],
     )
-    negatives = r_loss(locator, x, neg_anchors, neg_q)
+    negatives = locator.loss(x, neg_anchors, neg_q)
     for value in negatives.values():
       self.assertEqual(value.item(), 0.)
     sum(losses.values()).backward()

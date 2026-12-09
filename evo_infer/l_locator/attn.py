@@ -2,7 +2,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..utils.blocks import CachedAttnBlock, SelfAttnBlock
+from ..utils.attn_block import CachedAttnBlock, SelfAttnBlock
 from ..model.mlp import GatedMLP
 from ..model.norm import RMS_NORM_EPS, RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
@@ -185,7 +185,7 @@ class AttnLLocator(FeatureEncoder):
       (positions >= 0)
       & (positions <= batch.t[:, None] - self.min_copy)
     )
-    matches = lengths == (batch.right - batch.l)[:, None]
+    matches = lengths == (batch.r - batch.l)[:, None]
     pos_cands = matches & batch.positive[:, None]
     has_match = pos_cands.any(1)
     force = torch.where(has_match, pos_cands.to(torch.long).argmax(1), -1)
@@ -276,3 +276,11 @@ def _balanced_bce(logits, pos_mask, valid_mask, is_pos):
         hard, torch.zeros_like(hard),
       ))
   return torch.stack(losses).sum() if losses else logits.new_zeros(())
+
+L_BACKENDS = {"attn": AttnLLocator}
+DEFAULT_L_BACKEND = "attn"
+LLocator = AttnLLocator
+
+def build_l_locator(backend, **kwargs):
+  assert backend in L_BACKENDS
+  return L_BACKENDS[backend](**kwargs)

@@ -20,9 +20,7 @@ from evo_infer.l_locator import (
 from evo_infer.mix import Mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import DSpark, Model, SPEC_MODES, Spec
-from evo_infer.r_locator import (
-  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
-)
+from evo_infer.r_locator import RLocator
 
 LAYERS = (0, 1, 2, 3)
 
@@ -51,9 +49,9 @@ class LLMTest(unittest.TestCase):
       coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
       n_heads=N_HEADS,
     ).eval()
-    self.r_locator = RLocator(
-      32, 16, MIN_COPY, MAX_TRAIN_LEN, SCAN_CHUNK, EARLY_STOP_EPS, R_HEADS,
-    ).eval()
+    self.r_locator = RLocator(Params(
+      model=self.model_cfg, spec=Spec(locator_dim=16, min_copy=MIN_COPY),
+    )).eval()
     dspark_params = Params(
       model=self.model_cfg,
       spec=Spec(hidden_layers=LAYERS, locator_dim=16),

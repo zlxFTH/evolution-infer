@@ -83,10 +83,10 @@ def sample_anchors(row, rng, count, min_copy):
       segments.extend([seg] * len(ids))
       if not seg:
         continue
-      for i, l, right in turn.get(f"copy_{key}", ()):
-        start, size = offset + i, right - l
+      for i, l, r in turn.get(f"copy_{key}", ()):
+        start, size = offset + i, r - l
         for delta in range(size - min_copy + 1):
-          anchor = (start + delta, l + delta, right)
+          anchor = (start + delta, l + delta, r)
           if anchor not in seen:
             seen.add(anchor)
             (early if delta < min_copy else rest).append(anchor)

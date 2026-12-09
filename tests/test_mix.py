@@ -22,9 +22,7 @@ from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
   Cache, DSpark, Mix as MixParams, Model, Params, Runtime, Scheduler, Spec,
 )
-from evo_infer.r_locator import (
-  EARLY_STOP_EPS, MAX_TRAIN_LEN, N_HEADS as R_HEADS, RLocator, SCAN_CHUNK,
-)
+from evo_infer.r_locator import RLocator
 
 LAYERS = (0, 1, 2, 3)
 
@@ -79,10 +77,7 @@ class MixTest(unittest.TestCase):
       "attn", d_model=32, d=16, min_copy=4, coarse_window=4,
       right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
     )
-    end = RLocator(
-      d_model=32, d=16, min_copy=4, max_train_len=MAX_TRAIN_LEN,
-      scan_chunk=SCAN_CHUNK, early_stop_eps=EARLY_STOP_EPS, n_heads=R_HEADS,
-    )
+    end = RLocator(self.params)
     self.mix.load_components(dspark, start, end)
     torch.testing.assert_close(
       self.mix.draft.embed_proj.weight, dspark.embed_proj.weight,

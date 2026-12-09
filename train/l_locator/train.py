@@ -52,14 +52,14 @@ def eval_l(locator, validation, anchors_per_row=32):
     del hidden
     counts["anchors"] += len(anchors)
     index = StartIndex(prompt, locator.min_copy)
-    for idx, (t, l, right) in sorted(
+    for idx, (t, l, r) in sorted(
       enumerate(anchors), key=lambda kv: kv[1][0],
     ):
       index.extend(tokens[index.t:t])
       cands = index.candidates(tokens[t])
       if l >= 0:
         counts["positive"] += 1
-        length = right - l
+        length = r - l
         ans = tokens[t : t + length]
         counts["covered"] += any(
           p + length <= t and tokens[p : p + length] == ans for p, _ in cands
