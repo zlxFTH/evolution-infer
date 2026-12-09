@@ -5,6 +5,7 @@ from ..copygen.heads import DEFAULT_TRIGGER_THRESHOLD
 from ..dspark.scheduler import DEFAULT_VERIFY_COST_RATIO, ConfidenceScheduler
 from ..mix import MixSession, propose_mix
 from ..ngram import NGram
+from ..r_locator import RSession
 
 def _reserve(seq, extra, budget, block_manager):
   extra = extra[:max(0, budget)]
@@ -27,7 +28,7 @@ class CopyGenDrafter:
     cached = seq.num_cached_tokens
     size = len(final_hidden)
     if sid not in self.states:
-      prompt = seq.token_ids[:cached + size]
+      prompt = seq.token_ids[:seq.num_prompt_tokens]
       self.states[sid] = self.heads.new_session(
         prompt, (), DEFAULT_TRIGGER_THRESHOLD,
       )
@@ -69,19 +70,19 @@ class CopyLocatorDrafter:
     cached = seq.num_cached_tokens
     size = end - start
     if sid not in self.l_states:
-      prompt = seq.token_ids[:cached + size]
+      prompt = seq.token_ids[:seq.num_prompt_tokens]
       self.l_states[sid] = self.l_locator.new_session(
         prompt, seq.max_gen_tokens, None,
       )
     if sid not in self.r_states:
-      prompt = seq.token_ids[:cached + size]
-      self.r_states[sid] = self.r_locator.new_session(
-        prompt, seq.max_gen_tokens,
+      prompt = seq.token_ids[:seq.num_prompt_tokens]
+      self.r_states[sid] = RSession(
+        self.r_locator, prompt, seq.max_gen_tokens,
       )
     ids = seq.token_ids[cached:cached + size]
     feat = tuple(h[start:end] for h in selected)
     self.l_states[sid].commit(ids, feat)
-    self.r_states[sid].commit(ids, feat)
+    self.r_states[sid].commit(feat)
 
   def propose(self, seqs, budget, block_manager):
     extras = {}
@@ -236,7 +237,7 @@ class MixDrafter:
     cached = seq.num_cached_tokens
     size = end - start
     if sid not in self.states:
-      prompt = seq.token_ids[:cached + size]
+      prompt = seq.token_ids[:seq.num_prompt_tokens]
       self.states[sid] = MixSession(self.model, prompt, seq.max_gen_tokens)
     ids = seq.token_ids[cached:cached + size]
     hiddens = tuple(h[start:end] for h in selected)

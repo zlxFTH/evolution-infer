@@ -109,12 +109,10 @@ class MultiTurnLocatorTest(unittest.TestCase):
     q = locator.encode_query(
       [h[[t - 1 for t, _, _ in pos]] for h in self.hidden],
     )
-    losses = locator.loss(x, pos, q)
-    self.assertCountEqual(losses, ("end",))
-    for value in losses.values():
-      self.assertTrue(value.isfinite())
-      self.assertGreater(value.item(), 0.)
-    sum(losses.values()).backward()
+    loss = locator.loss(x, pos, q)
+    self.assertTrue(loss.isfinite())
+    self.assertGreater(loss.item(), 0.)
+    loss.backward()
     for name, param in locator.stop_head.named_parameters():
       if param.grad is not None:
         self.assertTrue(param.grad.isfinite().all(), name)

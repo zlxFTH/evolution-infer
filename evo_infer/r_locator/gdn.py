@@ -7,7 +7,30 @@ import torch.nn.functional as F
 from ..utils.mlp import GatedMLP
 from ..utils.encoder import FeatureEncoder
 from ..utils.gdn import GDN
-from ..utils.hazard import HazardRSession
+
+class RSession:
+  def __init__(self, model, prompt_ids, max_new_tokens):
+    self.model  = model
+    self.t      = 0
+    self.last_q = None
+
+    weight   = model.src_encoder.out_norm.weight
+    capacity = len(prompt_ids) + max_new_tokens
+    self.x   = weight.new_empty((capacity, weight.numel()))
+
+  @torch.no_grad()
+  def commit(self, hidden):
+    x   = self.model.encode_src(hidden)
+    q   = self.model.encode_query([h[-1 :] for h in hidden])
+    end = self.t + len(x)
+
+    self.x[self.t : end] = x
+    self.t               = end
+    self.last_q          = q
+
+  @torch.no_grad()
+  def locate(self, l):
+    return self.model.locate(self.x[: self.t], l, self.last_q)
 
 class RLocator(nn.Module):
   def __init__(self, params):
@@ -32,9 +55,6 @@ class RLocator(nn.Module):
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
 
-  def new_session(self, prompt_ids, max_new_tokens):
-    return HazardRSession(self, prompt_ids, max_new_tokens)
-
   def _score(self, feat, q):
     return self.stop_head(
       torch.cat((feat, q.expand_as(feat)), dim=-1),
@@ -48,11 +68,13 @@ class RLocator(nn.Module):
 
   def loss(self, x, labels, q):
     min_copy = self.params.spec.min_copy
-    total = x.new_zeros(())
+    total    = x.new_zeros(())
+
     for i, (t, l, r) in enumerate(labels):
       end = min(r + 1, t)
       if end - l <= min_copy:
         continue
+      
       scores = self.forward_scores(x, l, end, q[i : i + 1])
       s = scores[min_copy :]
       targets = torch.zeros_like(s)
@@ -61,25 +83,30 @@ class RLocator(nn.Module):
       total = total + F.binary_cross_entropy_with_logits(
         s, targets, reduction="sum",
       )
-    return {"end": total}
+    return total
 
   @torch.no_grad()
   def locate(self, x, l, q):
     min_copy = self.params.spec.min_copy
+
     t = len(x)
     if t - l < min_copy:
       return l
-    src = x[l:t]
+    
+    src = x[l : t]
     _, conv, recur = self.gdn.forward_seq(q, None, None)
+
     cfg = self.params.r_locator
+    # sigmoid 反函数
     thresh = math.log(cfg.stop_threshold / (1.0 - cfg.stop_threshold))
+
     start = 0
     while start < len(src):
       end = min(start + cfg.scan_chunk, len(src))
-      feat, conv, recur = self.gdn.forward_seq(src[start:end], conv, recur)
+      feat, conv, recur = self.gdn.forward_seq(src[start : end], conv, recur)
       skip = max(0, min_copy - start)
       if skip < feat.size(0):
-        hits = (self._score(feat[skip:], q) > thresh).nonzero()
+        hits = (self._score(feat[skip :], q) > thresh).nonzero()
         if hits.numel():
           return l + start + skip + hits[0].item()
       start = end

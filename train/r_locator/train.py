@@ -15,7 +15,7 @@ from ..utils import ROOT
 def backward_r(locator, x, labels, n_pos, batch_size, q):
   return backward_chunks(
     x, q, labels, n_pos, batch_size,
-    lambda f, y, qc, _: locator.loss(f, y, qc),
+    lambda f, y, qc, _: {"end": locator.loss(f, y, qc)},
   )
 
 def RDataset(items, min_copy, labels_per_row, seed):
@@ -49,8 +49,8 @@ def eval_r(locator, validation, labels_per_row=32):
         end = locator.locate(x[:t], l, q_all[idx : idx + 1])
         counts["end_exact"] += end == r
         counts["end_long"] += end > r
-      losses = locator.loss(x, positives, q_all)
-    counts["loss"] += sum(v.item() for v in losses.values())
+      loss = locator.loss(x, positives, q_all)
+    counts["loss"] += loss.item()
   return totals
 
 def validate_r(locator, validation, labels_per_row=32):

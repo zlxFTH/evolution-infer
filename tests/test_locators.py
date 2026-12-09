@@ -18,7 +18,7 @@ from evo_infer.l_locator import (
 )
 from evo_infer.l_locator.training import Labels
 from evo_infer.params import Model, Params, RLocator as RParams, Spec
-from evo_infer.r_locator import HazardRSession, RLocator
+from evo_infer.r_locator import RLocator, RSession
 from evo_infer.utils.encoder import FeatureEncoder
 from evo_infer.utils.gdn import GDN
 from train.r_locator import train as train_r
@@ -177,9 +177,9 @@ class RLocatorTest(unittest.TestCase):
     prompt = PATTERN * 3
     tokens = prompt + PATTERN + [9]
     hidden = hidden_states(len(tokens))
-    session = locator.new_session(prompt, len(tokens) - len(prompt))
-    self.assertIsInstance(session, HazardRSession)
-    session.commit(tokens, hidden)
+    session = RSession(locator, prompt, len(tokens) - len(prompt))
+    self.assertIsInstance(session, RSession)
+    session.commit(hidden)
     self.assertEqual(session.t, len(tokens))
     x = locator.encode_src(hidden)
     q = locator.encode_query([h[-1:] for h in hidden])
@@ -198,8 +198,8 @@ class RLocatorTest(unittest.TestCase):
     labels = [(90, 8, 40), (85, 2, 30)]
     x = torch.randn(96, DIMS["d"], requires_grad=True)
     q = torch.randn(len(labels), DIMS["d"])
-    loss = locator.loss(x, labels, q)["end"]
-    prefix = locator.loss(x[:90], labels, q)["end"]
+    loss = locator.loss(x, labels, q)
+    prefix = locator.loss(x[:90], labels, q)
     torch.testing.assert_close(prefix, loss)
     loss.backward()
     self.assertEqual(x.grad[90:].abs().sum().item(), 0.)
@@ -244,10 +244,9 @@ class RLocatorTest(unittest.TestCase):
     x = locator.encode_src(hidden)
     idx = [t - 1 for t, _, _ in labels]
     q = locator.encode_query([h[idx] for h in hidden])
-    losses = locator.loss(x, labels, q)
-    self.assertCountEqual(losses, ["end"])
-    self.assertTrue(losses["end"].isfinite())
-    losses["end"].backward()
+    loss = locator.loss(x, labels, q)
+    self.assertTrue(loss.isfinite())
+    loss.backward()
     modules = {
       "encoder": locator.src_encoder.projs, "query": locator.query_encoder,
       "gdn": locator.gdn, "stop": locator.stop_head,
@@ -334,7 +333,7 @@ class TinyRLocator(nn.Module):
     scores = self.prepare_eval(x)
     picked = scores.gather(0, (b.r - 1).clamp_min(0))
     target = (b.r - b.l).to(picked.dtype)
-    return {"custom": F.smooth_l1_loss(picked, target)}
+    return F.smooth_l1_loss(picked, target)
 
 class DecoupledRBackendTest(unittest.TestCase):
   def setUp(self):
@@ -370,8 +369,8 @@ class DecoupledRBackendTest(unittest.TestCase):
     totals = train_r.backward_r(
       self.locator, x, self.labels, len(self.labels), 1, q,
     )
-    self.assertEqual(list(totals), ["custom"])
-    self.assertTrue(totals["custom"].isfinite())
+    self.assertEqual(list(totals), ["end"])
+    self.assertTrue(totals["end"].isfinite())
     grad = self.locator.head.weight.grad
     self.assertIsNotNone(grad)
     self.assertGreater(grad.abs().sum().item(), 0.)

@@ -7,7 +7,6 @@ from torch import nn
 from ..utils.attn_block import CachedAttnBlock, SelfAttnBlock
 from ..utils.encoder import FeatureEncoder
 from ..utils.gdn import GDN
-from ..utils.hazard import chunk_survival
 from ..dspark import DraftState, DSparkModel
 from ..utils.mlp import GatedMLP
 from ..utils.norm import RMS_NORM_EPS, RMSNorm
@@ -127,6 +126,12 @@ class MixStart(nn.Module):
       if math.isfinite(val):
         out.append((candidates[idx][0], val))
     return p_copy, out
+
+def chunk_survival(scores, start, min_copy):
+  skip = max(0, min_copy - start)
+  if skip >= scores.numel():
+    return 0.0
+  return F.logsigmoid(-scores[skip:].float()).sum().item()
 
 class MixEnd(nn.Module):
   def __init__(self, params):
