@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
 from evo_infer.copygen.heads import DEFAULT_DROPOUT
 from evo_infer.copygen.matcher import MAX_CANDIDATES
-from .utils import (
+from .utils.common import (
   ROOT, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
 )
 

@@ -9,7 +9,7 @@ import torch.nn.functional as F
 
 from evo_infer.dspark import DSparkModel
 from evo_infer.params import DSpark
-from .utils import (
+from .utils.common import (
   ROOT, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
 )
 

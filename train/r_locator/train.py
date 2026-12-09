@@ -5,12 +5,16 @@ import torch
 
 from evo_infer.params import Model, Params
 from evo_infer.r_locator import RLocator
-from ..locator_common import (
-  LocatorDataset, backward_chunks, build_labels, build_parser, gpu_autocast,
-  load_hidden, load_query, load_x, positive_labels, prepare_splits,
-  print_val_loss, run_training,
+from ..utils.common import ROOT
+from ..utils.data import (
+  LocatorDataset, build_labels, positive_labels, prepare_splits,
 )
-from ..utils import ROOT
+from ..utils.features import encode_inputs, gpu_autocast, locator_device
+from ..utils.runner import (
+  backward_chunks, build_parser, print_val_loss, run_training,
+)
+
+VAL_SEED = 17
 
 def backward_r(locator, x, labels, n_pos, batch_size, q):
   return backward_chunks(
@@ -26,31 +30,30 @@ def RDataset(items, min_copy, labels_per_row, seed):
 @torch.no_grad()
 def eval_r(locator, validation, labels_per_row=32):
   locator.eval()
-  rng = random.Random(17)
-  totals = defaultdict(Counter)
+
+  rng      = random.Random(VAL_SEED)
+  min_copy = locator.params.spec.min_copy
+  dev      = locator_device(locator)
+  totals   = defaultdict(Counter)
+
   for row, source in validation:
-    min_copy = locator.params.spec.min_copy
     tokens, labels = build_labels(row, rng, labels_per_row, min_copy)
-    positives = positive_labels(labels)
+    positives      = positive_labels(labels)
     if not positives:
       continue
-    counts = totals[row.get("domain", "data")]
-    last = max(t for t, _, _ in positives)
-    dev = locator.src_encoder.out_norm.weight.device
-    hidden = load_hidden(source, tokens[:last])
-    with gpu_autocast(dev):
-      x = load_x(locator, hidden, last)
-      q_all = load_query(locator, hidden, positives)
-    del hidden
-    counts["labels"] += len(positives)
+
+    x, q_all = encode_inputs(locator, source, tokens, positives)
+    counts   = totals[row.get("domain", "data")]
+    counts["labels"]   += len(positives)
     counts["positive"] += len(positives)
+
     with gpu_autocast(dev):
-      for idx, (t, l, r) in enumerate(positives):
-        end = locator.locate(x[:t], l, q_all[idx : idx + 1])
+      for i, (t, l, r) in enumerate(positives):
+        end = locator.locate(x[:t], l, q_all[i : i + 1])
         counts["end_exact"] += end == r
-        counts["end_long"] += end > r
-      loss = locator.loss(x, positives, q_all)
-    counts["loss"] += loss.item()
+        counts["end_long"]  += end > r
+      counts["loss"] += locator.loss(x, positives, q_all).item()
+
   return totals
 
 def validate_r(locator, validation, labels_per_row=32):
@@ -66,13 +69,18 @@ def validate_r(locator, validation, labels_per_row=32):
 def main():
   args = build_parser(ROOT / "checkpoints/r_locator.pt").parse_args()
   train, validation, d_model = prepare_splits(args)
-  locator = RLocator(Params(model=Model(hidden_size=d_model))).cuda()
+
+  params  = Params(model=Model(hidden_size=d_model))
+  locator = RLocator(params).cuda()
 
   def step(item, x, q, n, bs):
-    return backward_r(locator, x, item["labels"], n, bs, q=q)
+    return backward_r(locator, x, item["labels"], n, bs, q)
 
   run_training(
-    locator, train, validation, args, step, validate_r, positive_only=True,
+    locator, train, validation, args, step, validate_r,
+    min_copy=params.spec.min_copy,
+    batch_limit=params.r_locator.label_batch_size,
+    positive_only=True,
   )
 
 if __name__ == "__main__":

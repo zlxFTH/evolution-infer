@@ -9,12 +9,14 @@ from evo_infer.l_locator import (
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
 from evo_infer.params import Spec
-from ..locator_common import (
-  LocatorDataset, backward_chunks, build_labels, build_parser, gpu_autocast,
-  load_hidden, load_query, load_x, prepare_splits, print_val_loss, row_turns,
-  run_training,
+from ..utils.common import ROOT
+from ..utils.data import LocatorDataset, build_labels, prepare_splits
+from ..utils.features import (
+  encode_inputs, gpu_autocast, locator_device, row_turns,
 )
-from ..utils import ROOT
+from ..utils.runner import (
+  backward_chunks, build_parser, print_val_loss, run_training,
+)
 
 def backward_l(
   locator, x, q, tokens, prompt_len, labels, candidates, n, batch_size,
@@ -41,14 +43,10 @@ def eval_l(locator, validation, labels_per_row=32):
       continue
     counts = totals[row.get("domain", "data")]
     prompt = row_turns(row)[0]["prompt_ids"]
-    last = max(t for t, _, _ in labels)
-    dev = locator.src_encoder.out_norm.weight.device
-    hidden = load_hidden(source, tokens[:last])
+    dev = locator_device(locator)
+    x, q_all = encode_inputs(locator, source, tokens, labels)
     with gpu_autocast(dev):
-      x = load_x(locator, hidden, last)
-      q_all = load_query(locator, hidden, labels)
       cache = locator.prepare_eval(x)
-    del hidden
     counts["labels"] += len(labels)
     index = StartIndex(prompt, locator.min_copy)
     for idx, (t, l, r) in sorted(enumerate(labels), key=lambda kv: kv[1][0]):
@@ -100,7 +98,7 @@ def main():
     coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
     n_heads=N_HEADS,
   ).cuda()
-  dev = locator.src_encoder.out_norm.weight.device
+  dev = locator_device(locator)
 
   def step(item, x, q, n, bs):
     cands = tuple(t.to(dev, non_blocking=True) for t in item["candidates"])
@@ -110,7 +108,9 @@ def main():
     )
 
   run_training(
-    locator, train, validation, args, step, validate_l, with_candidates=True,
+    locator, train, validation, args, step, validate_l,
+    min_copy=locator.min_copy, batch_limit=locator.label_batch_size,
+    with_candidates=True,
   )
 
 if __name__ == "__main__":

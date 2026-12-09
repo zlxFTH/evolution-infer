@@ -5,7 +5,8 @@ from pathlib import Path
 
 import torch
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT      = Path(__file__).resolve().parents[2]
+CACHE_DIR = ROOT / "cache"
 
 def load_jsonl(path, limit=None):
   with path.open(encoding="utf-8") as stream:
@@ -25,16 +26,18 @@ def prefill_hidden(backbone, tokens):
   from evo_infer.cache.cache import PagedCache, single_ctx
   from evo_infer.params import Scheduler
 
-  n = tokens.numel()
-  positions = torch.arange(n, device=tokens.device)
-  params = backbone.params
+  n          = tokens.numel()
+  positions  = torch.arange(n, device=tokens.device)
+  params     = backbone.params
   block_size = params.cache.block_size
-  pages = (n + block_size - 1) // block_size
-  cache = getattr(backbone, "_cache", None)
+  pages      = (n + block_size - 1) // block_size
+  cache      = getattr(backbone, "_cache", None)
+
   if cache is None or cache.num_blocks < pages:
-    single_params = replace(params, scheduler=Scheduler(max_num_seqs=1))
-    cache = PagedCache(pages, single_params)
+    single_params   = replace(params, scheduler=Scheduler(max_num_seqs=1))
+    cache           = PagedCache(pages, single_params)
     backbone._cache = cache
+
   cache.reset_gdn(0)
   ctx = single_ctx(n, block_size, tokens.device)
   return backbone.model(positions, tokens, cache, ctx)

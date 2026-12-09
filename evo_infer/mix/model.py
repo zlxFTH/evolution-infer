@@ -137,7 +137,7 @@ class MixEnd(nn.Module):
   def __init__(self, params):
     super().__init__()
     d = params.dspark.draft_dim
-    n_heads = GDN.N_HEADS
+    n_heads = params.r_locator.n_heads
     while n_heads > 1 and d % n_heads:
       n_heads //= 2
     self.src_encoder = FeatureEncoder(params, d)

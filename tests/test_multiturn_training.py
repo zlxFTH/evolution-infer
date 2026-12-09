@@ -21,9 +21,8 @@ from evo_infer.l_locator import (
 from evo_infer.l_locator.training import candidate_batch_cpu
 from evo_infer.r_locator import RLocator
 from train.l_locator import train as train_l
-from train.locator_common import (
-  build_labels, positive_labels, prompt_length, token_ids,
-)
+from train.utils.data import build_labels, positive_labels
+from train.utils.features import prompt_length, token_ids
 from train.r_locator import train as train_r
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
 from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec

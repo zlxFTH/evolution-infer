@@ -6,6 +6,7 @@ __pycache__/
 /data/
 /dataset/
 /download/
+/cache/
 /tmp/
 /model/
 /checkpoints/
