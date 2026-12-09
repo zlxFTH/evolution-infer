@@ -27,8 +27,8 @@ class Attention(nn.Module):
       m.num_heads * m.head_dim, m.hidden_size, bias=False,
     )
 
-    self.q_norm = RMSNorm(m.head_dim, m.rms_norm_eps)
-    self.k_norm = RMSNorm(m.head_dim, m.rms_norm_eps)
+    self.q_norm = RMSNorm(m.head_dim)
+    self.k_norm = RMSNorm(m.head_dim)
     self.rope = RoPE(params)
 
   def forward(self, positions, x, cache, batch_ctx):

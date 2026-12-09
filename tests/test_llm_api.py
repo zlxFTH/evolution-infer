@@ -15,12 +15,14 @@ from evo_infer.dspark import DSparkModel
 from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.l_locator import (
-  COARSE_WINDOW, MIN_COPY, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
+  COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
 )
 from evo_infer.mix import Mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import DSpark, Model, SPEC_MODES, Spec
 from evo_infer.r_locator import RLocator
+
+MIN_COPY = Spec().min_copy
 
 LAYERS = (0, 1, 2, 3)
 

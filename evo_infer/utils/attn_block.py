@@ -3,7 +3,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .mlp import GatedMLP
-from .norm import RMS_NORM_EPS, RMSNorm
+from .norm import RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 
 class CachedAttnBlock(nn.Module):
@@ -11,7 +11,7 @@ class CachedAttnBlock(nn.Module):
     super().__init__()
     self.n_heads = n_heads
     self.head_dim = d // n_heads
-    self.virt_norm = RMSNorm(d, RMS_NORM_EPS)
+    self.virt_norm = RMSNorm(d)
     self.virt_q = nn.Linear(d, d, bias=False)
     self.virt_k = nn.Linear(d, d, bias=False)
     self.virt_v = nn.Linear(d, d, bias=False)
@@ -43,7 +43,7 @@ class SelfAttnBlock(nn.Module):
     super().__init__()
     self.n_heads = n_heads
     self.head_dim = d // n_heads
-    self.norm = RMSNorm(d, RMS_NORM_EPS)
+    self.norm = RMSNorm(d)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.k_proj = nn.Linear(d, d, bias=False)
     self.v_proj = nn.Linear(d, d, bias=False)

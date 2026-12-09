@@ -14,7 +14,7 @@ class QwenModel(nn.Module):
     self.layers = nn.ModuleList(
       [DecoderBlock(i, params) for i in range(m.num_hidden_layers)]
     )
-    self.norm = RMSNorm(m.hidden_size, m.rms_norm_eps)
+    self.norm = RMSNorm(m.hidden_size)
 
   def forward(self, positions, input_ids, cache, batch_ctx):
     x = self.embed_tokens(input_ids)

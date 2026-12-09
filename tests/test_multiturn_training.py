@@ -16,8 +16,7 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.l_locator import (
-  COARSE_WINDOW, HIDDEN_LAYERS, LLocator, MIN_COPY as L_MIN_COPY, N_HEADS,
-  RIGHT_WINDOW, TOP_M,
+  COARSE_WINDOW, LLocator, N_HEADS, RIGHT_WINDOW, TOP_M,
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
 from evo_infer.r_locator import RLocator
@@ -29,6 +28,9 @@ from train.r_locator import train as train_r
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
 from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
 from train.copygen import train_loss, training_example, validate
+
+HIDDEN_LAYERS = Spec().hidden_layers
+L_MIN_COPY = Spec().min_copy
 
 DIMS = {"d_model": 8, "d": 8}
 

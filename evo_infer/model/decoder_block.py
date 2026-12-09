@@ -4,7 +4,7 @@ from ..ops.norm import fused_add_rms_norm
 from .attention import Attention
 from .linear_attention import LinearAttention
 from .mlp import MLP
-from ..utils.norm import RMSNorm
+from ..utils.norm import RMS_NORM_EPS, RMSNorm
 
 class DecoderBlock(nn.Module):
   def __init__(self, id, params):
@@ -16,8 +16,8 @@ class DecoderBlock(nn.Module):
     else:
       self.linear_attn = LinearAttention(id, params)
     self.mlp = MLP(params)
-    self.input_layernorm = RMSNorm(m.hidden_size, m.rms_norm_eps)
-    self.post_attention_layernorm = RMSNorm(m.hidden_size, m.rms_norm_eps)
+    self.input_layernorm = RMSNorm(m.hidden_size)
+    self.post_attention_layernorm = RMSNorm(m.hidden_size)
 
   def forward(self, positions, x, cache, batch_ctx):
     res = x
@@ -27,8 +27,7 @@ class DecoderBlock(nn.Module):
     else:
       x = self.linear_attn(x, cache, batch_ctx)
     x, res = fused_add_rms_norm(
-      x, res, self.post_attention_layernorm.weight,
-      self.post_attention_layernorm.eps,
+      x, res, self.post_attention_layernorm.weight, RMS_NORM_EPS,
     )
     x = self.mlp(x)
     return res + x

@@ -3,8 +3,6 @@ from collections import defaultdict
 
 import torch
 
-from .encoder import MIN_COPY
-
 def _prompt_overlaps(ids):
   # Z values on the reversed prompt give the initial left overlaps in O(T).
   rev = list(reversed(ids))

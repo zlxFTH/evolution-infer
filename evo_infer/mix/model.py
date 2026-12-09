@@ -9,7 +9,7 @@ from ..utils.encoder import FeatureEncoder
 from ..utils.gdn import GDN
 from ..dspark import DraftState, DSparkModel
 from ..utils.mlp import GatedMLP
-from ..utils.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.norm import RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 
 MixDraft = DSparkModel
@@ -30,12 +30,12 @@ class MixStart(nn.Module):
     self.coarse_window = mx.coarse_window
     self.right_window = mx.right_window
     self.top_m = mx.top_m
-    self.qkv_norm = RMSNorm(d, RMS_NORM_EPS)
+    self.qkv_norm = RMSNorm(d)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.k_proj = nn.Linear(d, d, bias=False)
     self.v_proj = nn.Linear(d, d, bias=False)
     self.cand_init = nn.Sequential(
-      RMSNorm(d + 1, RMS_NORM_EPS), nn.Linear(d + 1, d, bias=False),
+      RMSNorm(d + 1), nn.Linear(d + 1, d, bias=False),
     )
     self.coarse_block1 = CachedAttnBlock(d, n_heads)
     self.coarse_block2 = SelfAttnBlock(d, n_heads)

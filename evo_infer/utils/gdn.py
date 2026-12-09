@@ -29,7 +29,7 @@ class GDN(nn.Module):
     self.d = d
     self.n_heads = n_heads
     self.head_dim = d // n_heads
-    self.norm = RMSNorm(d, RMS_NORM_EPS)
+    self.norm = RMSNorm(d)
     self.in_proj_qkv = nn.Linear(d, 3 * d, bias=False)
     self.in_proj_a = nn.Linear(d, n_heads, bias=False)
     self.in_proj_b = nn.Linear(d, n_heads, bias=False)
@@ -41,7 +41,7 @@ class GDN(nn.Module):
     )
     self.dt_bias = nn.Parameter(torch.ones(n_heads))
     self.A_log = nn.Parameter(torch.zeros(n_heads))
-    self.norm_gated = RMSNormGated(self.head_dim, RMS_NORM_EPS)
+    self.norm_gated = RMSNormGated(self.head_dim)
     self.out_proj = nn.Linear(d, d, bias=False)
     self.ffn = GatedMLP(d, d * 2, d)
     self._conv_w = None

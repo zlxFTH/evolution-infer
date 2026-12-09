@@ -13,8 +13,8 @@ if str(ROOT) not in sys.path:
 
 from evo_infer.engine.drafter import CopyLocatorDrafter
 from evo_infer.l_locator import (
-  COARSE_WINDOW, DEFAULT_L_BACKEND, HIDDEN_LAYERS, L_BACKENDS, LLocator,
-  MIN_COPY, N_HEADS, RIGHT_WINDOW, TOP_M, AttnLLocator, build_l_locator,
+  COARSE_WINDOW, DEFAULT_L_BACKEND, L_BACKENDS, LLocator,
+  N_HEADS, RIGHT_WINDOW, TOP_M, AttnLLocator, build_l_locator,
 )
 from evo_infer.l_locator.training import Labels
 from evo_infer.params import Model, Params, RLocator as RParams, Spec
@@ -22,6 +22,9 @@ from evo_infer.r_locator import RLocator, RSession
 from evo_infer.utils.encoder import FeatureEncoder
 from evo_infer.utils.gdn import GDN
 from train.r_locator import train as train_r
+
+HIDDEN_LAYERS = Spec().hidden_layers
+MIN_COPY = Spec().min_copy
 
 DIMS = {"d_model": 32, "d": 16}
 PATTERN = list(range(1, MIN_COPY + 1))

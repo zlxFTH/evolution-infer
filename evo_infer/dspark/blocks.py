@@ -3,7 +3,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from ..utils.mlp import GatedMLP
-from ..utils.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.norm import RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 
 class DraftBlock(nn.Module):
@@ -12,7 +12,7 @@ class DraftBlock(nn.Module):
     assert draft_dim % num_heads == 0 and (draft_dim // num_heads) % 2 == 0
     self.num_heads = num_heads
     self.head_dim = draft_dim // num_heads
-    self.attn_norm = RMSNorm(draft_dim, RMS_NORM_EPS)
+    self.attn_norm = RMSNorm(draft_dim)
     self.q_proj = nn.Linear(draft_dim, draft_dim, bias=False)
     self.k_proj = nn.Linear(draft_dim, draft_dim, bias=False)
     self.v_proj = nn.Linear(draft_dim, draft_dim, bias=False)

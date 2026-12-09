@@ -4,10 +4,11 @@ import random
 import torch
 
 from evo_infer.l_locator import (
-  COARSE_WINDOW, DEFAULT_L_BACKEND, L_BACKENDS, MIN_COPY, N_HEADS,
+  COARSE_WINDOW, DEFAULT_L_BACKEND, L_BACKENDS, N_HEADS,
   RIGHT_WINDOW, TOP_M, StartIndex, build_l_locator,
 )
 from evo_infer.l_locator.training import candidate_batch_cpu
+from evo_infer.params import Spec
 from ..locator_common import (
   LocatorDataset, backward_chunks, build_labels, build_parser, gpu_autocast,
   load_hidden, load_query, load_x, prepare_splits, print_val_loss, row_turns,
@@ -95,7 +96,7 @@ def main():
   args = p.parse_args()
   train, validation, d_model = prepare_splits(args)
   locator = build_l_locator(
-    args.backend, d_model=d_model, d=512, min_copy=MIN_COPY,
+    args.backend, d_model=d_model, d=512, min_copy=Spec().min_copy,
     coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
     n_heads=N_HEADS,
   ).cuda()

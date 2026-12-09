@@ -4,14 +4,14 @@ from torch import nn
 
 from ..utils.attn_block import CachedAttnBlock, SelfAttnBlock
 from ..utils.mlp import GatedMLP
-from ..utils.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.norm import RMSNorm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
-from ..params import Model, Params
-from .encoder import MIN_COPY, FeatureEncoder
+from ..params import Model, Params, Spec
+from ..utils.encoder import FeatureEncoder
 from .index import StartIndex
 from .training import Labels, candidate_batch
 
-COARSE_WINDOW = MIN_COPY
+COARSE_WINDOW = Spec().min_copy
 RIGHT_WINDOW = 512
 TOP_M = 16
 N_HEADS = 8
@@ -35,12 +35,12 @@ class AttnLLocator(nn.Module):
     self.coarse_window = coarse_window
     self.right_window = right_window
     self.top_m = top_m
-    self.qkv_norm = RMSNorm(d, RMS_NORM_EPS)
+    self.qkv_norm = RMSNorm(d)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.k_proj = nn.Linear(d, d, bias=False)
     self.v_proj = nn.Linear(d, d, bias=False)
     self.cand_init = nn.Sequential(
-      RMSNorm(d + 1, RMS_NORM_EPS), nn.Linear(d + 1, d, bias=False),
+      RMSNorm(d + 1), nn.Linear(d + 1, d, bias=False),
     )
     self.coarse_block1 = CachedAttnBlock(d, n_heads)
     self.coarse_block2 = SelfAttnBlock(d, n_heads)

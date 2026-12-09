@@ -30,7 +30,7 @@ class LinearAttention(nn.Module):
 
     self.dt_bias = nn.Parameter(torch.ones(m.linear_num_v_heads))
     self.A_log = nn.Parameter(torch.zeros(m.linear_num_v_heads))
-    self.norm = RMSNormGated(m.linear_head_dim, m.rms_norm_eps)
+    self.norm = RMSNormGated(m.linear_head_dim)
     self.out_proj = nn.Linear(m.v_dim, m.hidden_size, bias=False)
     self._conv_w = None
 

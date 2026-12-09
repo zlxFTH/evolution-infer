@@ -12,8 +12,8 @@ from tempfile import TemporaryDirectory
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from evo_infer.l_locator import HIDDEN_LAYERS
 from evo_infer.l_locator.training import candidate_batch_cpu
+from evo_infer.params import Spec
 from .utils import (
   ROOT, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
 )
@@ -45,7 +45,7 @@ def token_ids(row):
 def cache_paths(rows, model, cache):
   files = [model / "config.json", *sorted(model.glob("*.safetensors"))]
   sig = [f"{f.name}:{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in files]
-  key = sha256(repr((HIDDEN_LAYERS, sig)).encode()).hexdigest()[:16]
+  key = sha256(repr((Spec().hidden_layers, sig)).encode()).hexdigest()[:16]
   directory = cache / key
   return [
     directory / (
