@@ -392,7 +392,8 @@ def chunk_gated_delta(q, k, v, g, beta, state, chunk_size):
 
 def gated_delta_recur(q, k, v, g, beta, state):
   if len(q) >= 8:
-    return chunk_gated_delta(q, k, v, g, beta, state, CHUNK_SIZE)
+    with torch.amp.autocast(q.device.type, enabled=False):
+      return chunk_gated_delta(q, k, v, g, beta, state, CHUNK_SIZE)
   out = torch.zeros_like(v)
 
   def step(t, st):

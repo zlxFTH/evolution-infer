@@ -61,6 +61,7 @@ def sweep_thresholds(locator, items, cost_ratio, thresholds=THRESHOLDS):
   min_copy = locator.params.spec.min_copy
   dev      = locator_device(locator)
   logits   = [math.log(p / (1.0 - p)) for p in thresholds]
+  th_t     = torch.tensor(logits, device=dev)[:, None]
   totals   = [Counter() for _ in thresholds]
 
   for row, source in items:
@@ -72,9 +73,14 @@ def sweep_thresholds(locator, items, cost_ratio, thresholds=THRESHOLDS):
     with gpu_autocast(dev):
       for i, (t, l, r) in enumerate(labels):
         s = locator.forward_scores(x, l, t, q_all[i : i + 1])[min_copy :]
-        for th, counts in zip(logits, totals):
-          hits = (s > th).nonzero()
-          end  = l + min_copy + hits[0].item() if hits.numel() else t
+        if s.numel():
+          hits = s[None, :] > th_t
+          ends = torch.where(
+            hits.any(dim=1), l + min_copy + hits.int().argmax(dim=1), t,
+          ).tolist()
+        else:
+          ends = [t] * len(logits)
+        for end, counts in zip(ends, totals):
           _record(counts, l, r, end)
 
   best_p, best_sp, rows = thresholds[0], -math.inf, []

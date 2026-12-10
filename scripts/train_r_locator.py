@@ -62,6 +62,11 @@ def _save_report(path, report):
   tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
   tmp.replace(path)
 
+def _to_bf16_eval(locator):
+  bf16 = RLocator(locator.params).cuda().bfloat16().eval()
+  bf16.load_state_dict(locator.state_dict())
+  return bf16
+
 @torch.no_grad()
 def eval_split(locator, items, cost_ratio, measure_latency=False):
   locator.eval()
@@ -260,9 +265,10 @@ def main():
       labels = it["labels"]
       x, q   = encode_inputs(locator, it["hidden_source"], it["tokens"], labels)
       bs     = min(batch_limit, len(labels))
-      with gpu_autocast(dev):
-        totals.update(backward_r(locator, x, labels, n, bs, q))
+      totals.update(backward_r(locator, x, labels, n, bs, q))
 
+    if not totals:
+      return
     torch.nn.utils.clip_grad_norm_(locator.parameters(), GRAD_CLIP)
     lr = opt.param_groups[0]["lr"]
     opt.step()
@@ -310,7 +316,7 @@ def main():
       if buf:
         flush(buf, epoch, shard_id)
 
-    val_res  = eval_split(locator, val_items, args.cost_ratio)
+    val_res  = eval_split(_to_bf16_eval(locator), val_items, args.cost_ratio)
     overall  = val_res["by_domain"]["Overall"]
     val_loss = overall["loss"]
     ep_sec   = time.perf_counter() - ep_t0
@@ -340,14 +346,16 @@ def main():
       break
 
   # 加载最优权重做阈值搜索与最终测试
+  assert best_ep > 0, "no checkpoint saved"
   locator.load_state_dict(
     torch.load(args.output, map_location="cpu", weights_only=True),
   )
+  bf16_loc = _to_bf16_eval(locator)
   print("--- threshold sweep on valid ---", flush=True)
   best_p, sweep_rows = sweep_thresholds(
-    locator, val_items, args.cost_ratio, THRESHOLDS,
+    bf16_loc, val_items, args.cost_ratio, THRESHOLDS,
   )
-  locator.params.r_locator.stop_threshold = best_p
+  bf16_loc.params.r_locator.stop_threshold = best_p
   report["threshold_sweep"] = sweep_rows
   report["best_threshold"]  = best_p
   _save_report(args.report, report)
@@ -357,9 +365,6 @@ def main():
       tst_rows, args.model, args.cache, "test",
       clean_dirs=("train_shard0", "train_shard1"),
     )
-    # 实测推理延迟用 BF16 融合路径
-    bf16_loc = RLocator(locator.params).cuda().bfloat16().eval()
-    bf16_loc.load_state_dict(locator.state_dict())
     test_res = eval_split(
       bf16_loc, test_items, args.cost_ratio, measure_latency=True,
     )

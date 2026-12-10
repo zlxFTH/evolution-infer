@@ -24,12 +24,13 @@ def backward_chunks(x, q, labels, n, batch_size, loss_fn):
   denom   = max(n, 1)
 
   for i in range(0, len(labels), batch_size):
-    sl     = slice(i, i + batch_size)
-    scaled = {
-      k: v / denom
-      for k, v in loss_fn(feats, labels[sl], queries[sl], sl).items()
-    }
-    total = sum(scaled.values())
+    sl = slice(i, i + batch_size)
+    with gpu_autocast(x.device):
+      scaled = {
+        k: v / denom
+        for k, v in loss_fn(feats, labels[sl], queries[sl], sl).items()
+      }
+      total = sum(scaled.values())
     if not total.requires_grad:
       continue
     total.backward()
@@ -99,9 +100,10 @@ def run_training(
       labels = it["labels"]
       x, q   = encode_inputs(locator, it["hidden_source"], it["tokens"], labels)
       bs     = min(batch_limit, len(labels)) if batch_limit else len(labels)
-      with gpu_autocast(dev):
-        totals.update(step_fn(it, x, q, n, bs))
+      totals.update(step_fn(it, x, q, n, bs))
 
+    if not totals:
+      return
     torch.nn.utils.clip_grad_norm_(locator.parameters(), GRAD_CLIP)
     opt.step()
     sched.step()
