@@ -21,11 +21,14 @@ from evo_infer.utils.index import build_candidates
 from train.l_locator import train as train_l
 from train.r_locator import train as train_r
 from train.utils.features import token_ids
-from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
+from evo_infer.copygen import CopyGenHeads
 from evo_infer.params import (
-  Cache, LLocator as LParams, Model, Params, Runtime, Scheduler, Spec,
+  Cache, CopyGen as CGParams, LLocator as LParams, Model, Params, Runtime,
+  Scheduler, Spec,
 )
-from train.copygen import train_loss, training_example, validate
+from train.copygen import (
+  CopyGenDataset, copygen_labels, copygen_loss, record_rollout,
+)
 
 HIDDEN_LAYERS = Spec().hidden_layers
 L_MIN_COPY = Spec().min_copy
@@ -207,95 +210,81 @@ class MultiTurnLocatorTest(unittest.TestCase):
           self.assertIn(token, log.getvalue())
           self.assertIn("val_loss=", log.getvalue())
 
-class TinyBackbone(nn.Module):
-  def __init__(self):
-    super().__init__()
-    self.embedding = nn.Embedding(10, 8)
-    self.params = Params(
-      runtime=Runtime(device="cpu"),
-      scheduler=Scheduler(max_num_seqs=1),
-      cache=Cache(block_size=4),
-      model=Model(
-        hidden_size=8, intermediate_size=8, num_heads=1, num_kv_heads=1,
-        head_dim=8, rotary_dim=4, linear_num_kq_heads=1,
-        linear_num_v_heads=1, linear_head_dim=4, block=4, vocab_size=10,
-        num_hidden_layers=4,
-      ),
-      spec=Spec(hidden_layers=()),
-    )
-
-  def model(self, positions, ids, cache, batch_ctx):
-    return self.embedding(ids), ()
-
 class MultiTurnCopyGenTest(unittest.TestCase):
   def setUp(self):
-    prompt = [1, 2, 3, 4, 5, 6]
+    prompt = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     self.row = {"turns": [
-      dict(prompt_ids=prompt, cot_ids=[7], output_ids=[8]),
-      dict(prompt_ids=prompt, cot_ids=prompt + [7], output_ids=[9]),
+      dict(prompt_ids=prompt, cot_ids=[11], output_ids=[12]),
+      dict(
+        prompt_ids=[20, 21],
+        cot_ids=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        output_ids=[13],
+      ),
     ]}
-    self.example = training_example(self.row)
-
-  def test_labels_and_reused_segment_boundaries(self):
-    ids, p_len, matched, lengths, gen_mask = self.example
-    self.assertEqual(ids, token_ids(self.row)[:-1])
-    self.assertEqual(p_len, 6)
-    self.assertEqual(gen_mask, [True, True] + [False] * 6 + [True] * 8)
-    self.assertEqual(matched[:8], [0] * 8)
-    self.assertEqual(lengths[:8], [0] * 8)
-    # The next turn sees the repeated prompt as context, but its earlier
-    # occurrence cannot be copied past its original segment boundary.
-    self.assertEqual(matched[8:15], [6, 1, 2, 3, 4, 5, 6])
-    self.assertEqual(lengths[8:15], [0, 5, 4, 3, 2, 1, 0])
-    self.assertIsNone(training_example({"turns": []}))
-
-  def test_loss_masks_prompt_and_out_of_range_targets(self):
-    torch.manual_seed(42)
-    backbone = TinyBackbone()
-    heads = CopyGenHeads(8, 0.0)
-    ids, p_len, matched, lengths, gen_mask = self.example
-    matched, lengths = matched.copy(), lengths.copy()
-    for i in range(2, 8):
-      matched[i] = MIN_MATCH + 10
-      lengths[i] = MIN_COPY + 10
-    example = (
-      ids, p_len, matched + [MIN_MATCH], lengths + [MIN_COPY],
-      gen_mask + [True],
+    self.params = Params(
+      model=Model(hidden_size=8),
+      spec=Spec(min_copy=5),
+      copygen=CGParams(min_match=5, max_candidates=8, dropout=0.0),
     )
-    trig, length = train_loss(backbone, heads, example, device="cpu")
-    hidden_idx = [5, 6, *range(13, len(ids))]
-    label_idx = [i - p_len + 1 for i in hidden_idx]
-    m = torch.tensor([matched[i] for i in label_idx])
-    l = torch.tensor([lengths[i] for i in label_idx])
-    copy = (m >= MIN_MATCH) & (l >= MIN_COPY)
-    with torch.no_grad():
-      hidden = backbone.embedding(torch.tensor(ids))[hidden_idx]
-      features = heads.features(hidden, m)
-      expected_trig = F.cross_entropy(heads.trigger_head(features), copy.long())
-      expected_len = F.smooth_l1_loss(
-        heads.log_length(features[copy]).squeeze(-1), l[copy].float().log(),
-      )
+
+  def test_labels_across_turns(self):
+    item = copygen_labels(self.row, 8, 5)
+    self.assertEqual(
+      item["h_idx"], [9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+    )
+    # Turn 2 resets after prompt [20, 21], then matches [1..10] from turn 1.
+    self.assertEqual(item["matched"][:2], [0, 0])
+    self.assertEqual(item["matched"][2:9], [0, 1, 2, 3, 4, 5, 6])
+    self.assertEqual(item["best_lens"][7], 5)
+    self.assertEqual(item["first_lens"][7], 5)
+    self.assertIsNone(copygen_labels({"turns": []}, 8, 5))
+
+  def test_copygen_dataset_and_loss(self):
+    torch.manual_seed(42)
+    heads  = CopyGenHeads(self.params)
+    hidden = torch.randn(len(token_ids(self.row)) - 1, 8)
+    ds     = CopyGenDataset([(self.row, hidden)], 8, 5)
+    item   = ds[0]
+    self.assertEqual(item["hidden"].shape, (len(item["h_idx"]), 8))
+
+    trig, length = copygen_loss(heads, item["hidden"], item)
+    m    = torch.tensor(item["matched"], dtype=torch.long)
+    l    = torch.tensor(item["best_lens"], dtype=torch.long)
+    copy = (m >= 5) & (l >= 5)
+    feat = heads.features(item["hidden"], m)
+    expected_trig = F.cross_entropy(heads.trigger_head(feat), copy.long())
+    expected_len  = F.smooth_l1_loss(
+      heads.log_length(feat[copy]).squeeze(-1), l[copy].float().log(), beta=1.0,
+    )
     torch.testing.assert_close(trig, expected_trig)
     torch.testing.assert_close(length, expected_len)
     (trig + length).backward()
-    self.assertIsNone(backbone.embedding.weight.grad)
     self.assertGreater(heads.trigger_head[-1].weight.grad.norm().item(), 0.0)
     self.assertGreater(heads.length_head[-1].weight.grad.norm().item(), 0.0)
 
-  def test_validation_is_deterministic_and_uses_the_weighted_loss(self):
-    backbone = TinyBackbone()
-    heads = CopyGenHeads(8, 0.1)
-    examples = [self.example, training_example(self.row["turns"][0])]
-    with torch.no_grad():
-      heads.eval()
-      losses = [train_loss(backbone, heads, e, device="cpu") for e in examples]
-      expected = sum(float(t + 2 * length) for t, length in losses) / 2
-    heads.train()
-    with redirect_stdout(io.StringIO()):
-      a = validate(backbone, heads, examples, len_weight=2, device="cpu")
-      b = validate(backbone, heads, examples, len_weight=2, device="cpu")
-    self.assertAlmostEqual(a, expected)
-    self.assertEqual(a, b)
+  def test_rollout_exact_and_replay_cost(self):
+    from collections import Counter
+
+    item = copygen_labels(self.row, 8, 5)
+    n    = len(item["matched"])
+    probs = [0.0] * n
+    preds = [5] * n
+    probs[7] = 0.9
+    c = Counter()
+    record_rollout(c, item, probs, preds, 0.5, 5, 5, 0.05)
+    self.assertEqual(c["tokens"], n)
+    self.assertEqual(c["proposes"], 1)
+    self.assertEqual(c["accepted"], 5)
+    self.assertEqual(c["replays"], 0)
+    self.assertAlmostEqual(c["cost"], (n - 5) + 1.0 + 0.05 * 4)
+
+    preds[7] = 7
+    c2 = Counter()
+    record_rollout(c2, item, probs, preds, 0.5, 5, 5, 0.05)
+    self.assertEqual(c2["tokens"], n)
+    self.assertEqual(c2["proposed"], 6)
+    self.assertEqual(c2["replays"], 1)
+    self.assertAlmostEqual(c2["cost"], (n - 5) + 1.0 + 0.05 * 5 + 1.0)
 
 if __name__ == "__main__":
   torch.set_num_threads(1)

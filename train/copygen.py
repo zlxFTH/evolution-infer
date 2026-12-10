@@ -1,154 +1,237 @@
-import argparse
+from collections import Counter
 import math
-from pathlib import Path
-import random
 
 import torch
-import torch.nn.functional as F
+from torch.utils.data import Dataset
 
-from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH, SuffixMatcher
-from evo_infer.copygen.heads import DEFAULT_DROPOUT
-from evo_infer.copygen.matcher import MAX_CANDIDATES
-from .utils.common import (
-  ROOT, SEED, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
+from evo_infer.copygen import SuffixMatcher
+from train.utils.features import row_turns
+
+THRESHOLDS = (
+  0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98,
 )
 
-def training_example(row):
-  turns = row["turns"] if "turns" in row else [row]
-  if not turns:
-    return None
-  prompt = turns[0]["prompt_ids"]
-  matcher = SuffixMatcher(prompt, 0)
-  matched, lengths, gen_mask = [], [], []
-  for j, turn in enumerate(turns):
-    if j:
-      for tok in turn["prompt_ids"]:
-        matcher.append(tok, 0)
-      n = len(turn["prompt_ids"])
-      matched.extend([0] * n)
-      lengths.extend([0] * n)
-      gen_mask.extend([False] * n)
-    for seg, key in ((1, "cot_ids"), (2, "output_ids")):
-      target = turn[key]
-      for i, tok in enumerate(target):
+def _match_len(tokens, s, gen, i, limit):
+  k = 0
+  while k < limit and tokens[s + k] == gen[i + k]:
+    k += 1
+  return k
+
+def copygen_labels(row, max_cands, min_copy):
+  matcher = SuffixMatcher(())
+  h_idx, matched, best_lens, first_lens, avails, rem_lens = (
+    [], [], [], [], [], [],
+  )
+  for turn in row_turns(row):
+    matcher.add_context(turn["prompt_ids"])
+    gen = turn["cot_ids"] + turn["output_ids"]
+    n   = len(gen)
+    for i, tok in enumerate(gen):
+      pos = len(matcher.tokens)
+      if pos > 0:
+        rem   = n - i
+        cands = matcher.candidates(max_cands)
+        best  = 0
+        first, avail = 0, 0
+        for s in cands:
+          k = _match_len(matcher.tokens, s, gen, i, min(pos - s, rem))
+          if k > best:
+            best = k
+          if not avail and matcher.tokens[s] == tok and pos - s >= min_copy:
+            avail = pos - s
+            first = k
+        h_idx.append(pos - 1)
         matched.append(matcher.longest)
-        best = 0
-        for s in matcher.candidates(MAX_CANDIDATES):
-          limit = min(matcher.seg_ends[matcher.segs[s]] - s, len(target) - i)
-          k = 0
-          while k < limit and matcher.tokens[s + k] == target[i + k]:
-            k += 1
-          best = max(best, k)
-        lengths.append(best)
-        gen_mask.append(True)
-        matcher.append(tok, seg)
-  if not any(gen_mask[max(1 - len(prompt), 0):]):
+        best_lens.append(best)
+        first_lens.append(first)
+        avails.append(avail)
+        rem_lens.append(rem)
+      matcher.append(tok)
+  if not h_idx:
     return None
-  return matcher.tokens[:-1], len(prompt), matched, lengths, gen_mask
+  return {
+    "h_idx":      h_idx,
+    "matched":    matched,
+    "best_lens":  best_lens,
+    "first_lens": first_lens,
+    "avails":     avails,
+    "rem_lens":   rem_lens,
+  }
 
-def train_loss(backbone, heads, example, device="cuda"):
-  ids, p_len, matched, lengths, gen_mask = example
-  tokens = torch.tensor(ids, dtype=torch.long, device=device)
-  with torch.no_grad():
-    hidden, _ = prefill_hidden(backbone, tokens)
-  start, skip = max(p_len - 1, 0), max(1 - p_len, 0)
-  n = max(0, min(len(ids) - start, len(hidden) - start, len(gen_mask) - skip))
-  sl = slice(skip, skip + n)
-  mask = torch.tensor(gen_mask[sl], device=device, dtype=torch.bool)
-  m = torch.tensor(matched[sl], device=device, dtype=torch.long)[mask]
-  l = torch.tensor(lengths[sl], device=device, dtype=torch.long)[mask]
-  feat = heads.features(hidden[start : start + n][mask], m)
-  copy = (m >= MIN_MATCH) & (l >= MIN_COPY)
-  logits = heads.trigger_head(feat).float()
-  trig = F.cross_entropy(logits, copy.long()) if len(m) else logits.sum()
-  len_loss = F.smooth_l1_loss(
-    heads.log_length(feat[copy]).squeeze(-1), l[copy].float().log(), beta=1.0,
-  ) if copy.any() else trig.new_zeros(())
-  return trig, len_loss
+class CopyGenDataset(Dataset):
+  def __init__(self, items, max_cands, min_copy):
+    self.items     = items
+    self.max_cands = max_cands
+    self.min_copy  = min_copy
 
-def load_examples(path, limit=None):
-  return [
-    ex for row in load_jsonl(path, limit)
-    if (ex := training_example(row)) is not None
-  ]
+  def __len__(self):
+    return len(self.items)
 
-@torch.inference_mode()
-def validate(backbone, heads, examples, len_weight, device="cuda"):
-  heads.eval()
-  total = sum(
-    (t + len_weight * l).item()
-    for t, l in (train_loss(backbone, heads, ex, device) for ex in examples)
-  )
-  val_loss = total / len(examples)
-  print(f"val_loss={val_loss:.6f}", flush=True)
-  return val_loss
-
-def main():
-  p = argparse.ArgumentParser()
-  p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
-  p.add_argument(
-    "--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl",
-  )
-  p.add_argument(
-    "--output", type=Path, default=ROOT / "checkpoints/copygen_code.pt",
-  )
-  p.add_argument("--validation-data", type=Path)
-  p.add_argument("--limit", type=int)
-  p.add_argument("--epochs", type=int, default=1)
-  p.add_argument("--patience", type=int, default=3)
-  p.add_argument("--grad-accum", type=int, default=16)
-  p.add_argument("--lr", type=float, default=1e-4)
-  p.add_argument("--len-weight", type=float, default=1.0)
-  args = p.parse_args()
-  assert args.patience > 0, "--patience must be positive"
-
-  examples = load_examples(args.data, args.limit)
-  assert examples, "no training examples found"
-  val = load_examples(args.validation_data) if args.validation_data else None
-  assert val is None or val, "no validation examples found"
-
-  torch.manual_seed(SEED)
-  rng = random.Random(SEED)
-  backbone = load_backbone(args.model)
-  heads = CopyGenHeads(
-    backbone.params.model.hidden_size, DEFAULT_DROPOUT,
-  ).to("cuda").train()
-  params = list(heads.parameters())
-  opt = torch.optim.AdamW(params, lr=args.lr)
-  steps = args.epochs * math.ceil(len(examples) / args.grad_accum)
-  sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
-  step, stale, best = 0, 0, math.inf
-  for epoch in range(args.epochs):
-    heads.train()
-    rng.shuffle(examples)
-    for i in range(0, len(examples), args.grad_accum):
-      batch = examples[i : i + args.grad_accum]
-      opt.zero_grad(set_to_none=True)
-      losses = torch.zeros(2, device="cuda")
-      for ex in batch:
-        trig, length = train_loss(backbone, heads, ex)
-        ((trig + args.len_weight * length) / len(batch)).backward()
-        losses += torch.stack((trig.detach(), length.detach()))
-      torch.nn.utils.clip_grad_norm_(params, 1.0)
-      opt.step()
-      sched.step()
-      step += 1
-      t, l = (losses / len(batch)).tolist()
-      print(f"step {step}/{steps} trigger={t:.4f} length={l:.4f}", flush=True)
-      if val is None and (step == 1 or step % 10 == 0 or step == steps):
-        save_checkpoint(heads, args.output)
-    if val is None:
-      continue
-    print(f"epoch {epoch + 1}/{args.epochs}", flush=True)
-    val_loss = validate(backbone, heads, val, args.len_weight)
-    if val_loss < best:
-      best, stale = val_loss, 0
-      save_checkpoint(heads, args.output)
+  def __getitem__(self, idx):
+    row, source = self.items[idx]
+    item        = copygen_labels(row, self.max_cands, self.min_copy)
+    if item is None:
+      return None
+    if isinstance(source, tuple):
+      kind, path = source
+      raw = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+      h   = raw[-1] if kind == "layer63" else raw
     else:
-      stale += 1
-      if stale >= args.patience:
-        print(f"early stop: best val_loss={best:.6f}", flush=True)
-        break
+      kind = "final"
+      h    = (
+        source if torch.is_tensor(source)
+        else torch.load(
+          source, map_location="cpu", weights_only=True, mmap=True,
+        )
+      )
+    item["hidden"] = h[item["h_idx"]].clone()
+    item["kind"]   = kind
+    return item
 
-if __name__ == "__main__":
-  main()
+def copygen_loss(heads, hidden, item):
+  dev = hidden.device
+  m   = torch.tensor(item["matched"], dtype=torch.long, device=dev)
+  l   = torch.tensor(item["best_lens"], dtype=torch.long, device=dev)
+  return heads.loss(hidden, m, l)
+
+@torch.no_grad()
+def predict_item(heads, hidden, item):
+  dev = hidden.device
+  m   = torch.tensor(item["matched"], dtype=torch.long, device=dev)
+  trig_logits, log_len = heads(hidden, m)
+  probs = torch.softmax(trig_logits.float(), dim=-1)[:, 1].tolist()
+  max_log = math.log(max(item["rem_lens"]))
+  raw_l   = log_len.squeeze(-1).float().clamp(max=max_log).exp().floor().long()
+  preds = raw_l.clamp_min(1).tolist()
+  return probs, preds
+
+def record_rollout(
+  counts, item, probs, preds, th, min_match, min_copy, cost_ratio,
+):
+  matched    = item["matched"]
+  first_lens = item["first_lens"]
+  avails     = item["avails"]
+  rem_lens   = item["rem_lens"]
+  n, i       = len(matched), 0
+
+  while i < n:
+    if (
+      matched[i] >= min_match and first_lens[i] > 0
+      and probs[i] >= th and preds[i] >= min_copy
+    ):
+      k = min(preds[i], avails[i], rem_lens[i])
+      if k >= min_copy:
+        acc      = min(k, first_lens[i])
+        replayed = int(acc < k)
+        counts["tokens"]   += acc
+        counts["cost"]     += 1.0 + cost_ratio * (k - 1) + replayed
+        counts["proposes"] += 1
+        counts["proposed"] += k
+        counts["accepted"] += acc
+        counts["replays"]  += replayed
+        i += acc
+        continue
+    counts["tokens"] += 1
+    counts["cost"]   += 1.0
+    i += 1
+
+def record_heads(counts, item, probs, preds, th, min_match, min_copy):
+  for m, bl, p, pl in zip(item["matched"], item["best_lens"], probs, preds):
+    if m < min_match:
+      continue
+    is_pos = bl >= min_copy
+    trig   = p >= th
+    counts["m_n"]    += 1
+    counts["n_pos"]  += int(is_pos)
+    counts["n_neg"]  += int(not is_pos)
+    counts["trig_n"] += int(trig)
+    counts["tp"]     += int(is_pos and trig)
+    counts["fp"]     += int(not is_pos and trig)
+    if is_pos:
+      counts["len_n"] += 1
+      counts["exact"] += int(pl == bl)
+      counts["long"]  += int(pl > bl)
+      counts["true"]  += bl
+      counts["acc"]   += min(pl, bl)
+      counts["waste"] += max(pl - bl, 0)
+      counts["miss"]  += max(bl - pl, 0)
+
+def record_length_buckets(by_len, item, preds, min_match, min_copy, bucket_fn):
+  for m, bl, pl in zip(item["matched"], item["best_lens"], preds):
+    if m < min_match or bl < min_copy:
+      continue
+    c = by_len[bucket_fn(bl)]
+    c["len_n"] += 1
+    c["exact"] += int(pl == bl)
+    c["long"]  += int(pl > bl)
+    c["true"]  += bl
+    c["acc"]   += min(pl, bl)
+    c["waste"] += max(pl - bl, 0)
+    c["miss"]  += max(bl - pl, 0)
+
+def summarize_copygen(c):
+  cost     = max(c["cost"], 1e-6)
+  proposes = max(c["proposes"], 1)
+  n_pos    = max(c["n_pos"], 1)
+  n_neg    = max(c["n_neg"], 1)
+  trig_n   = max(c["trig_n"], 1)
+  len_n    = max(c["len_n"], 1)
+  out      = {
+    "tokens":      int(c["tokens"]),
+    "speedup":     c["tokens"] / cost,
+    "proposes":    int(c["proposes"]),
+    "accept_len":  c["accepted"] / proposes if c["proposes"] else 0.0,
+    "propose_len": c["proposed"] / proposes if c["proposes"] else 0.0,
+    "replay_rate": c["replays"] / proposes if c["proposes"] else 0.0,
+    "m_n":         int(c["m_n"]),
+    "n_pos":       int(c["n_pos"]),
+    "tpr":         c["tp"] / n_pos,
+    "fpr":         c["fp"] / n_neg,
+    "prec":        c["tp"] / trig_n if c["trig_n"] else 0.0,
+    "len_n":       int(c["len_n"]),
+    "exact":       c["exact"] / len_n,
+    "long":        c["long"] / len_n,
+    "acc":         c["acc"] / len_n,
+    "true":        c["true"] / len_n,
+    "waste":       c["waste"] / len_n,
+    "miss":        c["miss"] / len_n,
+    "mae":         (c["waste"] + c["miss"]) / len_n,
+  }
+  if "rows" in c and c["rows"]:
+    rows             = c["rows"]
+    out["loss"]      = c["loss"] / rows
+    out["trig_loss"] = c["trig_loss"] / rows
+    out["len_loss"]  = c["len_loss"] / rows
+  return out
+
+def summarize_len_bucket(c, cost_ratio):
+  n    = max(c["len_n"], 1)
+  cost = n + cost_ratio * (c["acc"] + c["waste"] - n)
+  return {
+    "n":       int(c["len_n"]),
+    "exact":   c["exact"] / n,
+    "long":    c["long"] / n,
+    "acc":     c["acc"] / n,
+    "true":    c["true"] / n,
+    "waste":   c["waste"] / n,
+    "miss":    c["miss"] / n,
+    "mae":     (c["waste"] + c["miss"]) / n,
+    "speedup": c["acc"] / cost,
+  }
+
+def format_row(label, s):
+  line = (
+    f"{label:<18s} sp={s['speedup']:5.2f}x prop={s['proposes']:5d} "
+    f"acc={s['accept_len']:4.1f}/{s['propose_len']:<4.1f} "
+    f"rep={s['replay_rate']:.2f} tpr={s['tpr']:.3f} fpr={s['fpr']:.3f} "
+    f"mae={s['mae']:4.1f}"
+  )
+  return f"{line} loss={s['loss']:.4f}" if "loss" in s else line
+
+def format_len_row(label, s):
+  return (
+    f"{label:<10s} n={s['n']:5d} exact={s['exact']:.3f} "
+    f"long={s['long']:.3f} acc={s['acc']:5.1f}/{s['true']:<5.1f} "
+    f"waste={s['waste']:5.1f} miss={s['miss']:5.1f} "
+    f"mae={s['mae']:5.1f} sp={s['speedup']:5.2f}x"
+  )

@@ -11,18 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.l_locator import LLocator
-from evo_infer.r_locator import RLocator
-from evo_infer.copygen import (
-  MIN_COPY, MIN_MATCH, CopyGenHeads, CopyGenSession, SuffixMatcher,
-)
-from evo_infer.copygen.matcher import MAX_CANDIDATES
+from evo_infer.copygen import CopyGenHeads, CopyGenSession, SuffixMatcher
 from evo_infer.engine.engine import LLMEngine
+from evo_infer.l_locator import LLocator
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
-  Cache, LLocator as LParams, Model, Params, Runtime, Scheduler, Spec,
+  Cache, CopyGen as CGParams, LLocator as LParams, Model, Params, Runtime,
+  Scheduler, Spec,
 )
-from train.copygen import training_example
+from evo_infer.r_locator import RLocator
+from train.copygen import copygen_labels
 
 def model_cfg():
   return Model(
@@ -33,7 +31,9 @@ def model_cfg():
   )
 
 class FixedHeads(nn.Module):
-  need_final_hidden = True
+  def __init__(self, params):
+    super().__init__()
+    self.params = params
 
   def features(self, hidden, match_len):
     return hidden
@@ -44,14 +44,11 @@ class FixedHeads(nn.Module):
   def log_length(self, feat):
     return torch.tensor(1000.0)
 
-  def new_session(self, prompt_ids, cot_end_ids, trigger_threshold):
-    return CopyGenSession(self, prompt_ids, cot_end_ids, trigger_threshold)
-
 class CopyGenRefactorTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(23)
     self.model_cfg = model_cfg()
-    self.model = Qwen(self.params()).eval()
+    self.model     = Qwen(self.params()).eval()
 
   def params(self):
     return Params(
@@ -67,45 +64,38 @@ class CopyGenRefactorTest(unittest.TestCase):
     params.spec.mode = mode
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=64),
-      patch(
-        "evo_infer.engine.engine.LLocator",
-        return_value=l_locator,
-      ),
-      patch(
-        "evo_infer.engine.engine.RLocator",
-        return_value=r_locator,
-      ),
+      patch("evo_infer.engine.engine.LLocator", return_value=l_locator),
+      patch("evo_infer.engine.engine.RLocator", return_value=r_locator),
     ):
       return LLMEngine(self.model, params)
 
   def test_copy_gen_heads_shapes(self):
-    heads = CopyGenHeads(self.model_cfg.hidden_size, 0.1)
+    heads  = CopyGenHeads(self.params())
     hidden = torch.randn(3, self.model_cfg.hidden_size)
     trigger, length = heads(hidden, torch.tensor([5, 6, 7]))
     self.assertEqual(trigger.shape, (3, 2))
     self.assertEqual(length.shape, (3, 1))
 
   def test_copygen_matches_ar(self):
-    prompts = [[1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 9], [5, 6, 7]]
-    count = 12
+    prompts  = [[1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 9], [5, 6, 7]]
+    count    = 12
     expected = self.engine().generate(prompts, count)
+    params   = self.params()
+    params.spec.mode = "copygen"
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=64),
       patch(
         "evo_infer.engine.engine.CopyGenHeads",
-        return_value=FixedHeads(),
+        return_value=FixedHeads(params),
       ),
     ):
-      params = self.params()
-      params.spec.mode = "copygen"
-      engine = LLMEngine(self.model, params)
-      actual = engine.generate(prompts, count)
+      actual = LLMEngine(self.model, params).generate(prompts, count)
     self.assertEqual(actual, expected)
 
   def test_copy_locator_matches_ar(self):
-    prompts = [[1] * 12 + [2, 3], [4, 5, 6]]
-    count = 12
-    expected = self.engine().generate(prompts, count)
+    prompts    = [[1] * 12 + [2, 3], [4, 5, 6]]
+    count      = 12
+    expected   = self.engine().generate(prompts, count)
     loc_params = Params(
       model=self.model_cfg,
       spec=Spec(locator_dim=8, min_copy=2),
@@ -118,72 +108,54 @@ class CopyGenRefactorTest(unittest.TestCase):
     ).generate(prompts, count)
     self.assertEqual(actual, expected)
 
-  def test_suffix_matcher_segment_boundaries_and_self_copy(self):
-    matcher = SuffixMatcher([8, 1], 0)
-    matcher.add_segment([2, 3], 1)
-    self.assertEqual(matcher.lengths, {})
-    matcher.append(1, 2)
-    # Match ends at the prompt boundary.
-    self.assertEqual(matcher.candidates(MAX_CANDIDATES), [])
-    matcher.append(2, 2)
-    # [1, 2] straddles the source boundary.
-    self.assertEqual(matcher.longest, 1)
-    self.assertEqual(matcher.candidates(MAX_CANDIDATES), [3])
-    self.assertEqual(matcher.slice_draft(0, 99), [8, 1])
-    self.assertEqual(matcher.slice_draft(2, 99), [2, 3])
-
-    matcher = SuffixMatcher([7, 8, 9, 7, 8, 10], 0)
-    matcher.append(7, 1)
-    matcher.append(8, 1)
-    self.assertEqual(matcher.candidates(MAX_CANDIDATES), [2, 5])
+  def test_suffix_matcher_flat_and_self_copy(self):
+    matcher = SuffixMatcher([7, 8, 9, 7, 8, 10])
+    matcher.append(7)
+    matcher.append(8)
+    self.assertEqual(matcher.longest, 2)
+    self.assertEqual(matcher.candidates(8), [2, 5])
     self.assertEqual(matcher.candidates(1), [2])
-    matcher.append(9, 2)
-    # [7, 8, 9] straddles the target boundary.
-    self.assertEqual(matcher.longest, 1)
 
-    matcher = SuffixMatcher((), 0)
-    matcher.append(11, 2)
-    # Don't match the just-appended token against itself.
+    matcher.add_context([1, 2])
+    self.assertEqual(matcher.longest, 0)
+    self.assertEqual(matcher.lengths, {})
+
+    matcher = SuffixMatcher(())
+    matcher.append(11)
     self.assertEqual(matcher.longest, 0)
     for token in (12, 13, 11, 12):
-      matcher.append(token, 2)
-    self.assertEqual(matcher.candidates(MAX_CANDIDATES), [2])
-    self.assertEqual(matcher.slice_draft(2, 99), [13, 11, 12])
-    self.assertEqual(matcher.fallback(12, MAX_CANDIDATES), [1, 4])
+      matcher.append(token)
+    self.assertEqual(matcher.candidates(8), [2])
 
-  def test_training_example_lengths_and_trigger_labels(self):
-    pattern = [1, 2, 3, 4, 5]
-    prompt, cot, output = pattern + [6, 7, 8], pattern + [6], [7, 8]
-    ids, prompt_len, matched, lengths, gen_mask = training_example(
-      dict(prompt_ids=prompt, cot_ids=cot, output_ids=output),
+  def test_session_no_fallback_on_mismatch(self):
+    params = Params(
+      model=self.model_cfg,
+      spec=Spec(min_copy=2),
+      copygen=CGParams(min_match=2, max_candidates=8),
     )
-    self.assertEqual(gen_mask, [True] * (len(cot) + len(output)))
-    self.assertEqual(ids, prompt + cot + output[:-1])
-    self.assertEqual(prompt_len, len(prompt))
-    self.assertEqual(matched, [0, 1, 2, 3, 4, 5, 6, 1])
-    self.assertEqual(lengths, [0, 5, 4, 3, 2, 1, 2, 1])
-    self.assertEqual(
-      [m >= MIN_MATCH and n >= MIN_COPY for m, n in zip(matched, lengths)],
-      [False] * 5 + [True, True, False],
-    )
+    heads = FixedHeads(params)
+    sess  = CopyGenSession(heads, [1, 2, 3, 4, 5, 9, 8, 7])
+    h     = torch.zeros(self.model_cfg.hidden_size)
+    sess.commit([1, 2, 3, 4, 5, 9, 8, 7, 1, 2], h)
+    # Suffix [1, 2] expects next_id=3; passing 9 must NOT fallback to pos 5.
+    self.assertEqual(sess.propose(9, 10), [])
+    self.assertEqual(sess.propose(3, 10), [3, 4, 5, 9, 8, 7, 1, 2])
 
-    # Pick the best of multiple CoT starts, but never copy into output.
-    example = training_example(
-      dict(prompt_ids=[99], cot_ids=[1, 2, 1, 2, 3], output_ids=[1, 2, 3] * 2),
+  def test_copygen_labels_alignment_and_self_copy(self):
+    pat    = [1, 2, 3, 4, 5]
+    prompt = pat + [6, 7, 8, 9, 10]
+    row    = dict(
+      prompt_ids=prompt, cot_ids=pat + [6, 7, 8, 9, 10], output_ids=[11],
     )
-    self.assertEqual(example[2:4], (
-      [0, 0, 0, 1, 2, 0, 1, 2, 3, 1, 2], [0, 0, 0, 1, 0, 0, 2, 1, 0, 2, 1],
-    ))
-    # Output-to-output self-copy has only two visible source tokens at i=3.
-    example = training_example(
-      dict(prompt_ids=[9], cot_ids=[], output_ids=[1, 2] * 4),
-    )
+    item   = copygen_labels(row, max_cands=8, min_copy=5)
     self.assertEqual(
-      example[2:4], ([0, 0, 0, 1, 2, 3, 4, 5], [0, 0, 0, 2, 2, 2, 2, 1]),
+      item["h_idx"], list(range(len(prompt) - 1, len(prompt) + 10)),
     )
-    self.assertIsNone(
-      training_example(dict(prompt_ids=[1], cot_ids=[], output_ids=[])),
-    )
+    self.assertEqual(item["matched"][:6], [0, 1, 2, 3, 4, 5])
+    self.assertEqual(item["best_lens"][5], 5)
+    self.assertEqual(item["first_lens"][5], 5)
+    empty = dict(prompt_ids=[1], cot_ids=[], output_ids=[])
+    self.assertIsNone(copygen_labels(empty, 8, 5))
 
 if __name__ == "__main__":
   torch.set_num_threads(1)

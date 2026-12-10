@@ -1,55 +1,47 @@
 import math
-from collections import deque
 
 import torch
 
-from .matcher import MAX_CANDIDATES, MIN_COPY, MIN_MATCH, SuffixMatcher
+from .matcher import SuffixMatcher
 
 class CopyGenSession:
-  min_copy = MIN_COPY
-
-  def __init__(self, heads, prompt_ids, cot_end_ids, trigger_threshold):
-    self.heads = heads
-    self.prompt_len = len(prompt_ids)
-    self.matcher = SuffixMatcher(prompt_ids, 0)
-    self.ends = (
-      (cot_end_ids,) if isinstance(cot_end_ids, int) else tuple(cot_end_ids)
-    )
-    self.tail = deque(maxlen=len(self.ends))
-    self.stage = 1 if self.ends else 2
-    self.threshold = trigger_threshold
-    self.t = 0
+  def __init__(self, heads, prompt_ids):
+    self.heads       = heads
+    self.prompt_len  = len(prompt_ids)
+    self.matcher     = SuffixMatcher(prompt_ids)
+    self.t           = 0
     self.last_hidden = None
 
   def commit(self, ids, hidden):
     start = self.t
-    for tok in ids[max(0, self.prompt_len - start):]:
-      self.matcher.append(tok, self.stage)
-      if self.stage == 1:
-        self.tail.append(tok)
-        if tuple(self.tail) == self.ends:
-          self.stage = 2
-    self.t += len(ids)
+    for tok in ids[max(0, self.prompt_len - start) :]:
+      self.matcher.append(tok)
+    self.t          += len(ids)
     self.last_hidden = hidden
 
-  def propose(self, history, next_id, budget):
-    matcher = self.matcher
-    if matcher.longest < MIN_MATCH:
+  @torch.no_grad()
+  def propose(self, next_id, budget):
+    cfg      = self.heads.params.copygen
+    min_copy = self.heads.params.spec.min_copy
+    matcher  = self.matcher
+    if matcher.longest < cfg.min_match or budget < min_copy:
       return []
     starts = [
-      s for s in matcher.candidates(MAX_CANDIDATES)
-      if matcher.tokens[s] == next_id
+      s for s in matcher.candidates(cfg.max_candidates)
+      if matcher.tokens[s] == next_id and len(matcher.tokens) - s >= min_copy
     ]
-    if not starts:
-      starts = matcher.fallback(next_id, MAX_CANDIDATES)
     if not starts:
       return []
     feat = self.heads.features(self.last_hidden, matcher.longest)
     prob = torch.softmax(self.heads.trigger_head(feat).float(), -1)[..., 1]
-    if prob.item() < self.threshold:
+    if prob.item() < cfg.trigger_threshold:
       return []
     log_len = self.heads.log_length(feat).item()
-    length = budget if log_len >= math.log(budget) else max(
-      1, math.floor(math.exp(log_len)),
+    length  = (
+      budget if log_len >= math.log(budget)
+      else max(1, math.floor(math.exp(log_len)))
     )
-    return matcher.slice_draft(starts[0], min(length, budget))
+    if length < min_copy:
+      return []
+    start = starts[0]
+    return matcher.tokens[start : start + min(length, budget)]

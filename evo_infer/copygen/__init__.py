@@ -1,3 +1,3 @@
 from .heads import CopyGenHeads
-from .matcher import MAX_CANDIDATES, MIN_COPY, MIN_MATCH, SuffixMatcher
+from .matcher import SuffixMatcher
 from .session import CopyGenSession

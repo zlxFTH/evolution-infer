@@ -42,6 +42,14 @@ class Spec:
     assert isinstance(self.mode, str) and self.mode in SPEC_MODES
 
 @dataclass
+class CopyGen:
+  min_match        : int   = 5
+  max_candidates   : int   = 8
+  dropout          : float = 0.1
+  trigger_threshold: float = 0.5
+  verify_cost_ratio: float = 0.05
+
+@dataclass
 class LLocator:
   n_heads          : int   = 8
   n_kv_heads       : int   = 2
@@ -144,6 +152,7 @@ class Params:
   cache    : Cache     = field(default_factory=Cache)
   model    : Model     = field(default_factory=Model)
   spec     : Spec      = field(default_factory=Spec)
+  copygen  : CopyGen   = field(default_factory=CopyGen)
   l_locator: LLocator  = field(default_factory=LLocator)
   r_locator: RLocator  = field(default_factory=RLocator)
   dspark   : DSpark    = field(default_factory=DSpark)

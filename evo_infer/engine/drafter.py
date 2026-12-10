@@ -1,7 +1,7 @@
 import torch
 import torch.nn.functional as F
 
-from ..copygen.heads import DEFAULT_TRIGGER_THRESHOLD
+from ..copygen import CopyGenSession
 from ..dspark.scheduler import DEFAULT_VERIFY_COST_RATIO, ConfidenceScheduler
 from ..l_locator import LSession
 from ..mix import MixSession, propose_mix
@@ -21,29 +21,32 @@ def _reserve(seq, extra, budget, block_manager):
 
 class CopyGenDrafter:
   def __init__(self, heads):
-    self.heads = heads
-    self.states = {}
+    self.heads    = heads
+    self.states   = {}
+    self.min_copy = heads.params.spec.min_copy
 
   def commit(self, seq, final_hidden):
-    sid = seq.seq_id
+    sid    = seq.seq_id
     cached = seq.num_cached_tokens
-    size = len(final_hidden)
+    size   = len(final_hidden)
     if sid not in self.states:
       prompt = seq.token_ids[:seq.num_prompt_tokens]
-      self.states[sid] = self.heads.new_session(
-        prompt, (), DEFAULT_TRIGGER_THRESHOLD,
-      )
+      self.states[sid] = CopyGenSession(self.heads, prompt)
     ids = seq.token_ids[cached:cached + size]
     self.states[sid].commit(ids, final_hidden[-1])
 
   def propose(self, seqs, budget, block_manager):
     extras = {}
     for seq in seqs:
+      max_draft_len = min(
+        seq.max_gen_tokens - seq.num_gen_tokens - 1, budget,
+      )
+      if max_draft_len + 1 < self.min_copy:
+        continue
       state = self.states[seq.seq_id]
-      last = seq.token_ids[-1]
-      limit = min(seq.max_gen_tokens - seq.num_gen_tokens, budget + 1)
-      draft = state.propose(seq.token_ids[:-1], last, limit)
-      if len(draft) >= state.min_copy and draft[0] == last:
+      last  = seq.token_ids[-1]
+      draft = state.propose(last, max_draft_len + 1)
+      if len(draft) >= self.min_copy and draft[0] == last:
         extra, budget = _reserve(
           seq, list(draft[1:]), budget, block_manager,
         )

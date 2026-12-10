@@ -3,7 +3,6 @@ import torch
 from ..cache.cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..copygen import CopyGenHeads
-from ..copygen.heads import DEFAULT_DROPOUT
 from ..dspark import DSparkModel
 from ..l_locator import LLocator
 from ..mix import Mix
@@ -50,8 +49,7 @@ class LLMEngine:
     )
     self.copy_drafter = None
     if self.copy_mode == 'copygen':
-      dim = self.params.model.hidden_size
-      heads = CopyGenHeads(dim, DEFAULT_DROPOUT)
+      heads = CopyGenHeads(self.params)
       if spec.copygen_ckpt is not None:
         heads = _load_state(heads, spec.copygen_ckpt, device, dtype)
       else:
