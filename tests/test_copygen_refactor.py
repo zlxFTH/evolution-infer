@@ -11,9 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.l_locator import (
-  COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
-)
+from evo_infer.l_locator import LLocator
 from evo_infer.r_locator import RLocator
 from evo_infer.copygen import (
   MIN_COPY, MIN_MATCH, CopyGenHeads, CopyGenSession, SuffixMatcher,
@@ -21,7 +19,9 @@ from evo_infer.copygen import (
 from evo_infer.copygen.matcher import MAX_CANDIDATES
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.model.qwen import Qwen
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
+from evo_infer.params import (
+  Cache, LLocator as LParams, Model, Params, Runtime, Scheduler, Spec,
+)
 from train.copygen import training_example
 
 def model_cfg():
@@ -68,7 +68,7 @@ class CopyGenRefactorTest(unittest.TestCase):
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=64),
       patch(
-        "evo_infer.engine.engine.build_l_locator",
+        "evo_infer.engine.engine.LLocator",
         return_value=l_locator,
       ),
       patch(
@@ -106,14 +106,13 @@ class CopyGenRefactorTest(unittest.TestCase):
     prompts = [[1] * 12 + [2, 3], [4, 5, 6]]
     count = 12
     expected = self.engine().generate(prompts, count)
-    l_locator = build_l_locator(
-      "attn", d_model=self.model_cfg.hidden_size, d=8, min_copy=2,
-      coarse_window=2, right_window=RIGHT_WINDOW, top_m=TOP_M,
-      n_heads=N_HEADS,
-    ).eval()
-    r_locator = RLocator(Params(
-      model=self.model_cfg, spec=Spec(locator_dim=8, min_copy=2),
-    )).eval()
+    loc_params = Params(
+      model=self.model_cfg,
+      spec=Spec(locator_dim=8, min_copy=2),
+      l_locator=LParams(n_heads=4, n_kv_heads=2),
+    )
+    l_locator = LLocator(loc_params).eval()
+    r_locator = RLocator(loc_params).eval()
     actual = self.engine(
       "copy_locator", l_locator, r_locator,
     ).generate(prompts, count)

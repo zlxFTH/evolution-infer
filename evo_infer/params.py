@@ -27,7 +27,6 @@ SPEC_MODES = (
 @dataclass
 class Spec:
   mode         : str             = 'none'
-  l_backend    : str             = 'attn'
   locator_dim  : int             = 512
   min_copy     : int             = 5
   hidden_layers: tuple[int, ...] = (3, 19, 47, 63)
@@ -41,6 +40,17 @@ class Spec:
 
   def __post_init__(self):
     assert isinstance(self.mode, str) and self.mode in SPEC_MODES
+
+@dataclass
+class LLocator:
+  n_heads          : int   = 8
+  n_kv_heads       : int   = 2
+  n_layers         : int   = 2
+  right_window     : int   = 64
+  start_threshold  : float = 0.5
+  verify_cost_ratio: float = 0.05
+  replay_cost      : float = 1.0
+  label_batch_size : int   = 16
 
 @dataclass
 class RLocator:
@@ -64,9 +74,6 @@ class DSpark:
 
 @dataclass
 class Mix:
-  coarse_window    : int   = 5
-  right_window     : int   = 512
-  top_m            : int   = 16
   top_r            : int   = 4
   scan_chunk       : int   = 64
   early_stop_eps   : float = 1e-3
@@ -137,6 +144,7 @@ class Params:
   cache    : Cache     = field(default_factory=Cache)
   model    : Model     = field(default_factory=Model)
   spec     : Spec      = field(default_factory=Spec)
+  l_locator: LLocator  = field(default_factory=LLocator)
   r_locator: RLocator  = field(default_factory=RLocator)
   dspark   : DSpark    = field(default_factory=DSpark)
   mix      : Mix       = field(default_factory=Mix)

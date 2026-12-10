@@ -3,6 +3,7 @@ import torch.nn.functional as F
 
 from ..copygen.heads import DEFAULT_TRIGGER_THRESHOLD
 from ..dspark.scheduler import DEFAULT_VERIFY_COST_RATIO, ConfidenceScheduler
+from ..l_locator import LSession
 from ..mix import MixSession, propose_mix
 from ..ngram import NGram
 from ..r_locator import RSession
@@ -63,7 +64,7 @@ class CopyLocatorDrafter:
     self.r_locator = r_locator
     self.l_states = {}
     self.r_states = {}
-    self.min_copy = l_locator.min_copy
+    self.min_copy = l_locator.params.spec.min_copy
 
   def commit(self, seq, selected, start, end):
     sid = seq.seq_id
@@ -71,8 +72,8 @@ class CopyLocatorDrafter:
     size = end - start
     if sid not in self.l_states:
       prompt = seq.token_ids[:seq.num_prompt_tokens]
-      self.l_states[sid] = self.l_locator.new_session(
-        prompt, seq.max_gen_tokens, None,
+      self.l_states[sid] = LSession(
+        self.l_locator, prompt, seq.max_gen_tokens,
       )
     if sid not in self.r_states:
       prompt = seq.token_ids[:seq.num_prompt_tokens]

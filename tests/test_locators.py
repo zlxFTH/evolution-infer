@@ -12,15 +12,14 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.engine.drafter import CopyLocatorDrafter
-from evo_infer.l_locator import (
-  COARSE_WINDOW, DEFAULT_L_BACKEND, L_BACKENDS, LLocator,
-  N_HEADS, RIGHT_WINDOW, TOP_M, AttnLLocator, build_l_locator,
+from evo_infer.l_locator import LLocator, LSession
+from evo_infer.params import (
+  LLocator as LParams, Model, Params, RLocator as RParams, Spec,
 )
-from evo_infer.l_locator.training import Labels
-from evo_infer.params import Model, Params, RLocator as RParams, Spec
 from evo_infer.r_locator import RLocator, RSession
 from evo_infer.utils.encoder import FeatureEncoder
 from evo_infer.utils.gdn import GDN
+from evo_infer.utils.index import build_candidates
 from train.r_locator import train as train_r
 
 HIDDEN_LAYERS = Spec().hidden_layers
@@ -30,11 +29,15 @@ DIMS = {"d_model": 32, "d": 16}
 PATTERN = list(range(1, MIN_COPY + 1))
 
 def make_l(**overrides):
-  kw = dict(
-    d_model=32, d=16, min_copy=MIN_COPY, coarse_window=COARSE_WINDOW,
-    right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
-  ) | overrides
-  return build_l_locator("attn", **kw)
+  d_model = overrides.pop("d_model", 32)
+  d = overrides.pop("d", 16)
+  min_copy = overrides.pop("min_copy", MIN_COPY)
+  params = Params(
+    model=Model(hidden_size=d_model),
+    spec=Spec(locator_dim=d, min_copy=min_copy),
+    l_locator=LParams(**overrides),
+  )
+  return LLocator(params)
 
 def make_r(**overrides):
   d_model = overrides.pop("d_model", 32)
@@ -66,56 +69,59 @@ class LLocatorTest(unittest.TestCase):
     for name, param in locator.query_encoder.named_parameters():
       self.assertNotEqual(param.data_ptr(), params[name].data_ptr(), name)
 
-  def test_project_qkv_rotates_by_position(self):
+  def test_project_kv_rotates_by_position(self):
     locator = make_l()
+    cfg = locator.params.l_locator
     x = torch.randn(7, DIMS["d"])
-    shape = (7, locator.n_heads, locator.d // locator.n_heads)
-    q, k, v = locator.project_qkv(x, 3)
-    self.assertEqual(q.shape, shape)
+    shape = (7, cfg.n_kv_heads, DIMS["d"] // cfg.n_heads)
+    k, v = locator.project_kv(x, 3)
     self.assertEqual(k.shape, shape)
     self.assertEqual(v.shape, shape)
-    q0, k0, _ = locator.project_qkv(x, 0)
-    self.assertFalse(torch.allclose(q, q0))
+    k0, v0 = locator.project_kv(x, 0)
     self.assertFalse(torch.allclose(k, k0))
+    torch.testing.assert_close(v, v0)
 
-  def test_forward_start_masks_invalid_candidates(self):
-    locator = make_l()
-    x = torch.randn(12, DIMS["d"])
-    q = torch.randn(1, DIMS["d"])
-    t = x.new_tensor([12], dtype=torch.long)
-    positions = x.new_tensor([[0, 2, -1]], dtype=torch.long)
-    overlaps = x.new_tensor([[0, 1, 0]], dtype=torch.long)
-    coarse, fine = locator.forward_start(
-      x, t, positions, overlaps, None, q, torch.tensor([1]),
+  def test_causal_prefix_invariance(self):
+    locator = make_l().eval()
+    prompt = PATTERN * 4
+    tokens = prompt + PATTERN + [9, 8, 7]
+    t = len(prompt)
+    labels = [(t, len(tokens), 1)]
+    cands = build_candidates(
+      tokens, len(prompt), labels, MIN_COPY,
+      locator.params.l_locator.right_window,
     )
-    self.assertEqual(coarse.shape, (1, 3))
-    self.assertEqual(fine.shape, (1, 3))
-    self.assertEqual(coarse[0, 2].item(), -torch.inf)
-    self.assertTrue(fine[0, 1].isfinite())
-    empty, _ = locator.forward_start(
-      x, t, positions[:, :0], overlaps[:, :0], None, q, None,
-    )
-    self.assertEqual(empty.shape, (1, 0))
-
-  def test_locate_threshold_and_candidates(self):
-    locator = make_l()
-    x = torch.randn(12, DIMS["d"])
+    x = torch.randn(len(tokens), DIMS["d"], requires_grad=True)
     q = torch.randn(1, DIMS["d"])
-    candidates = [(0, 0), (2, 1), (5, 0)]
-    self.assertIsNone(locator.locate(x, [], None, q, None, None))
-    self.assertIsNone(locator.locate(x, candidates, None, q, None, 1.01))
-    with patch.object(locator, "choose_start", return_value=0):
-      self.assertIsNone(locator.locate(x, candidates, None, q, None, None))
-    with patch.object(locator, "choose_start", return_value=2):
-      found = locator.locate(x, candidates, None, q, None, None)
-    self.assertIn(found, [pos for pos, _ in candidates])
+    loss = sum(locator.loss(x, labels, q, cands).values())
+    prefix = sum(locator.loss(x[:t], labels, q, cands).values())
+    torch.testing.assert_close(prefix, loss)
+    loss.backward()
+    self.assertEqual(x.grad[t:].abs().sum().item(), 0.)
+    self.assertGreater(x.grad[:t].abs().sum().item(), 0.)
 
-  def test_choose_start_uses_threshold(self):
-    locator = make_l()
-    overlaps = torch.tensor([0, 0])
-    logits = torch.tensor([-0.2, 0.2])
-    self.assertEqual(locator.choose_start(logits, overlaps, None), 2)
-    self.assertEqual(locator.choose_start(logits, overlaps, 0.6), 0)
+  def test_locate_and_locate_topk(self):
+    locator = make_l(start_threshold=0.5).eval()
+    x = torch.randn(16, DIMS["d"])
+    k, v = locator.project_kv(x, 0)
+    q = torch.randn(1, DIMS["d"])
+    cands = [(0, 0), (2, 1), (5, 0), (8, 2)]
+    self.assertIsNone(locator.locate(k, v, 16, [], q))
+    self.assertEqual(locator.locate_topk(k, v, 16, [], q, 4, 0.5), (0.0, []))
+
+    fixed = torch.tensor([-1.0, 2.5, 0.8, 1.5])
+    with patch.object(
+      locator, "forward_scores", return_value=fixed,
+    ):
+      self.assertEqual(locator.locate(k, v, 16, cands, q), 2)
+      p_copy, top = locator.locate_topk(k, v, 16, cands, q, 2, 0.5)
+      self.assertAlmostEqual(p_copy, torch.sigmoid(torch.tensor(2.5)).item())
+      self.assertEqual([pos for pos, _ in top], [2, 8])
+      self.assertEqual(
+        locator.locate_topk(k, v, 16, cands, q, 4, 0.99), (0.0, []),
+      )
+      locator.params.l_locator.start_threshold = 0.99
+      self.assertIsNone(locator.locate(k, v, 16, cands, q))
 
   def test_session_commit_and_locate(self):
     locator = make_l().eval()
@@ -123,51 +129,47 @@ class LLocatorTest(unittest.TestCase):
     extra = PATTERN + [9]
     tokens = prompt + extra
     hidden = hidden_states(len(tokens))
-    session = locator.new_session(prompt, len(extra) + 1, None)
+    session = LSession(locator, prompt, len(extra) + 1)
     for end in (len(prompt), len(tokens)):
       start = session.t
       session.commit(tokens[start:end], [h[start:end] for h in hidden])
     self.assertEqual(session.t, len(tokens))
     x = locator.encode_src(hidden)
-    torch.testing.assert_close(session.x[:len(tokens)], x)
+    k, v = locator.project_kv(x, 0)
     q = locator.encode_query([h[-1:] for h in hidden])
-    torch.testing.assert_close(session.last_q, q)
-    q_rot, k_rot, v = locator.project_qkv(x, 0)
-    torch.testing.assert_close(session.q_rot[:len(tokens)], q_rot)
-    torch.testing.assert_close(session.k_rot[:len(tokens)], k_rot)
+    torch.testing.assert_close(session.k[:len(tokens)], k)
     torch.testing.assert_close(session.v[:len(tokens)], v)
-    candidates = session.index.candidates(tokens[-2])
-    self.assertTrue(candidates)
-    expected = locator.locate(
-      session.x[:len(tokens)], candidates, None, session.last_q, None, None,
-    )
+    torch.testing.assert_close(session.last_q, q)
+    cands = session.index.candidates(tokens[-2])
+    self.assertTrue(cands)
+    expected = locator.locate(k, v, len(tokens), cands, q)
     self.assertEqual(session.locate(tokens[-2]), expected)
     self.assertIsNone(session.locate(99))
 
-  def test_loss_backward_reaches_both_encoders(self):
+  def test_loss_backward_reaches_all_params(self):
     locator = make_l()
-    prompt = PATTERN * 4
+    prompt = PATTERN * 3 + [1, 9, 9, 9, 9]
     tokens = prompt + PATTERN + [9]
     t = len(prompt)
-    labels = [(t, 0, MIN_COPY), (t + 1, -1, -1)]
+    labels = [(t, len(tokens), 1), (t + 1, len(tokens), 0)]
+    cands = build_candidates(
+      tokens, len(prompt), labels, MIN_COPY,
+      locator.params.l_locator.right_window,
+    )
     hidden = hidden_states(len(tokens) - 1)
     x = locator.encode_src(hidden)
     idx = [y[0] - 1 for y in labels]
     q = locator.encode_query([h[idx] for h in hidden])
-    losses = locator.loss(x, tokens, t, labels, q, None)
-    self.assertCountEqual(losses, ("coarse", "start"))
+    losses = locator.loss(x, labels, q, cands)
+    self.assertCountEqual(losses, ("val", "ptr"))
     for loss in losses.values():
       self.assertTrue(loss.isfinite())
       self.assertGreater(loss.item(), 0.)
     sum(losses.values()).backward()
     for name, param in locator.named_parameters():
-      if param.grad is not None:
-        self.assertTrue(param.grad.isfinite().all(), name)
-    for name, param in locator.named_parameters():
-      if name.startswith(("src_encoder.projs.", "query_encoder.projs.")):
-        self.assertGreater(param.grad.abs().sum().item(), 0., name)
-    norm = locator.query_encoder.out_norm.weight.grad
-    self.assertGreater(norm.abs().sum().item(), 0.)
+      self.assertIsNotNone(param.grad, name)
+      self.assertTrue(param.grad.isfinite().all(), name)
+      self.assertGreater(param.grad.abs().sum().item(), 0., name)
 
 class RLocatorTest(unittest.TestCase):
   def setUp(self):
@@ -234,7 +236,9 @@ class RLocatorTest(unittest.TestCase):
       state["start"] += n
       return vals.reshape(*feat.shape[:-1], 1)
 
-    with patch.object(locator.stop_head, "forward", side_effect=sharp):
+    with patch.object(
+      locator.stop_head, "forward", side_effect=sharp,
+    ):
       self.assertEqual(locator.locate(x, 0, q), peak)
     self.assertLess(state["start"], len(x))
 
@@ -298,14 +302,6 @@ class RLocatorTest(unittest.TestCase):
     torch.testing.assert_close(conv_state, conv)
     torch.testing.assert_close(recur_state, recur, atol=1e-4, rtol=1e-4)
 
-class BackendRegistryTest(unittest.TestCase):
-  def test_defaults_and_registry(self):
-    self.assertEqual(L_BACKENDS, {"attn": AttnLLocator})
-    self.assertEqual(DEFAULT_L_BACKEND, "attn")
-    self.assertIsInstance(make_l(), L_BACKENDS[DEFAULT_L_BACKEND])
-    with self.assertRaises(AssertionError):
-      build_l_locator("missing")
-
 class TinyRLocator(nn.Module):
   def __init__(self, d_model=32, d=16, min_copy=MIN_COPY):
     super().__init__()
@@ -331,10 +327,11 @@ class TinyRLocator(nn.Module):
 
   def loss(self, x, labels, q):
     assert q is not None
-    b = Labels(x, labels)
+    l = x.new_tensor([start for _, start, _ in labels], dtype=torch.long)
+    r = x.new_tensor([end for _, _, end in labels], dtype=torch.long)
     scores = self.prepare_eval(x)
-    picked = scores.gather(0, (b.r - 1).clamp_min(0))
-    target = (b.r - b.l).to(picked.dtype)
+    picked = scores.gather(0, (r - 1).clamp_min(0))
+    target = (r - l).to(picked.dtype)
     return F.smooth_l1_loss(picked, target)
 
 class DecoupledRBackendTest(unittest.TestCase):

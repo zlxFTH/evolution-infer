@@ -5,9 +5,7 @@ from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..copygen import CopyGenHeads
 from ..copygen.heads import DEFAULT_DROPOUT
 from ..dspark import DSparkModel
-from ..l_locator import (
-  COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
-)
+from ..l_locator import LLocator
 from ..mix import Mix
 from ..params import SPEC_MODES
 from ..r_locator import RLocator
@@ -60,12 +58,7 @@ class LLMEngine:
         heads = heads.to(device=device, dtype=dtype).eval()
       self.copy_drafter = CopyGenDrafter(heads)
     elif self.copy_mode == 'copy_locator':
-      dim = self.params.model.hidden_size
-      l_locator = build_l_locator(
-        spec.l_backend, d_model=dim, d=spec.locator_dim,
-        min_copy=spec.min_copy, coarse_window=COARSE_WINDOW,
-        right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
-      )
+      l_locator = LLocator(self.params)
       r_locator = RLocator(self.params)
       if spec.l_ckpt is not None:
         l_locator = _load_state(l_locator, spec.l_ckpt, device, dtype)
@@ -95,7 +88,6 @@ class LLMEngine:
       )
     self.mix_drafter = None
     if self.mode == 'mix':
-      assert self.params.dspark.draft_dim == spec.locator_dim
       mix_mod = Mix(self.params)
       if spec.mix_ckpt is not None:
         mix_mod = _load_state(mix_mod, spec.mix_ckpt, device, dtype)

@@ -15,16 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.l_locator import (
-  COARSE_WINDOW, LLocator, N_HEADS, RIGHT_WINDOW, TOP_M,
-)
-from evo_infer.l_locator.training import candidate_batch_cpu
+from evo_infer.l_locator import LLocator
 from evo_infer.r_locator import RLocator
+from evo_infer.utils.index import build_candidates
 from train.l_locator import train as train_l
 from train.r_locator import train as train_r
 from train.utils.features import token_ids
 from evo_infer.copygen import CopyGenHeads, MIN_COPY, MIN_MATCH
-from evo_infer.params import Cache, Model, Params, Runtime, Scheduler, Spec
+from evo_infer.params import (
+  Cache, LLocator as LParams, Model, Params, Runtime, Scheduler, Spec,
+)
 from train.copygen import train_loss, training_example, validate
 
 HIDDEN_LAYERS = Spec().hidden_layers
@@ -48,7 +48,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
   def setUp(self):
     torch.manual_seed(42)
     self.tokens, self.labels = train_l.l_labels(
-      LOCATOR_ROW, random.Random(17), 32, 5,
+      LOCATOR_ROW, random.Random(17), 5,
     )
     self.hidden = tuple(
       torch.randn(len(self.tokens) - 1, DIMS["d_model"])
@@ -65,27 +65,37 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertEqual(token_ids(LOCATOR_ROW), prefix + suffix)
     self.assertEqual(self.tokens, prefix + suffix)
     self.assertEqual(train_l.prompt_length(LOCATOR_ROW), 13)
-    expected = {(13 + i, i, 11) for i in range(7)}
-    expected.update({
-      (24, -1, -1), (25, -1, -1), (34, 13, 18), (39, 26, 31), (44, -1, -1),
-    })
-    self.assertEqual(len(self.labels), len(expected))
-    self.assertEqual(set(self.labels), expected)
+    pos_set = {(t, e) for t, e, tag in self.labels if tag}
+    neg_set = {(t, e) for t, e, tag in self.labels if not tag}
+    self.assertEqual(pos_set, {(13, 26), (18, 26), (34, 45), (39, 45)})
+    expected_neg = (
+      {(t, 26) for t in range(20, 24)}
+      | {(t, 45) for t in range(35, 39)}
+      | {(t, 45) for t in range(40, 44)}
+    )
+    self.assertEqual(neg_set, expected_neg)
     self.assertEqual(self.r_labels, [
       (13, 0, 11), (18, 5, 11), (34, 13, 18), (39, 26, 31),
     ])
 
+  def _make_l(self):
+    return LLocator(Params(
+      model=Model(hidden_size=8),
+      spec=Spec(locator_dim=8, min_copy=L_MIN_COPY),
+      l_locator=LParams(n_heads=4, n_kv_heads=2),
+    ))
+
   def test_l_loss_is_finite_and_backpropagates(self):
-    locator = LLocator(
-      8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
+    locator = self._make_l()
+    cands = build_candidates(
+      self.tokens, train_l.prompt_length(LOCATOR_ROW), self.labels,
+      L_MIN_COPY, locator.params.l_locator.right_window,
     )
     x = locator.encode_src(self.hidden)
     idx = [t - 1 for t, _, _ in self.labels]
     q = locator.encode_query([h[idx] for h in self.hidden])
-    losses = locator.loss(
-      x, self.tokens, train_l.prompt_length(LOCATOR_ROW), self.labels, q, None,
-    )
-    self.assertCountEqual(losses, ("coarse", "start"))
+    losses = locator.loss(x, self.labels, q, cands)
+    self.assertCountEqual(losses, ("val", "ptr"))
     for value in losses.values():
       self.assertTrue(value.isfinite())
     sum(losses.values()).backward()
@@ -127,16 +137,12 @@ class MultiTurnLocatorTest(unittest.TestCase):
     prompt_len = train_l.prompt_length(LOCATOR_ROW)
     n = len(self.labels)
     pos = self.r_labels
-    cands = candidate_batch_cpu(self.tokens, prompt_len, self.labels, 5)
+    cands = build_candidates(
+      self.tokens, prompt_len, self.labels, 5, LParams().right_window,
+    )
     for target in ("l", "r"):
       with self.subTest(target=target):
-        locator = (
-          LLocator(
-            8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
-          )
-          if target == "l"
-          else self._make_r()
-        )
+        locator = self._make_l() if target == "l" else self._make_r()
         split = deepcopy(locator)
 
         def run(model, batch_size):
@@ -147,8 +153,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
           )
           if target == "l":
             return train_l.backward_l(
-              model, x, q, self.tokens, prompt_len, self.labels, cands,
-              n, batch_size,
+              model, x, q, self.labels, cands, n, batch_size,
             )
           return train_r.backward_r(
             model, x, pos, self.n_pos, batch_size, q=q,
@@ -162,7 +167,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
 
   def test_dataset_filters_by_target(self):
     items = [(LOCATOR_ROW, self.hidden)]
-    l_item = train_l.LDataset(items, 5, 32, 7)[0]
+    l_item = train_l.LDataset(items, 5, LParams().right_window, 7)[0]
     r_item = train_r.RDataset(items, 5, 7)[0]
     self.assertIsNotNone(l_item["candidates"])
     self.assertNotIn("candidates", r_item)
@@ -181,12 +186,8 @@ class MultiTurnLocatorTest(unittest.TestCase):
       torch.save(self.hidden, path)
       cases = (
         (
-          lambda: LLocator(
-            8, 8, L_MIN_COPY, COARSE_WINDOW, RIGHT_WINDOW, TOP_M, N_HEADS,
-          ),
-          lambda loc, val: train_l.eval_l(loc, val, 32),
-          lambda loc, val: train_l.validate_l(loc, val, 32),
-          len(self.labels), "recall=",
+          self._make_l,
+          train_l.eval_l, train_l.validate_l, len(self.labels), "tpr=",
         ),
         (
           self._make_r,

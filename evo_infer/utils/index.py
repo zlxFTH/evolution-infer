@@ -1,72 +1,51 @@
 from bisect import bisect_right
 from collections import defaultdict
 
-import torch
-
-def _prompt_overlaps(ids):
-  # Z values on the reversed prompt give the initial left overlaps in O(T).
-  rev = list(reversed(ids))
-  z = [0] * len(rev)
-  lo = hi = 0
-  for i in range(1, len(rev)):
-    size = min(hi - i, z[i - lo]) if i < hi else 0
-    while i + size < len(rev) and rev[size] == rev[i + size]:
-      size += 1
-    if i + size > hi:
-      lo, hi = i, i + size
-    z[i] = size
-  return {len(rev) - i: size for i, size in enumerate(z) if size}
-
 class StartIndex:
   def __init__(self, prompt_ids, min_copy):
-    self.min_copy = min_copy
+    self.min_copy  = min_copy
+    self.tokens    = list(prompt_ids)
     self.positions = defaultdict(list)
-    for pos, token in enumerate(prompt_ids):
+    for pos, token in enumerate(self.tokens):
       self.positions[token].append(pos)
-    self.t = len(prompt_ids)
-    self.suffixes = _prompt_overlaps(prompt_ids)
+    self.t = len(self.tokens)
 
   def extend(self, tokens):
     for token in tokens:
-      positions = self.positions[token]
-      previous = self.suffixes
-      self.suffixes = {pos + 1: 1 + previous.get(pos, 0) for pos in positions}
-      positions.append(self.t)
+      self.positions[token].append(self.t)
+      self.tokens.append(token)
       self.t += 1
 
   def candidates(self, next_id):
     positions = self.positions.get(next_id, ())
-    count = bisect_right(positions, self.t - self.min_copy)
-    return [(pos, self.suffixes.get(pos, 0)) for pos in positions[:count]]
+    count     = bisect_right(positions, self.t - self.min_copy)
+    toks, t   = self.tokens, self.t
+    out       = []
+    for pos in positions[: count]:
+      ov = 0
+      while ov < pos and toks[pos - 1 - ov] == toks[t - 1 - ov]:
+        ov += 1
+      out.append((pos, ov))
+    return out
 
-def _match_length(tokens, t, pos, limit):
+def match_length(tokens, pos, t, limit):
   length = 0
   while length < limit and tokens[pos + length] == tokens[t + length]:
     length += 1
   return length
 
-def candidate_batch_cpu(tokens, prompt_len, labels, min_copy):
-  index = StartIndex(tokens[:prompt_len], min_copy)
-  rows = [None] * len(labels)
-  for i in sorted(range(len(labels)), key=lambda i: labels[i][0]):
-    t, l, r = labels[i]
-    index.extend(tokens[index.t:t])
-    candidates = index.candidates(tokens[t])
-    positions = [p for p, _ in candidates]
-    overlaps = [o for _, o in candidates]
-    limit = r - l if l >= 0 else 0
-    lengths = [
-      _match_length(tokens, t, p, min(t - p, limit)) for p in positions
+def build_candidates(tokens, prompt_len, labels, min_copy, max_len):
+  index = StartIndex(tokens[: prompt_len], min_copy)
+  rows  = [None] * len(labels)
+  for i in sorted(range(len(labels)), key=lambda idx: labels[idx][0]):
+    t, turn_end, _ = labels[i]
+    index.extend(tokens[index.t : t])
+    cands = index.candidates(tokens[t])
+    pos   = [p for p, _ in cands]
+    ov    = [o for _, o in cands]
+    lens  = [
+      match_length(tokens, p, t, min(t - p, turn_end - t, max_len))
+      for p in pos
     ]
-    rows[i] = positions, overlaps, lengths
-  width = max(1, max((len(p) for p, _, _ in rows), default=0))
-
-  def tensor(column, pad):
-    values = [r[column] + [pad] * (width - len(r[column])) for r in rows]
-    return torch.tensor(values, dtype=torch.long).reshape(-1, width)
-
-  return tensor(0, -1), tensor(1, 0), tensor(2, 0)
-
-def candidate_batch(x, tokens, prompt_len, labels, min_copy):
-  tensors = candidate_batch_cpu(tokens, prompt_len, labels, min_copy)
-  return tuple(t.to(x.device, non_blocking=True) for t in tensors)
+    rows[i] = (pos, ov, lens)
+  return rows

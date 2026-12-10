@@ -14,9 +14,7 @@ from evo_infer.dspark import DSparkModel
 from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence
-from evo_infer.l_locator import (
-  N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
-)
+from evo_infer.l_locator import LLocator
 from evo_infer.mix import Mix, MixSession, propose_mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
@@ -32,9 +30,7 @@ def mix_params():
     model=Model(hidden_size=32, vocab_size=64),
     spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
     dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
-    mix=MixParams(
-      coarse_window=4, right_window=32, scan_chunk=16,
-    ),
+    mix=MixParams(scan_chunk=16),
   )
 
 def make_block_manager():
@@ -73,17 +69,14 @@ class MixTest(unittest.TestCase):
       spec=Spec(hidden_layers=LAYERS),
       dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
     ))
-    start = build_l_locator(
-      "attn", d_model=32, d=16, min_copy=4, coarse_window=4,
-      right_window=RIGHT_WINDOW, top_m=TOP_M, n_heads=N_HEADS,
-    )
+    start = LLocator(self.params)
     end = RLocator(self.params)
     self.mix.load_components(dspark, start, end)
     torch.testing.assert_close(
       self.mix.draft.embed_proj.weight, dspark.embed_proj.weight,
     )
     torch.testing.assert_close(
-      self.mix.start.fine_head.gate.weight, start.fine_head.gate.weight,
+      self.mix.start.start_head.gate.weight, start.start_head.gate.weight,
     )
     torch.testing.assert_close(
       self.mix.end.stop_head.gate.weight, end.stop_head.gate.weight,
@@ -108,6 +101,43 @@ class MixTest(unittest.TestCase):
       )
     fwd.assert_not_called()
     self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5])
+
+  def test_filtered_unique_survivor_skips_mix_draft_forward(self):
+    # Two raw candidates at 0 and 6, but LLocator keeps only one above thresh.
+    tokens = [9, 1, 2, 3, 4, 5, 9, 6, 7, 8, 9]
+    params, bm = make_block_manager()
+    seq = Sequence(tokens, max_gen_tokens=16, params=params)
+    sess = self._commit_tokens(tokens)
+    with (
+      patch.object(self.mix.draft, "forward_draft") as fwd,
+      patch.object(
+        self.mix.start, "locate_topk", return_value=(0.95, [(0, 3.0)]),
+      ),
+      patch.object(self.mix.end, "locate_utility", return_value=(5, 4.0)),
+    ):
+      extras, _, _ = propose_mix(
+        self.mix, self.embed_tokens, self.lm_head, {seq.seq_id: sess}, [seq],
+        32, bm, _reserve, 0.0,
+      )
+    fwd.assert_not_called()
+    self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5])
+
+  def test_decoupled_locator_and_draft_dims(self):
+    params = Params(
+      runtime=Runtime(device="cpu"),
+      model=Model(hidden_size=32, vocab_size=64),
+      spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
+      dspark=DSpark(block_size=4, draft_dim=24, num_heads=4, markov_rank=8),
+      mix=MixParams(scan_chunk=16),
+    )
+    mix = Mix(params).eval()
+    tokens = [9, 1, 2, 3, 4, 5, 6, 7, 9]
+    sess = MixSession(mix, tokens, 16)
+    hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
+    sess.commit(tokens, hiddens, 0, torch.device("cpu"))
+    self.assertEqual(sess.l_sess.k.shape[-1], 2)
+    self.assertEqual(sess.end_x.shape[-1], 16)
+    self.assertEqual(sess.ctx_kv[0][0].shape[-1], 6)
 
   def test_long_copy_over_64_proposed_in_one_shot(self):
     span = [10 + (i % 7) for i in range(90)]

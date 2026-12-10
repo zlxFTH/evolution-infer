@@ -14,9 +14,7 @@ from evo_infer import LLM, Params
 from evo_infer.dspark import DSparkModel
 from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
-from evo_infer.l_locator import (
-  COARSE_WINDOW, N_HEADS, RIGHT_WINDOW, TOP_M, build_l_locator,
-)
+from evo_infer.l_locator import LLocator
 from evo_infer.mix import Mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import DSpark, Model, SPEC_MODES, Spec
@@ -46,14 +44,11 @@ class LLMTest(unittest.TestCase):
     torch.manual_seed(23)
     self.model_cfg = model_cfg()
     self.model = Qwen(self.params()).eval()
-    self.l_locator = build_l_locator(
-      "attn", d_model=32, d=16, min_copy=MIN_COPY,
-      coarse_window=COARSE_WINDOW, right_window=RIGHT_WINDOW, top_m=TOP_M,
-      n_heads=N_HEADS,
-    ).eval()
-    self.r_locator = RLocator(Params(
+    loc_params = Params(
       model=self.model_cfg, spec=Spec(locator_dim=16, min_copy=MIN_COPY),
-    )).eval()
+    )
+    self.l_locator = LLocator(loc_params).eval()
+    self.r_locator = RLocator(loc_params).eval()
     dspark_params = Params(
       model=self.model_cfg,
       spec=Spec(hidden_layers=LAYERS, locator_dim=16),
@@ -81,7 +76,7 @@ class LLMTest(unittest.TestCase):
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
       patch(
-        "evo_infer.engine.engine.build_l_locator",
+        "evo_infer.engine.engine.LLocator",
         return_value=self.l_locator,
       ),
       patch(
@@ -135,7 +130,6 @@ class LLMTest(unittest.TestCase):
     spec = Spec()
     self.assertEqual(spec.mode, "none")
     self.assertIsNone(spec.mix_ckpt)
-    self.assertEqual(spec.l_backend, "attn")
     self.assertEqual(spec.locator_dim, 512)
     self.assertEqual(spec.min_copy, 5)
     self.assertEqual(spec.ngram_size, 4)

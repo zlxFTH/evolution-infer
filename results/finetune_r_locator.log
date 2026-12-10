@@ -1,23 +1,4 @@
-[cache:valid] total=1250 cached=1250 missing=0 free_disk=218.8GB
-=== (domain, bucket) sample weights ===
-  chatgpt              17-64   w=2.28
-  chatgpt              512+    w=4.04
-  chatgpt              65-512  w=4.04
-  claude               17-64   w=2.94
-  claude               65-512  w=4.04
-  codex                17-64   w=1.89
-  codex                512+    w=4.04
-  codex                65-512  w=4.04
-  copygen/code         17-64   w=2.42
-  copygen/code         512+    w=4.04
-  copygen/contract     17-64   w=1.54
-  copygen/contract     512+    w=4.04
-  copygen/literature   17-64   w=2.66
-  copygen/literature   512+    w=4.04
-  copygen/literature   65-512  w=2.31
-  dspark               17-64   w=2.43
-  dspark               512+    w=4.04
-  dspark               65-512  w=4.04
+[cache:valid] total=1250 cached=1250 missing=0 free_disk=345.9GB
 --- BASELINE: threshold sweep on valid ---
 p=0.02     n=52823 exact=0.574 long=0.011 acc= 11.6/15.3  waste= 0.4 miss= 3.7 speedup= 7.49x
 p=0.05     n=52823 exact=0.619 long=0.024 acc= 12.4/15.3  waste= 0.7 miss= 2.9 speedup= 7.73x
@@ -47,392 +28,387 @@ Overall    n=52823 exact=0.650 long=0.046 acc= 13.1/15.3  waste= 1.5 miss= 2.2 s
 17-64      n=4201 exact=0.345 long=0.072 acc= 19.9/29.2  waste= 6.1 miss= 9.3 speedup= 8.86x
 65-512     n=1670 exact=0.596 long=0.099 acc=160.7/182.2 waste= 6.8 miss=21.5 speedup=17.23x
 512+       n= 104 exact=0.538 long=0.067 acc=570.4/634.4 waste= 4.5 miss=64.0 speedup=19.21x
-[BASELINE] multi-c oracle=89.39% c=0.01:p=0.30(89.3%) c=0.05:p=0.10(87.4%) c=0.2:p=0.02(91.5%)
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/test
-[cache:train_shard0] total=2583 cached=4 missing=2579 free_disk=346.0GB
-[cache:train_shard0] 1/2579 (645 tok/s, elapsed=3s, eta=8503s)
-[cache:train_shard0] 50/2579 (4217 tok/s, elapsed=21s, eta=1037s)
-[cache:train_shard0] 100/2579 (4591 tok/s, elapsed=42s, eta=1043s)
-[cache:train_shard0] 150/2579 (4715 tok/s, elapsed=64s, eta=1029s)
-[cache:train_shard0] 200/2579 (4760 tok/s, elapsed=87s, eta=1034s)
-[cache:train_shard0] 250/2579 (4799 tok/s, elapsed=112s, eta=1041s)
-[cache:train_shard0] 300/2579 (4846 tok/s, elapsed=138s, eta=1051s)
-[cache:train_shard0] 350/2579 (4870 tok/s, elapsed=166s, eta=1058s)
-[cache:train_shard0] 400/2579 (4884 tok/s, elapsed=196s, eta=1069s)
-[cache:train_shard0] 450/2579 (4886 tok/s, elapsed=232s, eta=1099s)
-[cache:train_shard0] 500/2579 (4863 tok/s, elapsed=278s, eta=1155s)
-[cache:train_shard0] 550/2579 (4840 tok/s, elapsed=331s, eta=1222s)
-[cache:train_shard0] 600/2579 (4814 tok/s, elapsed=394s, eta=1300s)
-[cache:train_shard0] 650/2579 (4795 tok/s, elapsed=461s, eta=1368s)
-[cache:train_shard0] 700/2579 (4779 tok/s, elapsed=539s, eta=1447s)
-[cache:train_shard0] 750/2579 (4765 tok/s, elapsed=608s, eta=1484s)
-[cache:train_shard0] 800/2579 (4767 tok/s, elapsed=624s, eta=1387s)
-[cache:train_shard0] 850/2579 (4771 tok/s, elapsed=641s, eta=1303s)
-[cache:train_shard0] 900/2579 (4775 tok/s, elapsed=657s, eta=1226s)
-[cache:train_shard0] 950/2579 (4776 tok/s, elapsed=676s, eta=1159s)
-[cache:train_shard0] 1000/2579 (4739 tok/s, elapsed=701s, eta=1107s)
-[cache:train_shard0] 1050/2579 (4732 tok/s, elapsed=723s, eta=1053s)
-[cache:train_shard0] 1100/2579 (4735 tok/s, elapsed=747s, eta=1004s)
-[cache:train_shard0] 1150/2579 (4732 tok/s, elapsed=783s, eta=973s)
-[cache:train_shard0] 1200/2579 (4731 tok/s, elapsed=817s, eta=939s)
-[cache:train_shard0] 1250/2579 (4729 tok/s, elapsed=851s, eta=905s)
-[cache:train_shard0] 1300/2579 (4729 tok/s, elapsed=879s, eta=865s)
-[cache:train_shard0] 1350/2579 (4727 tok/s, elapsed=903s, eta=822s)
-[cache:train_shard0] 1400/2579 (4726 tok/s, elapsed=930s, eta=783s)
-[cache:train_shard0] 1450/2579 (4726 tok/s, elapsed=952s, eta=742s)
-[cache:train_shard0] 1500/2579 (4726 tok/s, elapsed=977s, eta=703s)
-[cache:train_shard0] 1550/2579 (4725 tok/s, elapsed=1015s, eta=674s)
-[cache:train_shard0] 1600/2579 (4724 tok/s, elapsed=1038s, eta=635s)
-[cache:train_shard0] 1650/2579 (4723 tok/s, elapsed=1066s, eta=600s)
-[cache:train_shard0] 1700/2579 (4723 tok/s, elapsed=1088s, eta=562s)
-[cache:train_shard0] 1750/2579 (4724 tok/s, elapsed=1125s, eta=533s)
-[cache:train_shard0] 1800/2579 (4724 tok/s, elapsed=1163s, eta=503s)
-[cache:train_shard0] 1850/2579 (4724 tok/s, elapsed=1194s, eta=470s)
-[cache:train_shard0] 1900/2579 (4725 tok/s, elapsed=1227s, eta=438s)
-[cache:train_shard0] 1950/2579 (4724 tok/s, elapsed=1267s, eta=409s)
-[cache:train_shard0] 2000/2579 (4723 tok/s, elapsed=1292s, eta=374s)
-[cache:train_shard0] 2050/2579 (4722 tok/s, elapsed=1309s, eta=338s)
-[cache:train_shard0] 2100/2579 (4723 tok/s, elapsed=1322s, eta=302s)
-[cache:train_shard0] 2150/2579 (4724 tok/s, elapsed=1343s, eta=268s)
-[cache:train_shard0] 2200/2579 (4724 tok/s, elapsed=1371s, eta=236s)
-[cache:train_shard0] 2250/2579 (4726 tok/s, elapsed=1397s, eta=204s)
-[cache:train_shard0] 2300/2579 (4726 tok/s, elapsed=1426s, eta=173s)
-[cache:train_shard0] 2350/2579 (4726 tok/s, elapsed=1437s, eta=140s)
-[cache:train_shard0] 2400/2579 (4725 tok/s, elapsed=1451s, eta=108s)
-[cache:train_shard0] 2450/2579 (4722 tok/s, elapsed=1459s, eta=77s)
-[cache:train_shard0] 2500/2579 (4723 tok/s, elapsed=1476s, eta=47s)
-[cache:train_shard0] 2550/2579 (4723 tok/s, elapsed=1488s, eta=17s)
-[cache:train_shard0] 2579/2579 (4723 tok/s, elapsed=1505s, eta=0s)
-[ft ep 1/2 s0] step 1/1292 loss=0.6663 lr=7.81e-07
-[ft ep 1/2 s0] step 10/1292 loss=1.2367 lr=7.81e-06
-[ft ep 1/2 s0] step 20/1292 loss=0.4729 lr=1.56e-05
-[ft ep 1/2 s0] step 30/1292 loss=0.5235 lr=2.34e-05
-[ft ep 1/2 s0] step 40/1292 loss=0.2783 lr=3.13e-05
-[ft ep 1/2 s0] step 50/1292 loss=0.3289 lr=3.91e-05
-[ft ep 1/2 s0] step 60/1292 loss=0.2789 lr=4.69e-05
-[ft ep 1/2 s0] step 70/1292 loss=0.2336 lr=5.00e-05
-[ft ep 1/2 s0] step 80/1292 loss=0.5750 lr=5.00e-05
-[ft ep 1/2 s0] step 90/1292 loss=0.1624 lr=5.00e-05
-[ft ep 1/2 s0] step 100/1292 loss=0.4139 lr=4.99e-05
-[ft ep 1/2 s0] step 110/1292 loss=0.3997 lr=4.99e-05
-[ft ep 1/2 s0] step 120/1292 loss=0.4247 lr=4.98e-05
-[ft ep 1/2 s0] step 130/1292 loss=0.5946 lr=4.97e-05
-[ft ep 1/2 s0] step 140/1292 loss=0.4344 lr=4.96e-05
-[ft ep 1/2 s0] step 150/1292 loss=0.3239 lr=4.95e-05
-[ft ep 1/2 s0] step 160/1292 loss=0.1402 lr=4.93e-05
-[ft ep 1/2 s0] step 170/1292 loss=0.2679 lr=4.92e-05
-[ft ep 1/2 s0] step 180/1292 loss=0.4624 lr=4.90e-05
-[ft ep 1/2 s0] step 190/1292 loss=0.3236 lr=4.89e-05
-[ft ep 1/2 s0] step 200/1292 loss=0.4341 lr=4.87e-05
-[ft ep 1/2 s0] step 210/1292 loss=0.3444 lr=4.85e-05
-[ft ep 1/2 s0] step 220/1292 loss=0.3718 lr=4.83e-05
-[ft ep 1/2 s0] step 230/1292 loss=0.8175 lr=4.80e-05
-[ft ep 1/2 s0] step 240/1292 loss=0.3582 lr=4.78e-05
-[ft ep 1/2 s0] step 250/1292 loss=0.8841 lr=4.75e-05
-[ft ep 1/2 s0] step 260/1292 loss=0.4549 lr=4.73e-05
-[ft ep 1/2 s0] step 270/1292 loss=0.8594 lr=4.70e-05
-[ft ep 1/2 s0] step 280/1292 loss=0.3106 lr=4.67e-05
-[ft ep 1/2 s0] step 290/1292 loss=0.3164 lr=4.64e-05
-[ft ep 1/2 s0] step 300/1292 loss=0.1466 lr=4.61e-05
-[ft ep 1/2 s0] step 310/1292 loss=0.3226 lr=4.57e-05
-[ft ep 1/2 s0] step 320/1292 loss=0.2307 lr=4.54e-05
+[cache:train_shard0] total=2583 cached=4 missing=2579 free_disk=345.9GB
+[cache:train_shard0] 1/2579 (659 tok/s, elapsed=3s, eta=8316s)
+[cache:train_shard0] 50/2579 (4361 tok/s, elapsed=20s, eta=1003s)
+[cache:train_shard0] 100/2579 (4742 tok/s, elapsed=41s, eta=1009s)
+[cache:train_shard0] 150/2579 (4863 tok/s, elapsed=62s, eta=997s)
+[cache:train_shard0] 200/2579 (4909 tok/s, elapsed=84s, eta=1003s)
+[cache:train_shard0] 250/2579 (4930 tok/s, elapsed=109s, eta=1013s)
+[cache:train_shard0] 300/2579 (4967 tok/s, elapsed=135s, eta=1026s)
+[cache:train_shard0] 350/2579 (4987 tok/s, elapsed=162s, eta=1033s)
+[cache:train_shard0] 400/2579 (4998 tok/s, elapsed=192s, eta=1045s)
+[cache:train_shard0] 450/2579 (5014 tok/s, elapsed=226s, eta=1071s)
+[cache:train_shard0] 500/2579 (5013 tok/s, elapsed=270s, eta=1121s)
+[cache:train_shard0] 550/2579 (4975 tok/s, elapsed=322s, eta=1189s)
+[cache:train_shard0] 600/2579 (4937 tok/s, elapsed=384s, eta=1268s)
+[cache:train_shard0] 650/2579 (4910 tok/s, elapsed=450s, eta=1336s)
+[cache:train_shard0] 700/2579 (4881 tok/s, elapsed=528s, eta=1417s)
+[cache:train_shard0] 750/2579 (4868 tok/s, elapsed=595s, eta=1452s)
+[cache:train_shard0] 800/2579 (4871 tok/s, elapsed=610s, eta=1357s)
+[cache:train_shard0] 850/2579 (4875 tok/s, elapsed=627s, eta=1275s)
+[cache:train_shard0] 900/2579 (4880 tok/s, elapsed=643s, eta=1199s)
+[cache:train_shard0] 950/2579 (4885 tok/s, elapsed=661s, eta=1133s)
+[cache:train_shard0] 1000/2579 (4892 tok/s, elapsed=679s, eta=1072s)
+[cache:train_shard0] 1050/2579 (4899 tok/s, elapsed=699s, eta=1017s)
+[cache:train_shard0] 1100/2579 (4905 tok/s, elapsed=721s, eta=970s)
+[cache:train_shard0] 1150/2579 (4898 tok/s, elapsed=756s, eta=940s)
+[cache:train_shard0] 1200/2579 (4894 tok/s, elapsed=790s, eta=908s)
+[cache:train_shard0] 1250/2579 (4888 tok/s, elapsed=824s, eta=876s)
+[cache:train_shard0] 1300/2579 (4883 tok/s, elapsed=851s, eta=837s)
+[cache:train_shard0] 1350/2579 (4878 tok/s, elapsed=875s, eta=796s)
+[cache:train_shard0] 1400/2579 (4875 tok/s, elapsed=901s, eta=759s)
+[cache:train_shard0] 1450/2579 (4873 tok/s, elapsed=924s, eta=719s)
+[cache:train_shard0] 1500/2579 (4872 tok/s, elapsed=948s, eta=682s)
+[cache:train_shard0] 1550/2579 (4868 tok/s, elapsed=985s, eta=654s)
+[cache:train_shard0] 1600/2579 (4868 tok/s, elapsed=1007s, eta=616s)
+[cache:train_shard0] 1650/2579 (4864 tok/s, elapsed=1035s, eta=583s)
+[cache:train_shard0] 1700/2579 (4863 tok/s, elapsed=1056s, eta=546s)
+[cache:train_shard0] 1750/2579 (4861 tok/s, elapsed=1094s, eta=518s)
+[cache:train_shard0] 1800/2579 (4860 tok/s, elapsed=1130s, eta=489s)
+[cache:train_shard0] 1850/2579 (4858 tok/s, elapsed=1161s, eta=457s)
+[cache:train_shard0] 1900/2579 (4852 tok/s, elapsed=1195s, eta=427s)
+[cache:train_shard0] 1950/2579 (4849 tok/s, elapsed=1234s, eta=398s)
+[cache:train_shard0] 2000/2579 (4846 tok/s, elapsed=1259s, eta=365s)
+[cache:train_shard0] 2050/2579 (4844 tok/s, elapsed=1276s, eta=329s)
+[cache:train_shard0] 2100/2579 (4843 tok/s, elapsed=1289s, eta=294s)
+[cache:train_shard0] 2150/2579 (4844 tok/s, elapsed=1310s, eta=261s)
+[cache:train_shard0] 2200/2579 (4844 tok/s, elapsed=1337s, eta=230s)
+[cache:train_shard0] 2250/2579 (4845 tok/s, elapsed=1362s, eta=199s)
+[cache:train_shard0] 2300/2579 (4844 tok/s, elapsed=1391s, eta=169s)
+[cache:train_shard0] 2350/2579 (4843 tok/s, elapsed=1402s, eta=137s)
+[cache:train_shard0] 2400/2579 (4842 tok/s, elapsed=1415s, eta=106s)
+[cache:train_shard0] 2450/2579 (4841 tok/s, elapsed=1423s, eta=75s)
+[cache:train_shard0] 2500/2579 (4843 tok/s, elapsed=1440s, eta=45s)
+[cache:train_shard0] 2550/2579 (4842 tok/s, elapsed=1451s, eta=17s)
+[cache:train_shard0] 2579/2579 (4841 tok/s, elapsed=1469s, eta=0s)
+[ft ep 1/2 s0] step 1/1292 loss=0.8484 lr=5.00e-05
+[ft ep 1/2 s0] step 10/1292 loss=1.7112 lr=5.00e-05
+[ft ep 1/2 s0] step 20/1292 loss=0.5333 lr=5.00e-05
+[ft ep 1/2 s0] step 30/1292 loss=0.6243 lr=4.99e-05
+[ft ep 1/2 s0] step 40/1292 loss=0.4256 lr=4.99e-05
+[ft ep 1/2 s0] step 50/1292 loss=0.3863 lr=4.98e-05
+[ft ep 1/2 s0] step 60/1292 loss=0.3896 lr=4.97e-05
+[ft ep 1/2 s0] step 70/1292 loss=0.3767 lr=4.96e-05
+[ft ep 1/2 s0] step 80/1292 loss=0.7652 lr=4.95e-05
+[ft ep 1/2 s0] step 90/1292 loss=0.2470 lr=4.94e-05
+[ft ep 1/2 s0] step 100/1292 loss=0.5611 lr=4.93e-05
+[ft ep 1/2 s0] step 110/1292 loss=0.5163 lr=4.91e-05
+[ft ep 1/2 s0] step 120/1292 loss=0.5134 lr=4.90e-05
+[ft ep 1/2 s0] step 130/1292 loss=0.7788 lr=4.88e-05
+[ft ep 1/2 s0] step 140/1292 loss=0.4689 lr=4.86e-05
+[ft ep 1/2 s0] step 150/1292 loss=0.4748 lr=4.84e-05
+[ft ep 1/2 s0] step 160/1292 loss=0.2623 lr=4.82e-05
+[ft ep 1/2 s0] step 170/1292 loss=0.3523 lr=4.79e-05
+[ft ep 1/2 s0] step 180/1292 loss=0.6228 lr=4.77e-05
+[ft ep 1/2 s0] step 190/1292 loss=0.4078 lr=4.74e-05
+[ft ep 1/2 s0] step 200/1292 loss=0.5655 lr=4.71e-05
+[ft ep 1/2 s0] step 210/1292 loss=0.4646 lr=4.68e-05
+[ft ep 1/2 s0] step 220/1292 loss=0.4884 lr=4.65e-05
+[ft ep 1/2 s0] step 230/1292 loss=1.0691 lr=4.62e-05
+[ft ep 1/2 s0] step 240/1292 loss=0.4876 lr=4.59e-05
+[ft ep 1/2 s0] step 250/1292 loss=1.0763 lr=4.56e-05
+[ft ep 1/2 s0] step 260/1292 loss=0.5941 lr=4.52e-05
+[ft ep 1/2 s0] step 270/1292 loss=1.0171 lr=4.48e-05
+[ft ep 1/2 s0] step 280/1292 loss=0.6072 lr=4.45e-05
+[ft ep 1/2 s0] step 290/1292 loss=0.3985 lr=4.41e-05
+[ft ep 1/2 s0] step 300/1292 loss=0.1990 lr=4.37e-05
+[ft ep 1/2 s0] step 310/1292 loss=0.4819 lr=4.33e-05
+[ft ep 1/2 s0] step 320/1292 loss=0.3169 lr=4.28e-05
 [cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard0
-[cache:train_shard1] total=2581 cached=3 missing=2578 free_disk=346.0GB
-[cache:train_shard1] 1/2578 (4897 tok/s, elapsed=0s, eta=1258s)
-[cache:train_shard1] 50/2578 (5150 tok/s, elapsed=22s, eta=1103s)
-[cache:train_shard1] 100/2578 (5177 tok/s, elapsed=41s, eta=1027s)
-[cache:train_shard1] 150/2578 (5181 tok/s, elapsed=62s, eta=1005s)
-[cache:train_shard1] 200/2578 (5182 tok/s, elapsed=86s, eta=1023s)
-[cache:train_shard1] 250/2578 (5190 tok/s, elapsed=109s, eta=1019s)
-[cache:train_shard1] 300/2578 (5192 tok/s, elapsed=133s, eta=1006s)
-[cache:train_shard1] 350/2578 (5202 tok/s, elapsed=158s, eta=1007s)
-[cache:train_shard1] 400/2578 (5208 tok/s, elapsed=188s, eta=1025s)
-[cache:train_shard1] 450/2578 (5198 tok/s, elapsed=222s, eta=1049s)
-[cache:train_shard1] 500/2578 (5167 tok/s, elapsed=266s, eta=1103s)
-[cache:train_shard1] 550/2578 (5130 tok/s, elapsed=315s, eta=1162s)
-[cache:train_shard1] 600/2578 (5060 tok/s, elapsed=374s, eta=1234s)
-[cache:train_shard1] 650/2578 (4997 tok/s, elapsed=444s, eta=1317s)
-[cache:train_shard1] 700/2578 (4948 tok/s, elapsed=520s, eta=1394s)
-[cache:train_shard1] 750/2578 (4916 tok/s, elapsed=588s, eta=1432s)
-[cache:train_shard1] 800/2578 (4916 tok/s, elapsed=603s, eta=1340s)
-[cache:train_shard1] 850/2578 (4917 tok/s, elapsed=619s, eta=1259s)
-[cache:train_shard1] 900/2578 (4919 tok/s, elapsed=637s, eta=1187s)
-[cache:train_shard1] 950/2578 (4921 tok/s, elapsed=655s, eta=1122s)
-[cache:train_shard1] 1000/2578 (4923 tok/s, elapsed=674s, eta=1063s)
-[cache:train_shard1] 1050/2578 (4926 tok/s, elapsed=695s, eta=1011s)
-[cache:train_shard1] 1100/2578 (4928 tok/s, elapsed=718s, eta=964s)
-[cache:train_shard1] 1150/2578 (4926 tok/s, elapsed=735s, eta=913s)
-[cache:train_shard1] 1200/2578 (4910 tok/s, elapsed=781s, eta=897s)
-[cache:train_shard1] 1250/2578 (4901 tok/s, elapsed=808s, eta=858s)
-[cache:train_shard1] 1300/2578 (4893 tok/s, elapsed=831s, eta=817s)
-[cache:train_shard1] 1350/2578 (4885 tok/s, elapsed=859s, eta=781s)
-[cache:train_shard1] 1400/2578 (4878 tok/s, elapsed=890s, eta=749s)
-[cache:train_shard1] 1450/2578 (4874 tok/s, elapsed=921s, eta=716s)
-[cache:train_shard1] 1500/2578 (4868 tok/s, elapsed=945s, eta=679s)
-[cache:train_shard1] 1550/2578 (4864 tok/s, elapsed=978s, eta=649s)
-[cache:train_shard1] 1600/2578 (4858 tok/s, elapsed=1008s, eta=616s)
-[cache:train_shard1] 1650/2578 (4852 tok/s, elapsed=1038s, eta=584s)
-[cache:train_shard1] 1700/2578 (4848 tok/s, elapsed=1059s, eta=547s)
-[cache:train_shard1] 1750/2578 (4841 tok/s, elapsed=1097s, eta=519s)
-[cache:train_shard1] 1800/2578 (4803 tok/s, elapsed=1143s, eta=494s)
-[cache:train_shard1] 1850/2578 (4797 tok/s, elapsed=1175s, eta=462s)
-[cache:train_shard1] 1900/2578 (4794 tok/s, elapsed=1207s, eta=431s)
-[cache:train_shard1] 1950/2578 (4790 tok/s, elapsed=1247s, eta=402s)
-[cache:train_shard1] 2000/2578 (4788 tok/s, elapsed=1272s, eta=368s)
-[cache:train_shard1] 2050/2578 (4786 tok/s, elapsed=1281s, eta=330s)
-[cache:train_shard1] 2100/2578 (4786 tok/s, elapsed=1294s, eta=295s)
-[cache:train_shard1] 2150/2578 (4784 tok/s, elapsed=1308s, eta=260s)
-[cache:train_shard1] 2200/2578 (4785 tok/s, elapsed=1336s, eta=230s)
-[cache:train_shard1] 2250/2578 (4786 tok/s, elapsed=1362s, eta=199s)
-[cache:train_shard1] 2300/2578 (4784 tok/s, elapsed=1392s, eta=168s)
-[cache:train_shard1] 2350/2578 (4783 tok/s, elapsed=1409s, eta=137s)
-[cache:train_shard1] 2400/2578 (4782 tok/s, elapsed=1430s, eta=106s)
-[cache:train_shard1] 2450/2578 (4780 tok/s, elapsed=1440s, eta=75s)
-[cache:train_shard1] 2500/2578 (4780 tok/s, elapsed=1462s, eta=46s)
-[cache:train_shard1] 2550/2578 (4780 tok/s, elapsed=1476s, eta=16s)
-[cache:train_shard1] 2578/2578 (4780 tok/s, elapsed=1493s, eta=0s)
-[ft ep 1/2 s1] step 330/1292 loss=0.3741 lr=4.50e-05
-[ft ep 1/2 s1] step 340/1292 loss=0.5049 lr=4.47e-05
-[ft ep 1/2 s1] step 350/1292 loss=0.4954 lr=4.43e-05
-[ft ep 1/2 s1] step 360/1292 loss=0.3165 lr=4.39e-05
-[ft ep 1/2 s1] step 370/1292 loss=0.2332 lr=4.35e-05
-[ft ep 1/2 s1] step 380/1292 loss=0.6099 lr=4.31e-05
-[ft ep 1/2 s1] step 390/1292 loss=0.2475 lr=4.27e-05
-[ft ep 1/2 s1] step 400/1292 loss=0.2135 lr=4.22e-05
-[ft ep 1/2 s1] step 410/1292 loss=0.2583 lr=4.18e-05
-[ft ep 1/2 s1] step 420/1292 loss=0.3760 lr=4.13e-05
-[ft ep 1/2 s1] step 430/1292 loss=0.3271 lr=4.09e-05
-[ft ep 1/2 s1] step 440/1292 loss=0.3330 lr=4.04e-05
-[ft ep 1/2 s1] step 450/1292 loss=0.2285 lr=3.99e-05
-[ft ep 1/2 s1] step 460/1292 loss=0.4319 lr=3.95e-05
-[ft ep 1/2 s1] step 470/1292 loss=0.4797 lr=3.90e-05
-[ft ep 1/2 s1] step 480/1292 loss=0.4857 lr=3.85e-05
-[ft ep 1/2 s1] step 490/1292 loss=0.4274 lr=3.80e-05
-[ft ep 1/2 s1] step 500/1292 loss=0.3620 lr=3.74e-05
-[ft ep 1/2 s1] step 510/1292 loss=0.5145 lr=3.69e-05
-[ft ep 1/2 s1] step 520/1292 loss=0.3398 lr=3.64e-05
-[ft ep 1/2 s1] step 530/1292 loss=0.2802 lr=3.59e-05
-[ft ep 1/2 s1] step 540/1292 loss=0.4170 lr=3.53e-05
-[ft ep 1/2 s1] step 550/1292 loss=0.2857 lr=3.48e-05
-[ft ep 1/2 s1] step 560/1292 loss=0.3609 lr=3.42e-05
-[ft ep 1/2 s1] step 570/1292 loss=0.2420 lr=3.37e-05
-[ft ep 1/2 s1] step 580/1292 loss=0.1723 lr=3.31e-05
-[ft ep 1/2 s1] step 590/1292 loss=0.4755 lr=3.26e-05
-[ft ep 1/2 s1] step 600/1292 loss=0.3138 lr=3.20e-05
-[ft ep 1/2 s1] step 610/1292 loss=1.0245 lr=3.15e-05
-[ft ep 1/2 s1] step 620/1292 loss=0.1195 lr=3.09e-05
-[ft ep 1/2 s1] step 630/1292 loss=0.1739 lr=3.03e-05
-[ft ep 1/2 s1] step 640/1292 loss=0.2082 lr=2.97e-05
+[cache:train_shard1] total=2581 cached=3 missing=2578 free_disk=345.9GB
+[cache:train_shard1] 1/2578 (4852 tok/s, elapsed=0s, eta=1269s)
+[cache:train_shard1] 50/2578 (5127 tok/s, elapsed=22s, eta=1108s)
+[cache:train_shard1] 100/2578 (5112 tok/s, elapsed=42s, eta=1040s)
+[cache:train_shard1] 150/2578 (5060 tok/s, elapsed=64s, eta=1029s)
+[cache:train_shard1] 200/2578 (5066 tok/s, elapsed=88s, eta=1046s)
+[cache:train_shard1] 250/2578 (5072 tok/s, elapsed=112s, eta=1043s)
+[cache:train_shard1] 300/2578 (5087 tok/s, elapsed=135s, eta=1027s)
+[cache:train_shard1] 350/2578 (5097 tok/s, elapsed=161s, eta=1027s)
+[cache:train_shard1] 400/2578 (5107 tok/s, elapsed=192s, eta=1045s)
+[cache:train_shard1] 450/2578 (5116 tok/s, elapsed=225s, eta=1066s)
+[cache:train_shard1] 500/2578 (5107 tok/s, elapsed=269s, eta=1116s)
+[cache:train_shard1] 550/2578 (5094 tok/s, elapsed=317s, eta=1170s)
+[cache:train_shard1] 600/2578 (5077 tok/s, elapsed=373s, eta=1230s)
+[cache:train_shard1] 650/2578 (5042 tok/s, elapsed=440s, eta=1305s)
+[cache:train_shard1] 700/2578 (5013 tok/s, elapsed=513s, eta=1376s)
+[cache:train_shard1] 750/2578 (4994 tok/s, elapsed=578s, eta=1410s)
+[cache:train_shard1] 800/2578 (4996 tok/s, elapsed=593s, eta=1318s)
+[cache:train_shard1] 850/2578 (5000 tok/s, elapsed=609s, eta=1238s)
+[cache:train_shard1] 900/2578 (5004 tok/s, elapsed=626s, eta=1167s)
+[cache:train_shard1] 950/2578 (5007 tok/s, elapsed=643s, eta=1102s)
+[cache:train_shard1] 1000/2578 (5011 tok/s, elapsed=662s, eta=1044s)
+[cache:train_shard1] 1050/2578 (5016 tok/s, elapsed=682s, eta=993s)
+[cache:train_shard1] 1100/2578 (5019 tok/s, elapsed=705s, eta=947s)
+[cache:train_shard1] 1150/2578 (5014 tok/s, elapsed=722s, eta=897s)
+[cache:train_shard1] 1200/2578 (5005 tok/s, elapsed=766s, eta=880s)
+[cache:train_shard1] 1250/2578 (5003 tok/s, elapsed=792s, eta=841s)
+[cache:train_shard1] 1300/2578 (4999 tok/s, elapsed=814s, eta=800s)
+[cache:train_shard1] 1350/2578 (4995 tok/s, elapsed=840s, eta=764s)
+[cache:train_shard1] 1400/2578 (4991 tok/s, elapsed=870s, eta=732s)
+[cache:train_shard1] 1450/2578 (4990 tok/s, elapsed=899s, eta=700s)
+[cache:train_shard1] 1500/2578 (4988 tok/s, elapsed=922s, eta=663s)
+[cache:train_shard1] 1550/2578 (4987 tok/s, elapsed=954s, eta=633s)
+[cache:train_shard1] 1600/2578 (4985 tok/s, elapsed=982s, eta=600s)
+[cache:train_shard1] 1650/2578 (4983 tok/s, elapsed=1010s, eta=568s)
+[cache:train_shard1] 1700/2578 (4983 tok/s, elapsed=1031s, eta=532s)
+[cache:train_shard1] 1750/2578 (4979 tok/s, elapsed=1067s, eta=505s)
+[cache:train_shard1] 1800/2578 (4976 tok/s, elapsed=1103s, eta=477s)
+[cache:train_shard1] 1850/2578 (4975 tok/s, elapsed=1133s, eta=446s)
+[cache:train_shard1] 1900/2578 (4975 tok/s, elapsed=1163s, eta=415s)
+[cache:train_shard1] 1950/2578 (4974 tok/s, elapsed=1201s, eta=387s)
+[cache:train_shard1] 2000/2578 (4973 tok/s, elapsed=1225s, eta=354s)
+[cache:train_shard1] 2050/2578 (4972 tok/s, elapsed=1233s, eta=317s)
+[cache:train_shard1] 2100/2578 (4973 tok/s, elapsed=1245s, eta=283s)
+[cache:train_shard1] 2150/2578 (4972 tok/s, elapsed=1259s, eta=251s)
+[cache:train_shard1] 2200/2578 (4974 tok/s, elapsed=1285s, eta=221s)
+[cache:train_shard1] 2250/2578 (4975 tok/s, elapsed=1311s, eta=191s)
+[cache:train_shard1] 2300/2578 (4972 tok/s, elapsed=1340s, eta=162s)
+[cache:train_shard1] 2350/2578 (4970 tok/s, elapsed=1356s, eta=132s)
+[cache:train_shard1] 2400/2578 (4968 tok/s, elapsed=1377s, eta=102s)
+[cache:train_shard1] 2450/2578 (4966 tok/s, elapsed=1386s, eta=72s)
+[cache:train_shard1] 2500/2578 (4966 tok/s, elapsed=1407s, eta=44s)
+[cache:train_shard1] 2550/2578 (4965 tok/s, elapsed=1421s, eta=16s)
+[cache:train_shard1] 2578/2578 (4964 tok/s, elapsed=1438s, eta=0s)
+[ft ep 1/2 s1] step 330/1292 loss=0.4305 lr=4.24e-05
+[ft ep 1/2 s1] step 340/1292 loss=0.6573 lr=4.20e-05
+[ft ep 1/2 s1] step 350/1292 loss=0.6181 lr=4.15e-05
+[ft ep 1/2 s1] step 360/1292 loss=0.5358 lr=4.11e-05
+[ft ep 1/2 s1] step 370/1292 loss=0.2830 lr=4.06e-05
+[ft ep 1/2 s1] step 380/1292 loss=0.8826 lr=4.01e-05
+[ft ep 1/2 s1] step 390/1292 loss=0.3307 lr=3.96e-05
+[ft ep 1/2 s1] step 400/1292 loss=0.2698 lr=3.91e-05
+[ft ep 1/2 s1] step 410/1292 loss=0.2973 lr=3.86e-05
+[ft ep 1/2 s1] step 420/1292 loss=0.4617 lr=3.81e-05
+[ft ep 1/2 s1] step 430/1292 loss=0.4216 lr=3.76e-05
+[ft ep 1/2 s1] step 440/1292 loss=0.4142 lr=3.71e-05
+[ft ep 1/2 s1] step 450/1292 loss=0.3431 lr=3.65e-05
+[ft ep 1/2 s1] step 460/1292 loss=0.5659 lr=3.60e-05
+[ft ep 1/2 s1] step 470/1292 loss=0.6110 lr=3.54e-05
+[ft ep 1/2 s1] step 480/1292 loss=0.6365 lr=3.49e-05
+[ft ep 1/2 s1] step 490/1292 loss=0.5883 lr=3.43e-05
+[ft ep 1/2 s1] step 500/1292 loss=0.3509 lr=3.37e-05
+[ft ep 1/2 s1] step 510/1292 loss=0.6407 lr=3.32e-05
+[ft ep 1/2 s1] step 520/1292 loss=0.4644 lr=3.26e-05
+[ft ep 1/2 s1] step 530/1292 loss=0.3858 lr=3.20e-05
+[ft ep 1/2 s1] step 540/1292 loss=0.4832 lr=3.14e-05
+[ft ep 1/2 s1] step 550/1292 loss=0.3953 lr=3.08e-05
+[ft ep 1/2 s1] step 560/1292 loss=0.4710 lr=3.02e-05
+[ft ep 1/2 s1] step 570/1292 loss=0.3145 lr=2.97e-05
+[ft ep 1/2 s1] step 580/1292 loss=0.2398 lr=2.91e-05
+[ft ep 1/2 s1] step 590/1292 loss=0.6110 lr=2.85e-05
+[ft ep 1/2 s1] step 600/1292 loss=0.4895 lr=2.79e-05
+[ft ep 1/2 s1] step 610/1292 loss=1.3210 lr=2.72e-05
+[ft ep 1/2 s1] step 620/1292 loss=0.1696 lr=2.66e-05
+[ft ep 1/2 s1] step 630/1292 loss=0.2203 lr=2.60e-05
+[ft ep 1/2 s1] step 640/1292 loss=0.2671 lr=2.54e-05
 --- FT_EP1: threshold sweep on valid ---
-p=0.02     n=52823 exact=0.607 long=0.016 acc= 10.7/15.3  waste= 0.1 miss= 4.6 speedup= 7.18x
-p=0.05     n=52823 exact=0.639 long=0.029 acc= 11.6/15.3  waste= 0.3 miss= 3.7 speedup= 7.52x
-p=0.10     n=52823 exact=0.666 long=0.051 acc= 12.3/15.3  waste= 0.5 miss= 3.0 speedup= 7.75x
-p=0.20     n=52823 exact=0.683 long=0.091 acc= 13.1/15.3  waste= 1.1 miss= 2.2 speedup= 7.88x
-p=0.30     n=52823 exact=0.684 long=0.133 acc= 13.5/15.3  waste= 1.9 miss= 1.8 speedup= 7.86x
-p=0.40     n=52823 exact=0.672 long=0.180 acc= 13.8/15.3  waste= 2.9 miss= 1.5 speedup= 7.73x
-p=0.50     n=52823 exact=0.651 long=0.233 acc= 14.1/15.3  waste= 4.6 miss= 1.2 speedup= 7.47x
-p=0.60     n=52823 exact=0.622 long=0.289 acc= 14.3/15.3  waste= 7.0 miss= 1.0 speedup= 7.10x
-p=0.70     n=52823 exact=0.580 long=0.356 acc= 14.6/15.3  waste=11.3 miss= 0.8 speedup= 6.49x
-p=0.80     n=52823 exact=0.526 long=0.431 acc= 14.8/15.3  waste=19.8 miss= 0.6 speedup= 5.51x
-p=0.90     n=52823 exact=0.444 long=0.533 acc= 15.0/15.3  waste=42.9 miss= 0.3 speedup= 3.90x
-p=0.95     n=52823 exact=0.374 long=0.613 acc= 15.2/15.3  waste=77.1 miss= 0.2 speedup= 2.73x
-p=0.98     n=52823 exact=0.294 long=0.701 acc= 15.3/15.3  waste=142.0 miss= 0.1 speedup= 1.73x
-best_threshold=0.20 (speedup=7.88x)
+p=0.02     n=52823 exact=0.610 long=0.016 acc= 10.9/15.3  waste= 0.1 miss= 4.5 speedup= 7.25x
+p=0.05     n=52823 exact=0.640 long=0.030 acc= 11.7/15.3  waste= 0.2 miss= 3.6 speedup= 7.56x
+p=0.10     n=52823 exact=0.665 long=0.049 acc= 12.4/15.3  waste= 0.5 miss= 3.0 speedup= 7.77x
+p=0.20     n=52823 exact=0.684 long=0.085 acc= 13.1/15.3  waste= 1.0 miss= 2.3 speedup= 7.90x
+p=0.30     n=52823 exact=0.686 long=0.123 acc= 13.4/15.3  waste= 1.7 miss= 1.9 speedup= 7.88x
+p=0.40     n=52823 exact=0.677 long=0.165 acc= 13.7/15.3  waste= 2.5 miss= 1.6 speedup= 7.80x
+p=0.50     n=52823 exact=0.660 long=0.214 acc= 14.0/15.3  waste= 3.6 miss= 1.3 speedup= 7.65x
+p=0.60     n=52823 exact=0.633 long=0.268 acc= 14.2/15.3  waste= 5.6 miss= 1.1 speedup= 7.33x
+p=0.70     n=52823 exact=0.596 long=0.331 acc= 14.5/15.3  waste= 8.9 miss= 0.9 speedup= 6.83x
+p=0.80     n=52823 exact=0.543 long=0.408 acc= 14.7/15.3  waste=15.8 miss= 0.7 speedup= 5.93x
+p=0.90     n=52823 exact=0.463 long=0.510 acc= 14.9/15.3  waste=35.7 miss= 0.4 speedup= 4.29x
+p=0.95     n=52823 exact=0.394 long=0.591 acc= 15.1/15.3  waste=65.4 miss= 0.2 speedup= 3.03x
+p=0.98     n=52823 exact=0.315 long=0.678 acc= 15.2/15.3  waste=123.5 miss= 0.1 speedup= 1.93x
+best_threshold=0.20 (speedup=7.90x)
 === FT_EP1 VALID (p=0.20) ===
-copygen/code n=5686 exact=0.734 long=0.063 acc= 30.0/38.9  waste= 2.6 miss= 9.0 speedup=11.62x loss=0.8445
-copygen/contract n=4045 exact=0.879 long=0.043 acc= 39.2/42.1  waste= 1.6 miss= 3.0 speedup=13.11x loss=0.4664
-copygen/literature n= 761 exact=0.788 long=0.068 acc= 54.9/60.2  waste= 5.3 miss= 5.3 speedup=13.86x loss=0.6152
-codex      n=9283 exact=0.687 long=0.091 acc=  9.6/11.0  waste= 1.1 miss= 1.5 speedup= 6.46x loss=1.0536
-claude     n=5187 exact=0.647 long=0.098 acc=  8.1/9.4   waste= 0.6 miss= 1.3 speedup= 5.88x loss=1.1094
-chatgpt    n=12852 exact=0.661 long=0.099 acc=  7.1/8.3   waste= 0.9 miss= 1.2 speedup= 5.28x loss=1.1312
-dspark     n=15009 exact=0.637 long=0.107 acc=  6.5/7.7   waste= 0.8 miss= 1.1 speedup= 4.97x loss=1.1970
-Overall    n=52823 exact=0.684 long=0.091 acc= 13.1/15.3  waste= 1.2 miss= 2.2 speedup= 7.87x loss=1.0449
+copygen/code n=5686 exact=0.735 long=0.060 acc= 30.1/38.9  waste= 2.6 miss= 8.8 speedup=11.65x loss=0.8530
+copygen/contract n=4045 exact=0.884 long=0.044 acc= 39.5/42.1  waste= 1.6 miss= 2.7 speedup=13.14x loss=0.4787
+copygen/literature n= 761 exact=0.787 long=0.067 acc= 55.1/60.2  waste= 4.5 miss= 5.1 speedup=14.03x loss=0.6236
+codex      n=9283 exact=0.685 long=0.087 acc=  9.5/11.0  waste= 0.9 miss= 1.6 speedup= 6.45x loss=1.0609
+claude     n=5187 exact=0.647 long=0.092 acc=  8.1/9.4   waste= 0.5 miss= 1.3 speedup= 5.86x loss=1.1151
+chatgpt    n=12852 exact=0.662 long=0.093 acc=  7.1/8.3   waste= 0.7 miss= 1.2 speedup= 5.28x loss=1.1404
+dspark     n=15009 exact=0.638 long=0.098 acc=  6.5/7.7   waste= 0.6 miss= 1.2 speedup= 4.96x loss=1.1994
+Overall    n=52823 exact=0.684 long=0.086 acc= 13.1/15.3  waste= 1.0 miss= 2.3 speedup= 7.90x loss=1.0517
 --- by copy length ---
-5-16       n=46848 exact=0.707 long=0.090 acc=  6.2/6.8   waste= 0.7 miss= 0.5 speedup= 4.80x
-17-64      n=4201 exact=0.451 long=0.109 acc= 23.2/29.2  waste= 4.3 miss= 6.0 speedup= 9.98x
-65-512     n=1670 exact=0.619 long=0.077 acc=150.5/182.2 waste= 5.1 miss=31.7 speedup=17.24x
-512+       n= 104 exact=0.413 long=0.010 acc=486.1/634.4 waste= 0.0 miss=148.3 speedup=19.25x
-[FT_EP1] multi-c oracle=89.90% c=0.01:p=0.50(89.2%) c=0.05:p=0.20(88.2%) c=0.2:p=0.10(92.3%)
+5-16       n=46848 exact=0.709 long=0.085 acc=  6.2/6.8   waste= 0.6 miss= 0.5 speedup= 4.82x
+17-64      n=4201 exact=0.438 long=0.096 acc= 22.7/29.2  waste= 4.2 miss= 6.5 speedup= 9.89x
+65-512     n=1670 exact=0.625 long=0.071 acc=151.4/182.2 waste= 4.3 miss=30.9 speedup=17.34x
+512+       n= 104 exact=0.423 long=0.000 acc=490.2/634.4 waste= 0.0 miss=144.2 speedup=19.25x
 === DELTA vs BASELINE (ep 1, c=0.05) ===
-5-16               oracle= 88.3%-> 91.4% ( +3.1%) sp= 4.64x-> 4.80x exact=0.680->0.707 short=0.278->0.203
-17-64              oracle= 73.1%-> 82.4% ( +9.2%) sp= 8.86x-> 9.98x exact=0.345->0.451 short=0.583->0.440
-65-512             oracle= 95.1%-> 95.2% ( +0.1%) sp=17.23x->17.24x exact=0.596->0.619 short=0.305->0.304
-512+               oracle= 98.9%-> 99.1% ( +0.2%) sp=19.21x->19.25x exact=0.538->0.413 short=0.394->0.577
-copygen/code       oracle= 84.9%-> 86.5% ( +1.5%) sp=11.42x->11.62x exact=0.705->0.734 short=0.227->0.203
-copygen/contract   oracle= 94.7%-> 95.1% ( +0.4%) sp=13.05x->13.11x exact=0.857->0.879 short=0.092->0.078
-copygen/literature oracle= 87.1%-> 91.2% ( +4.1%) sp=13.24x->13.86x exact=0.752->0.788 short=0.159->0.143
-codex              oracle= 82.1%-> 88.0% ( +5.8%) sp= 6.03x-> 6.46x exact=0.644->0.687 short=0.314->0.222
-claude             oracle= 82.8%-> 88.8% ( +6.0%) sp= 5.48x-> 5.88x exact=0.603->0.647 short=0.357->0.255
-chatgpt            oracle= 83.1%-> 87.0% ( +3.9%) sp= 5.04x-> 5.28x exact=0.628->0.661 short=0.331->0.240
-dspark             oracle= 83.0%-> 86.5% ( +3.6%) sp= 4.77x-> 4.97x exact=0.609->0.637 short=0.349->0.257
-Overall            oracle= 87.4%-> 88.2% ( +0.7%) sp= 7.81x-> 7.87x exact=0.650->0.684 short=0.304->0.225
+5-16               oracle= 88.3%-> 91.7% ( +3.4%) sp= 4.64x-> 4.82x exact=0.680->0.709 short=0.278->0.205
+17-64              oracle= 73.1%-> 81.6% ( +8.5%) sp= 8.86x-> 9.89x exact=0.345->0.438 short=0.583->0.466
+65-512             oracle= 95.1%-> 95.7% ( +0.6%) sp=17.23x->17.34x exact=0.596->0.625 short=0.305->0.305
+512+               oracle= 98.9%-> 99.2% ( +0.2%) sp=19.21x->19.25x exact=0.538->0.423 short=0.394->0.577
+copygen/code       oracle= 84.9%-> 86.7% ( +1.7%) sp=11.42x->11.65x exact=0.705->0.735 short=0.227->0.205
+copygen/contract   oracle= 94.7%-> 95.3% ( +0.6%) sp=13.05x->13.14x exact=0.857->0.884 short=0.092->0.072
+copygen/literature oracle= 87.1%-> 92.3% ( +5.2%) sp=13.24x->14.03x exact=0.752->0.787 short=0.159->0.146
+codex              oracle= 82.1%-> 87.8% ( +5.7%) sp= 6.03x-> 6.45x exact=0.644->0.685 short=0.314->0.227
+claude             oracle= 82.8%-> 88.5% ( +5.7%) sp= 5.48x-> 5.86x exact=0.603->0.647 short=0.357->0.261
+chatgpt            oracle= 83.1%-> 87.1% ( +4.0%) sp= 5.04x-> 5.28x exact=0.628->0.662 short=0.331->0.245
+dspark             oracle= 83.0%-> 86.4% ( +3.4%) sp= 4.77x-> 4.96x exact=0.609->0.638 short=0.349->0.264
+Overall            oracle= 87.4%-> 88.5% ( +1.1%) sp= 7.81x-> 7.90x exact=0.650->0.684 short=0.304->0.230
 saved /root/autodl-tmp/evolution-infer/checkpoints/r_locator_ft.pt
 [cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=73.6GB
-[ft ep 2/2 s1] step 650/1292 loss=0.1718 lr=2.92e-05
-[ft ep 2/2 s1] step 660/1292 loss=0.4911 lr=2.86e-05
-[ft ep 2/2 s1] step 670/1292 loss=0.2185 lr=2.80e-05
-[ft ep 2/2 s1] step 680/1292 loss=0.1774 lr=2.74e-05
-[ft ep 2/2 s1] step 690/1292 loss=0.4055 lr=2.69e-05
-[ft ep 2/2 s1] step 700/1292 loss=0.6319 lr=2.63e-05
-[ft ep 2/2 s1] step 710/1292 loss=0.3420 lr=2.57e-05
-[ft ep 2/2 s1] step 720/1292 loss=0.1807 lr=2.51e-05
-[ft ep 2/2 s1] step 730/1292 loss=0.4438 lr=2.46e-05
-[ft ep 2/2 s1] step 740/1292 loss=0.2309 lr=2.40e-05
-[ft ep 2/2 s1] step 750/1292 loss=0.1505 lr=2.34e-05
-[ft ep 2/2 s1] step 760/1292 loss=0.1296 lr=2.29e-05
-[ft ep 2/2 s1] step 770/1292 loss=0.4186 lr=2.23e-05
-[ft ep 2/2 s1] step 780/1292 loss=0.2202 lr=2.18e-05
-[ft ep 2/2 s1] step 790/1292 loss=0.3228 lr=2.12e-05
-[ft ep 2/2 s1] step 800/1292 loss=0.5396 lr=2.06e-05
-[ft ep 2/2 s1] step 810/1292 loss=0.2207 lr=2.01e-05
-[ft ep 2/2 s1] step 820/1292 loss=0.1991 lr=1.96e-05
-[ft ep 2/2 s1] step 830/1292 loss=1.2785 lr=1.90e-05
-[ft ep 2/2 s1] step 840/1292 loss=0.5011 lr=1.85e-05
-[ft ep 2/2 s1] step 850/1292 loss=0.1461 lr=1.80e-05
-[ft ep 2/2 s1] step 860/1292 loss=0.5412 lr=1.74e-05
-[ft ep 2/2 s1] step 870/1292 loss=0.1428 lr=1.69e-05
-[ft ep 2/2 s1] step 880/1292 loss=0.2616 lr=1.64e-05
-[ft ep 2/2 s1] step 890/1292 loss=0.4437 lr=1.59e-05
-[ft ep 2/2 s1] step 900/1292 loss=0.2470 lr=1.54e-05
-[ft ep 2/2 s1] step 910/1292 loss=0.2961 lr=1.50e-05
-[ft ep 2/2 s1] step 920/1292 loss=0.1376 lr=1.45e-05
-[ft ep 2/2 s1] step 930/1292 loss=0.2246 lr=1.40e-05
-[ft ep 2/2 s1] step 940/1292 loss=0.4951 lr=1.36e-05
-[ft ep 2/2 s1] step 950/1292 loss=0.4842 lr=1.31e-05
-[ft ep 2/2 s1] step 960/1292 loss=0.8208 lr=1.27e-05
+[ft ep 2/2 s1] step 650/1292 loss=0.2604 lr=2.48e-05
+[ft ep 2/2 s1] step 660/1292 loss=0.6028 lr=2.42e-05
+[ft ep 2/2 s1] step 670/1292 loss=0.3082 lr=2.36e-05
+[ft ep 2/2 s1] step 680/1292 loss=0.2264 lr=2.30e-05
+[ft ep 2/2 s1] step 690/1292 loss=0.5697 lr=2.24e-05
+[ft ep 2/2 s1] step 700/1292 loss=0.7975 lr=2.18e-05
+[ft ep 2/2 s1] step 710/1292 loss=0.4367 lr=2.12e-05
+[ft ep 2/2 s1] step 720/1292 loss=0.2953 lr=2.06e-05
+[ft ep 2/2 s1] step 730/1292 loss=0.5586 lr=2.00e-05
+[ft ep 2/2 s1] step 740/1292 loss=0.3167 lr=1.94e-05
+[ft ep 2/2 s1] step 750/1292 loss=0.2396 lr=1.88e-05
+[ft ep 2/2 s1] step 760/1292 loss=0.1783 lr=1.82e-05
+[ft ep 2/2 s1] step 770/1292 loss=0.5342 lr=1.76e-05
+[ft ep 2/2 s1] step 780/1292 loss=0.3041 lr=1.71e-05
+[ft ep 2/2 s1] step 790/1292 loss=0.4523 lr=1.65e-05
+[ft ep 2/2 s1] step 800/1292 loss=0.7448 lr=1.59e-05
+[ft ep 2/2 s1] step 810/1292 loss=0.2575 lr=1.53e-05
+[ft ep 2/2 s1] step 820/1292 loss=0.2709 lr=1.48e-05
+[ft ep 2/2 s1] step 830/1292 loss=1.6245 lr=1.42e-05
+[ft ep 2/2 s1] step 840/1292 loss=0.7309 lr=1.37e-05
+[ft ep 2/2 s1] step 850/1292 loss=0.2198 lr=1.32e-05
+[ft ep 2/2 s1] step 860/1292 loss=0.7306 lr=1.26e-05
+[ft ep 2/2 s1] step 870/1292 loss=0.2204 lr=1.21e-05
+[ft ep 2/2 s1] step 880/1292 loss=0.3589 lr=1.16e-05
+[ft ep 2/2 s1] step 890/1292 loss=0.5504 lr=1.11e-05
+[ft ep 2/2 s1] step 900/1292 loss=0.3351 lr=1.06e-05
+[ft ep 2/2 s1] step 910/1292 loss=0.3437 lr=1.01e-05
+[ft ep 2/2 s1] step 920/1292 loss=0.1994 lr=9.60e-06
+[ft ep 2/2 s1] step 930/1292 loss=0.3075 lr=9.12e-06
+[ft ep 2/2 s1] step 940/1292 loss=0.6123 lr=8.66e-06
+[ft ep 2/2 s1] step 950/1292 loss=0.6166 lr=8.20e-06
+[ft ep 2/2 s1] step 960/1292 loss=0.9841 lr=7.76e-06
 [cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard1
 [cache:train_shard0] total=2583 cached=4 missing=2579 free_disk=345.9GB
-[cache:train_shard0] 1/2579 (4837 tok/s, elapsed=0s, eta=1133s)
-[cache:train_shard0] 50/2579 (5068 tok/s, elapsed=17s, eta=863s)
-[cache:train_shard0] 100/2579 (5082 tok/s, elapsed=38s, eta=942s)
-[cache:train_shard0] 150/2579 (5087 tok/s, elapsed=59s, eta=953s)
+[cache:train_shard0] 1/2579 (4849 tok/s, elapsed=0s, eta=1130s)
+[cache:train_shard0] 50/2579 (5139 tok/s, elapsed=17s, eta=851s)
+[cache:train_shard0] 100/2579 (5108 tok/s, elapsed=38s, eta=937s)
+[cache:train_shard0] 150/2579 (5094 tok/s, elapsed=59s, eta=952s)
 [cache:train_shard0] 200/2579 (5081 tok/s, elapsed=81s, eta=969s)
-[cache:train_shard0] 250/2579 (5068 tok/s, elapsed=106s, eta=986s)
-[cache:train_shard0] 300/2579 (5040 tok/s, elapsed=133s, eta=1011s)
-[cache:train_shard0] 350/2579 (5015 tok/s, elapsed=161s, eta=1027s)
-[cache:train_shard0] 400/2579 (5006 tok/s, elapsed=191s, eta=1043s)
-[cache:train_shard0] 450/2579 (4976 tok/s, elapsed=228s, eta=1079s)
-[cache:train_shard0] 500/2579 (4924 tok/s, elapsed=274s, eta=1141s)
-[cache:train_shard0] 550/2579 (4866 tok/s, elapsed=329s, eta=1215s)
-[cache:train_shard0] 600/2579 (4839 tok/s, elapsed=392s, eta=1293s)
-[cache:train_shard0] 650/2579 (4820 tok/s, elapsed=459s, eta=1361s)
-[cache:train_shard0] 700/2579 (4799 tok/s, elapsed=537s, eta=1441s)
-[cache:train_shard0] 750/2579 (4786 tok/s, elapsed=606s, eta=1477s)
-[cache:train_shard0] 800/2579 (4786 tok/s, elapsed=621s, eta=1381s)
-[cache:train_shard0] 850/2579 (4784 tok/s, elapsed=639s, eta=1299s)
-[cache:train_shard0] 900/2579 (4783 tok/s, elapsed=656s, eta=1224s)
-[cache:train_shard0] 950/2579 (4782 tok/s, elapsed=675s, eta=1157s)
-[cache:train_shard0] 1000/2579 (4781 tok/s, elapsed=695s, eta=1097s)
-[cache:train_shard0] 1050/2579 (4781 tok/s, elapsed=716s, eta=1043s)
-[cache:train_shard0] 1100/2579 (4778 tok/s, elapsed=740s, eta=995s)
-[cache:train_shard0] 1150/2579 (4772 tok/s, elapsed=776s, eta=965s)
-[cache:train_shard0] 1200/2579 (4769 tok/s, elapsed=810s, eta=931s)
-[cache:train_shard0] 1250/2579 (4765 tok/s, elapsed=845s, eta=898s)
-[cache:train_shard0] 1300/2579 (4764 tok/s, elapsed=872s, eta=858s)
-[cache:train_shard0] 1350/2579 (4761 tok/s, elapsed=896s, eta=816s)
-[cache:train_shard0] 1400/2579 (4760 tok/s, elapsed=923s, eta=777s)
-[cache:train_shard0] 1450/2579 (4759 tok/s, elapsed=946s, eta=736s)
-[cache:train_shard0] 1500/2579 (4756 tok/s, elapsed=971s, eta=698s)
-[cache:train_shard0] 1550/2579 (4751 tok/s, elapsed=1009s, eta=670s)
-[cache:train_shard0] 1600/2579 (4747 tok/s, elapsed=1033s, eta=632s)
-[cache:train_shard0] 1650/2579 (4745 tok/s, elapsed=1061s, eta=597s)
-[cache:train_shard0] 1700/2579 (4744 tok/s, elapsed=1083s, eta=560s)
-[cache:train_shard0] 1750/2579 (4742 tok/s, elapsed=1121s, eta=531s)
-[cache:train_shard0] 1800/2579 (4740 tok/s, elapsed=1158s, eta=501s)
-[cache:train_shard0] 1850/2579 (4740 tok/s, elapsed=1190s, eta=469s)
-[cache:train_shard0] 1900/2579 (4739 tok/s, elapsed=1223s, eta=437s)
-[cache:train_shard0] 1950/2579 (4740 tok/s, elapsed=1263s, eta=407s)
-[cache:train_shard0] 2000/2579 (4737 tok/s, elapsed=1288s, eta=373s)
-[cache:train_shard0] 2050/2579 (4736 tok/s, elapsed=1305s, eta=337s)
-[cache:train_shard0] 2100/2579 (4734 tok/s, elapsed=1319s, eta=301s)
-[cache:train_shard0] 2150/2579 (4734 tok/s, elapsed=1340s, eta=267s)
-[cache:train_shard0] 2200/2579 (4732 tok/s, elapsed=1368s, eta=236s)
-[cache:train_shard0] 2250/2579 (4732 tok/s, elapsed=1395s, eta=204s)
-[cache:train_shard0] 2300/2579 (4731 tok/s, elapsed=1424s, eta=173s)
-[cache:train_shard0] 2350/2579 (4731 tok/s, elapsed=1435s, eta=140s)
-[cache:train_shard0] 2400/2579 (4731 tok/s, elapsed=1449s, eta=108s)
-[cache:train_shard0] 2450/2579 (4730 tok/s, elapsed=1456s, eta=77s)
-[cache:train_shard0] 2500/2579 (4731 tok/s, elapsed=1474s, eta=47s)
-[cache:train_shard0] 2550/2579 (4731 tok/s, elapsed=1485s, eta=17s)
-[cache:train_shard0] 2579/2579 (4731 tok/s, elapsed=1503s, eta=0s)
-[ft ep 2/2 s0] step 970/1292 loss=0.2466 lr=1.23e-05
-[ft ep 2/2 s0] step 980/1292 loss=0.2667 lr=1.18e-05
-[ft ep 2/2 s0] step 990/1292 loss=0.6501 lr=1.14e-05
-[ft ep 2/2 s0] step 1000/1292 loss=0.1816 lr=1.10e-05
-[ft ep 2/2 s0] step 1010/1292 loss=0.1747 lr=1.06e-05
-[ft ep 2/2 s0] step 1020/1292 loss=0.3846 lr=1.03e-05
-[ft ep 2/2 s0] step 1030/1292 loss=0.2196 lr=9.90e-06
-[ft ep 2/2 s0] step 1040/1292 loss=0.1698 lr=9.55e-06
-[ft ep 2/2 s0] step 1050/1292 loss=0.1450 lr=9.21e-06
-[ft ep 2/2 s0] step 1060/1292 loss=0.4574 lr=8.88e-06
-[ft ep 2/2 s0] step 1070/1292 loss=0.3451 lr=8.56e-06
-[ft ep 2/2 s0] step 1080/1292 loss=0.2092 lr=8.26e-06
-[ft ep 2/2 s0] step 1090/1292 loss=0.2364 lr=7.97e-06
-[ft ep 2/2 s0] step 1100/1292 loss=0.2311 lr=7.69e-06
-[ft ep 2/2 s0] step 1110/1292 loss=0.3931 lr=7.42e-06
-[ft ep 2/2 s0] step 1120/1292 loss=0.3894 lr=7.17e-06
-[ft ep 2/2 s0] step 1130/1292 loss=0.9293 lr=6.93e-06
-[ft ep 2/2 s0] step 1140/1292 loss=0.4139 lr=6.70e-06
-[ft ep 2/2 s0] step 1150/1292 loss=0.2990 lr=6.49e-06
-[ft ep 2/2 s0] step 1160/1292 loss=0.2647 lr=6.29e-06
-[ft ep 2/2 s0] step 1170/1292 loss=0.3830 lr=6.10e-06
-[ft ep 2/2 s0] step 1180/1292 loss=0.5403 lr=5.93e-06
-[ft ep 2/2 s0] step 1190/1292 loss=0.4247 lr=5.78e-06
-[ft ep 2/2 s0] step 1200/1292 loss=0.3857 lr=5.63e-06
-[ft ep 2/2 s0] step 1210/1292 loss=0.2775 lr=5.51e-06
-[ft ep 2/2 s0] step 1220/1292 loss=0.2628 lr=5.39e-06
-[ft ep 2/2 s0] step 1230/1292 loss=0.3045 lr=5.29e-06
-[ft ep 2/2 s0] step 1240/1292 loss=0.3680 lr=5.21e-06
-[ft ep 2/2 s0] step 1250/1292 loss=0.3234 lr=5.14e-06
-[ft ep 2/2 s0] step 1260/1292 loss=0.2518 lr=5.08e-06
-[ft ep 2/2 s0] step 1270/1292 loss=0.3411 lr=5.04e-06
-[ft ep 2/2 s0] step 1280/1292 loss=0.2488 lr=5.01e-06
-[ft ep 2/2 s0] step 1290/1292 loss=0.2511 lr=5.00e-06
-[ft ep 2/2 s0] step 1292/1292 loss=0.2849 lr=5.00e-06
+[cache:train_shard0] 250/2579 (5058 tok/s, elapsed=106s, eta=988s)
+[cache:train_shard0] 300/2579 (5075 tok/s, elapsed=132s, eta=1004s)
+[cache:train_shard0] 350/2579 (5081 tok/s, elapsed=159s, eta=1014s)
+[cache:train_shard0] 400/2579 (5095 tok/s, elapsed=188s, eta=1025s)
+[cache:train_shard0] 450/2579 (5086 tok/s, elapsed=223s, eta=1055s)
+[cache:train_shard0] 500/2579 (5070 tok/s, elapsed=267s, eta=1108s)
+[cache:train_shard0] 550/2579 (5032 tok/s, elapsed=319s, eta=1175s)
+[cache:train_shard0] 600/2579 (4990 tok/s, elapsed=380s, eta=1254s)
+[cache:train_shard0] 650/2579 (4947 tok/s, elapsed=447s, eta=1326s)
+[cache:train_shard0] 700/2579 (4918 tok/s, elapsed=524s, eta=1406s)
+[cache:train_shard0] 750/2579 (4901 tok/s, elapsed=591s, eta=1442s)
+[cache:train_shard0] 800/2579 (4906 tok/s, elapsed=606s, eta=1348s)
+[cache:train_shard0] 850/2579 (4912 tok/s, elapsed=622s, eta=1266s)
+[cache:train_shard0] 900/2579 (4917 tok/s, elapsed=638s, eta=1190s)
+[cache:train_shard0] 950/2579 (4924 tok/s, elapsed=655s, eta=1124s)
+[cache:train_shard0] 1000/2579 (4931 tok/s, elapsed=674s, eta=1064s)
+[cache:train_shard0] 1050/2579 (4939 tok/s, elapsed=693s, eta=1009s)
+[cache:train_shard0] 1100/2579 (4944 tok/s, elapsed=716s, eta=962s)
+[cache:train_shard0] 1150/2579 (4937 tok/s, elapsed=750s, eta=932s)
+[cache:train_shard0] 1200/2579 (4927 tok/s, elapsed=784s, eta=901s)
+[cache:train_shard0] 1250/2579 (4919 tok/s, elapsed=818s, eta=870s)
+[cache:train_shard0] 1300/2579 (4917 tok/s, elapsed=845s, eta=831s)
+[cache:train_shard0] 1350/2579 (4912 tok/s, elapsed=869s, eta=791s)
+[cache:train_shard0] 1400/2579 (4908 tok/s, elapsed=895s, eta=754s)
+[cache:train_shard0] 1450/2579 (4907 tok/s, elapsed=917s, eta=714s)
+[cache:train_shard0] 1500/2579 (4902 tok/s, elapsed=942s, eta=677s)
+[cache:train_shard0] 1550/2579 (4898 tok/s, elapsed=979s, eta=650s)
+[cache:train_shard0] 1600/2579 (4898 tok/s, elapsed=1001s, eta=613s)
+[cache:train_shard0] 1650/2579 (4897 tok/s, elapsed=1028s, eta=579s)
+[cache:train_shard0] 1700/2579 (4895 tok/s, elapsed=1049s, eta=543s)
+[cache:train_shard0] 1750/2579 (4894 tok/s, elapsed=1086s, eta=515s)
+[cache:train_shard0] 1800/2579 (4890 tok/s, elapsed=1123s, eta=486s)
+[cache:train_shard0] 1850/2579 (4887 tok/s, elapsed=1154s, eta=455s)
+[cache:train_shard0] 1900/2579 (4885 tok/s, elapsed=1187s, eta=424s)
+[cache:train_shard0] 1950/2579 (4883 tok/s, elapsed=1226s, eta=395s)
+[cache:train_shard0] 2000/2579 (4879 tok/s, elapsed=1251s, eta=362s)
+[cache:train_shard0] 2050/2579 (4877 tok/s, elapsed=1267s, eta=327s)
+[cache:train_shard0] 2100/2579 (4877 tok/s, elapsed=1280s, eta=292s)
+[cache:train_shard0] 2150/2579 (4878 tok/s, elapsed=1301s, eta=260s)
+[cache:train_shard0] 2200/2579 (4878 tok/s, elapsed=1328s, eta=229s)
+[cache:train_shard0] 2250/2579 (4880 tok/s, elapsed=1352s, eta=198s)
+[cache:train_shard0] 2300/2579 (4880 tok/s, elapsed=1381s, eta=168s)
+[cache:train_shard0] 2350/2579 (4880 tok/s, elapsed=1391s, eta=136s)
+[cache:train_shard0] 2400/2579 (4879 tok/s, elapsed=1405s, eta=105s)
+[cache:train_shard0] 2450/2579 (4878 tok/s, elapsed=1412s, eta=74s)
+[cache:train_shard0] 2500/2579 (4879 tok/s, elapsed=1429s, eta=45s)
+[cache:train_shard0] 2550/2579 (4879 tok/s, elapsed=1440s, eta=16s)
+[cache:train_shard0] 2579/2579 (4878 tok/s, elapsed=1457s, eta=0s)
+[ft ep 2/2 s0] step 970/1292 loss=0.3642 lr=7.32e-06
+[ft ep 2/2 s0] step 980/1292 loss=0.3023 lr=6.90e-06
+[ft ep 2/2 s0] step 990/1292 loss=0.6897 lr=6.48e-06
+[ft ep 2/2 s0] step 1000/1292 loss=0.2350 lr=6.08e-06
+[ft ep 2/2 s0] step 1010/1292 loss=0.2454 lr=5.69e-06
+[ft ep 2/2 s0] step 1020/1292 loss=0.4487 lr=5.31e-06
+[ft ep 2/2 s0] step 1030/1292 loss=0.2983 lr=4.94e-06
+[ft ep 2/2 s0] step 1040/1292 loss=0.3145 lr=4.58e-06
+[ft ep 2/2 s0] step 1050/1292 loss=0.2411 lr=4.24e-06
+[ft ep 2/2 s0] step 1060/1292 loss=0.5125 lr=3.91e-06
+[ft ep 2/2 s0] step 1070/1292 loss=0.4606 lr=3.59e-06
+[ft ep 2/2 s0] step 1080/1292 loss=0.2639 lr=3.28e-06
+[ft ep 2/2 s0] step 1090/1292 loss=0.3741 lr=2.98e-06
+[ft ep 2/2 s0] step 1100/1292 loss=0.2529 lr=2.70e-06
+[ft ep 2/2 s0] step 1110/1292 loss=0.4703 lr=2.43e-06
+[ft ep 2/2 s0] step 1120/1292 loss=0.5328 lr=2.18e-06
+[ft ep 2/2 s0] step 1130/1292 loss=1.1786 lr=1.94e-06
+[ft ep 2/2 s0] step 1140/1292 loss=0.5332 lr=1.71e-06
+[ft ep 2/2 s0] step 1150/1292 loss=0.3857 lr=1.50e-06
+[ft ep 2/2 s0] step 1160/1292 loss=0.3027 lr=1.30e-06
+[ft ep 2/2 s0] step 1170/1292 loss=0.5881 lr=1.11e-06
+[ft ep 2/2 s0] step 1180/1292 loss=0.6936 lr=9.38e-07
+[ft ep 2/2 s0] step 1190/1292 loss=0.5892 lr=7.80e-07
+[ft ep 2/2 s0] step 1200/1292 loss=0.3697 lr=6.37e-07
+[ft ep 2/2 s0] step 1210/1292 loss=0.4176 lr=5.07e-07
+[ft ep 2/2 s0] step 1220/1292 loss=0.3417 lr=3.93e-07
+[ft ep 2/2 s0] step 1230/1292 loss=0.3937 lr=2.93e-07
+[ft ep 2/2 s0] step 1240/1292 loss=0.5267 lr=2.07e-07
+[ft ep 2/2 s0] step 1250/1292 loss=0.4103 lr=1.37e-07
+[ft ep 2/2 s0] step 1260/1292 loss=0.3569 lr=8.04e-08
+[ft ep 2/2 s0] step 1270/1292 loss=0.4261 lr=3.91e-08
+[ft ep 2/2 s0] step 1280/1292 loss=0.3249 lr=1.25e-08
+[ft ep 2/2 s0] step 1290/1292 loss=0.3114 lr=6.65e-10
+[ft ep 2/2 s0] step 1292/1292 loss=0.3977 lr=7.39e-11
 --- FT_EP2: threshold sweep on valid ---
-p=0.02     n=52823 exact=0.619 long=0.020 acc= 10.9/15.3  waste= 0.1 miss= 4.5 speedup= 7.25x
-p=0.05     n=52823 exact=0.648 long=0.035 acc= 11.7/15.3  waste= 0.3 miss= 3.7 speedup= 7.54x
-p=0.10     n=52823 exact=0.671 long=0.057 acc= 12.4/15.3  waste= 0.6 miss= 2.9 speedup= 7.76x
-p=0.20     n=52823 exact=0.686 long=0.097 acc= 13.1/15.3  waste= 1.1 miss= 2.2 speedup= 7.88x
-p=0.30     n=52823 exact=0.684 long=0.138 acc= 13.5/15.3  waste= 1.8 miss= 1.8 speedup= 7.86x
-p=0.40     n=52823 exact=0.672 long=0.182 acc= 13.8/15.3  waste= 2.8 miss= 1.6 speedup= 7.75x
-p=0.50     n=52823 exact=0.651 long=0.232 acc= 14.0/15.3  waste= 4.1 miss= 1.3 speedup= 7.55x
-p=0.60     n=52823 exact=0.623 long=0.286 acc= 14.2/15.3  waste= 6.3 miss= 1.1 speedup= 7.20x
-p=0.70     n=52823 exact=0.587 long=0.344 acc= 14.5/15.3  waste= 9.8 miss= 0.9 speedup= 6.69x
-p=0.80     n=52823 exact=0.537 long=0.414 acc= 14.7/15.3  waste=17.1 miss= 0.6 speedup= 5.79x
-p=0.90     n=52823 exact=0.463 long=0.509 acc= 14.9/15.3  waste=35.6 miss= 0.4 speedup= 4.30x
-p=0.95     n=52823 exact=0.398 long=0.585 acc= 15.1/15.3  waste=62.7 miss= 0.2 speedup= 3.12x
-p=0.98     n=52823 exact=0.323 long=0.669 acc= 15.2/15.3  waste=113.3 miss= 0.1 speedup= 2.06x
-best_threshold=0.20 (speedup=7.88x)
-=== FT_EP2 VALID (p=0.20) ===
-copygen/code n=5686 exact=0.738 long=0.071 acc= 29.8/38.9  waste= 2.2 miss= 9.1 speedup=11.69x loss=0.8701
-copygen/contract n=4045 exact=0.883 long=0.046 acc= 39.2/42.1  waste= 1.6 miss= 3.0 speedup=13.10x loss=0.4943
-copygen/literature n= 761 exact=0.792 long=0.068 acc= 54.6/60.2  waste= 5.3 miss= 5.6 speedup=13.84x loss=0.6307
-codex      n=9283 exact=0.688 long=0.103 acc=  9.7/11.0  waste= 1.1 miss= 1.4 speedup= 6.49x loss=1.1086
-claude     n=5187 exact=0.651 long=0.110 acc=  8.2/9.4   waste= 0.6 miss= 1.2 speedup= 5.90x loss=1.1563
-chatgpt    n=12852 exact=0.662 long=0.106 acc=  7.2/8.3   waste= 0.9 miss= 1.1 speedup= 5.31x loss=1.1863
-dspark     n=15009 exact=0.640 long=0.109 acc=  6.5/7.7   waste= 0.8 miss= 1.1 speedup= 4.97x loss=1.2366
-Overall    n=52823 exact=0.686 long=0.098 acc= 13.1/15.3  waste= 1.1 miss= 2.2 speedup= 7.89x loss=1.0890
+p=0.02     n=52823 exact=0.622 long=0.021 acc= 10.9/15.3  waste= 0.2 miss= 4.4 speedup= 7.26x
+p=0.05     n=52823 exact=0.650 long=0.036 acc= 11.7/15.3  waste= 0.3 miss= 3.6 speedup= 7.56x
+p=0.10     n=52823 exact=0.671 long=0.056 acc= 12.4/15.3  waste= 0.5 miss= 2.9 speedup= 7.77x
+p=0.20     n=52823 exact=0.685 long=0.093 acc= 13.0/15.3  waste= 1.0 miss= 2.3 speedup= 7.88x
+p=0.30     n=52823 exact=0.687 long=0.128 acc= 13.4/15.3  waste= 1.6 miss= 1.9 speedup= 7.89x
+p=0.40     n=52823 exact=0.677 long=0.167 acc= 13.7/15.3  waste= 2.3 miss= 1.6 speedup= 7.83x
+p=0.50     n=52823 exact=0.661 long=0.210 acc= 13.9/15.3  waste= 3.3 miss= 1.4 speedup= 7.68x
+p=0.60     n=52823 exact=0.638 long=0.259 acc= 14.1/15.3  waste= 4.9 miss= 1.2 speedup= 7.44x
+p=0.70     n=52823 exact=0.606 long=0.315 acc= 14.4/15.3  waste= 7.4 miss= 1.0 speedup= 7.06x
+p=0.80     n=52823 exact=0.561 long=0.382 acc= 14.6/15.3  waste=12.6 miss= 0.7 speedup= 6.31x
+p=0.90     n=52823 exact=0.489 long=0.477 acc= 14.9/15.3  waste=27.2 miss= 0.5 speedup= 4.86x
+p=0.95     n=52823 exact=0.425 long=0.555 acc= 15.0/15.3  waste=50.1 miss= 0.3 speedup= 3.57x
+p=0.98     n=52823 exact=0.351 long=0.638 acc= 15.2/15.3  waste=94.6 miss= 0.2 speedup= 2.36x
+best_threshold=0.30 (speedup=7.89x)
+=== FT_EP2 VALID (p=0.30) ===
+copygen/code n=5686 exact=0.744 long=0.095 acc= 30.8/38.9  waste= 3.4 miss= 8.2 speedup=11.57x loss=0.8817
+copygen/contract n=4045 exact=0.886 long=0.056 acc= 39.9/42.1  waste= 1.8 miss= 2.3 speedup=13.13x loss=0.5030
+copygen/literature n= 761 exact=0.791 long=0.096 acc= 55.9/60.2  waste= 7.2 miss= 4.3 speedup=13.61x loss=0.6362
+codex      n=9283 exact=0.689 long=0.128 acc=  9.8/11.0  waste= 1.5 miss= 1.2 speedup= 6.48x loss=1.1248
+claude     n=5187 exact=0.645 long=0.144 acc=  8.3/9.4   waste= 0.9 miss= 1.1 speedup= 5.92x loss=1.1728
+chatgpt    n=12852 exact=0.664 long=0.138 acc=  7.3/8.3   waste= 1.2 miss= 1.0 speedup= 5.32x loss=1.2087
+dspark     n=15009 exact=0.638 long=0.147 acc=  6.7/7.7   waste= 1.1 miss= 0.9 speedup= 5.01x loss=1.2543
+Overall    n=52823 exact=0.687 long=0.128 acc= 13.4/15.3  waste= 1.5 miss= 1.9 speedup= 7.89x loss=1.1059
 --- by copy length ---
-5-16       n=46848 exact=0.710 long=0.097 acc=  6.3/6.8   waste= 0.7 miss= 0.5 speedup= 4.81x
-17-64      n=4201 exact=0.457 long=0.117 acc= 23.3/29.2  waste= 3.8 miss= 5.9 speedup=10.11x
-65-512     n=1670 exact=0.622 long=0.077 acc=150.7/182.2 waste= 5.2 miss=31.6 speedup=17.23x
-512+       n= 104 exact=0.404 long=0.019 acc=475.9/634.4 waste= 0.1 miss=158.5 speedup=19.23x
-[FT_EP2] multi-c oracle=89.91% c=0.01:p=0.50(89.3%) c=0.05:p=0.20(88.3%) c=0.2:p=0.05(92.2%)
+5-16       n=46848 exact=0.708 long=0.129 acc=  6.3/6.8   waste= 1.0 miss= 0.4 speedup= 4.81x
+17-64      n=4201 exact=0.472 long=0.138 acc= 24.0/29.2  waste= 5.4 miss= 5.2 speedup= 9.93x
+65-512     n=1670 exact=0.645 long=0.094 acc=155.0/182.2 waste= 6.3 miss=27.2 speedup=17.19x
+512+       n= 104 exact=0.442 long=0.019 acc=492.2/634.4 waste= 0.1 miss=142.2 speedup=19.25x
 === DELTA vs BASELINE (ep 2, c=0.05) ===
-5-16               oracle= 88.3%-> 91.6% ( +3.3%) sp= 4.64x-> 4.81x exact=0.680->0.710 short=0.278->0.194
-17-64              oracle= 73.1%-> 83.5% (+10.4%) sp= 8.86x->10.11x exact=0.345->0.457 short=0.583->0.426
-65-512             oracle= 95.1%-> 95.1% ( +0.0%) sp=17.23x->17.23x exact=0.596->0.622 short=0.305->0.301
-512+               oracle= 98.9%-> 99.0% ( +0.1%) sp=19.21x->19.23x exact=0.538->0.404 short=0.394->0.577
-copygen/code       oracle= 84.9%-> 87.0% ( +2.0%) sp=11.42x->11.69x exact=0.705->0.738 short=0.227->0.192
-copygen/contract   oracle= 94.7%-> 95.0% ( +0.4%) sp=13.05x->13.10x exact=0.857->0.883 short=0.092->0.070
-copygen/literature oracle= 87.1%-> 91.0% ( +3.9%) sp=13.24x->13.84x exact=0.752->0.792 short=0.159->0.139
-codex              oracle= 82.1%-> 88.4% ( +6.2%) sp= 6.03x-> 6.49x exact=0.644->0.688 short=0.314->0.210
-claude             oracle= 82.8%-> 89.2% ( +6.4%) sp= 5.48x-> 5.90x exact=0.603->0.651 short=0.357->0.239
-chatgpt            oracle= 83.1%-> 87.5% ( +4.5%) sp= 5.04x-> 5.31x exact=0.628->0.662 short=0.331->0.232
-dspark             oracle= 83.0%-> 86.5% ( +3.6%) sp= 4.77x-> 4.97x exact=0.609->0.640 short=0.349->0.252
-Overall            oracle= 87.4%-> 88.3% ( +0.9%) sp= 7.81x-> 7.89x exact=0.650->0.686 short=0.304->0.216
-saved /root/autodl-tmp/evolution-infer/checkpoints/r_locator_ft.pt
+5-16               oracle= 88.3%-> 91.5% ( +3.2%) sp= 4.64x-> 4.81x exact=0.680->0.708 short=0.278->0.164
+17-64              oracle= 73.1%-> 81.9% ( +8.8%) sp= 8.86x-> 9.93x exact=0.345->0.472 short=0.583->0.390
+65-512             oracle= 95.1%-> 94.9% ( -0.2%) sp=17.23x->17.19x exact=0.596->0.645 short=0.305->0.261
+512+               oracle= 98.9%-> 99.2% ( +0.2%) sp=19.21x->19.25x exact=0.538->0.442 short=0.394->0.538
+copygen/code       oracle= 84.9%-> 86.1% ( +1.1%) sp=11.42x->11.57x exact=0.705->0.744 short=0.227->0.161
+copygen/contract   oracle= 94.7%-> 95.3% ( +0.6%) sp=13.05x->13.13x exact=0.857->0.886 short=0.092->0.058
+copygen/literature oracle= 87.1%-> 89.6% ( +2.5%) sp=13.24x->13.61x exact=0.752->0.791 short=0.159->0.113
+codex              oracle= 82.1%-> 88.2% ( +6.1%) sp= 6.03x-> 6.48x exact=0.644->0.689 short=0.314->0.183
+claude             oracle= 82.8%-> 89.3% ( +6.6%) sp= 5.48x-> 5.92x exact=0.603->0.645 short=0.357->0.210
+chatgpt            oracle= 83.1%-> 87.7% ( +4.7%) sp= 5.04x-> 5.32x exact=0.628->0.664 short=0.331->0.198
+dspark             oracle= 83.0%-> 87.3% ( +4.3%) sp= 4.77x-> 5.01x exact=0.609->0.638 short=0.349->0.214
+Overall            oracle= 87.4%-> 88.4% ( +1.0%) sp= 7.81x-> 7.89x exact=0.650->0.687 short=0.304->0.185
 [cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard0
-done! best_epoch=2 multi_c_oracle=89.91% (baseline=89.39%) report=/root/autodl-tmp/evolution-infer/results/finetune_r_locator_report.json
+done! best_epoch=1 speedup=7.90x (baseline=7.81x) report=/root/autodl-tmp/evolution-infer/results/finetune_r_locator_report.json
 EXIT_CODE=0
