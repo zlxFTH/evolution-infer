@@ -47,10 +47,10 @@ def neg_focus_loss(locator, x, labels, q):
     total = total + (bce * w).sum()
   return total
 
-def backward_ft(locator, x, labels, n, bs, q):
+def backward_ft(loss_fn, locator, x, labels, n, bs, q):
   return backward_chunks(
     x, q, labels, n, bs,
-    lambda f, y, qc, _: {"end": neg_focus_loss(locator, f, y, qc)},
+    lambda f, y, qc, _: {"end": loss_fn(locator, f, y, qc)},
   )
 
 def _oracle_pct(s, c):
@@ -92,20 +92,15 @@ def _print_delta(title, base, cur, c):
         flush=True,
       )
 
-def main():
+def run_finetune(loss_fn, default_output, default_report, default_epochs):
   p = argparse.ArgumentParser()
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
   p.add_argument("--dataset", type=Path, default=DATASET_DIR)
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   p.add_argument("--init", type=Path, default=ROOT / "checkpoints/r_locator.pt")
-  p.add_argument(
-    "--output", type=Path, default=ROOT / "checkpoints/r_locator_ft.pt",
-  )
-  p.add_argument(
-    "--report", type=Path,
-    default=ROOT / "results/finetune_r_locator_report.json",
-  )
-  p.add_argument("--epochs", type=int, default=2)
+  p.add_argument("--output", type=Path, default=default_output)
+  p.add_argument("--report", type=Path, default=default_report)
+  p.add_argument("--epochs", type=int, default=default_epochs)
   p.add_argument("--grad-accum", type=int, default=8)
   p.add_argument("--workers", type=int, default=12)
   p.add_argument("--lr", type=float, default=5e-5)
@@ -185,7 +180,7 @@ def main():
       labels = it["labels"]
       x, q   = encode_inputs(locator, it["hidden_source"], it["tokens"], labels)
       bs     = min(batch_limit, len(labels))
-      totals.update(backward_ft(locator, x, labels, n, bs, q))
+      totals.update(backward_ft(loss_fn, locator, x, labels, n, bs, q))
 
     if not totals:
       return
@@ -260,6 +255,14 @@ def main():
     f"(baseline={base_val['by_domain']['Overall']['speedup']:.2f}x) "
     f"report={args.report}",
     flush=True,
+  )
+
+def main():
+  run_finetune(
+    neg_focus_loss,
+    ROOT / "checkpoints/r_locator_ft_v1.pt",
+    ROOT / "results/finetune_r_locator_v1_report.json",
+    2,
   )
 
 if __name__ == "__main__":

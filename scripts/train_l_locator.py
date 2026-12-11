@@ -148,13 +148,15 @@ def eval_split(
           )
 
       losses = locator.loss(x, labels, q_all, cands)
-      v_loss = losses["val"].item()
-      p_loss = losses["ptr"].item()
-      tot    = v_loss + p_loss
+      p_loss = losses["pos"].item()
+      n_loss = losses["neg"].item()
+      r_loss = losses["rank"].item()
+      tot    = p_loss + n_loss + r_loss
       for c in (by_dom[dom], by_think[mode], overall):
-        c["val_loss"] += v_loss
-        c["ptr_loss"] += p_loss
-        c["loss"]     += tot
+        c["pos_loss"]  += p_loss
+        c["neg_loss"]  += n_loss
+        c["rank_loss"] += r_loss
+        c["loss"]      += tot
 
   dom_sum = {}
   for dom in DOMAINS:
@@ -323,20 +325,22 @@ def main():
     sched.step()
     step += 1
 
-    val_v    = float(totals["val"].item())
-    ptr_v    = float(totals["ptr"].item())
-    loss_val = val_v + ptr_v
+    pos_v    = float(totals["pos"].item())
+    neg_v    = float(totals["neg"].item())
+    rank_v   = float(totals["rank"].item())
+    loss_val = pos_v + neg_v + rank_v
     elapsed  = time.perf_counter() - t_start
     report["train_steps"].append({
       "step": step, "epoch": epoch + 1, "shard": shard_id,
-      "loss": round(loss_val, 6), "val": round(val_v, 6),
-      "ptr": round(ptr_v, 6), "lr": lr, "elapsed_s": round(elapsed, 2),
+      "loss": round(loss_val, 6), "pos": round(pos_v, 6),
+      "neg": round(neg_v, 6), "rank": round(rank_v, 6),
+      "lr": lr, "elapsed_s": round(elapsed, 2),
     })
     if step == 1 or step % 10 == 0 or step == total_steps:
       print(
         f"[ep {epoch + 1}/{args.epochs} s{shard_id}] "
         f"step {step}/{total_steps} loss={loss_val:.4f} "
-        f"val={val_v:.4f} ptr={ptr_v:.4f} lr={lr:.2e}",
+        f"pos={pos_v:.4f} neg={neg_v:.4f} rank={rank_v:.4f} lr={lr:.2e}",
         flush=True,
       )
 

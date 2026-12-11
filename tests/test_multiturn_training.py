@@ -98,7 +98,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     idx = [t - 1 for t, _, _ in self.labels]
     q = locator.encode_query([h[idx] for h in self.hidden])
     losses = locator.loss(x, self.labels, q, cands)
-    self.assertCountEqual(losses, ("val", "ptr"))
+    self.assertCountEqual(losses, ("pos", "neg", "rank"))
     for value in losses.values():
       self.assertTrue(value.isfinite())
     sum(losses.values()).backward()

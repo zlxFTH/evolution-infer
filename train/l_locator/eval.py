@@ -62,12 +62,9 @@ def _summarize(c):
     "top4_rec":   c["topk_hit"] / n_pos,
     "oracle_pct": c["saved"] / orc if orc > 0 else 0.0,
   }
-  if "loss" in c:
-    out["loss"] = c["loss"] / n
-  if "val_loss" in c:
-    out["val_loss"] = c["val_loss"] / n
-  if "ptr_loss" in c:
-    out["ptr_loss"] = c["ptr_loss"] / n
+  for key in ("loss", "pos_loss", "neg_loss", "rank_loss"):
+    if key in c:
+      out[key] = c[key] / n
   return out
 
 def _format_row(label, s):
@@ -180,11 +177,13 @@ def evaluate(locator, items, cost_ratio, replay_cost):
           min_copy, cost_ratio, replay_cost,
         )
       losses = locator.loss(x, labels, q_all, cands)
-      v_loss = losses["val"].item()
-      p_loss = losses["ptr"].item()
-      counts["val_loss"] += v_loss
-      counts["ptr_loss"] += p_loss
-      counts["loss"]     += v_loss + p_loss
+      p_loss = losses["pos"].item()
+      n_loss = losses["neg"].item()
+      r_loss = losses["rank"].item()
+      counts["pos_loss"]  += p_loss
+      counts["neg_loss"]  += n_loss
+      counts["rank_loss"] += r_loss
+      counts["loss"]      += p_loss + n_loss + r_loss
 
   overall, summary = Counter(), {}
   for dom, c in sorted(by_dom.items()):

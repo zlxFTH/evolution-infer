@@ -166,7 +166,9 @@ class LLocator(nn.Module):
       off += n
 
     if not pos:
-      return {"val": x.new_zeros(()), "ptr": x.new_zeros(())}
+      return {
+        "pos": x.new_zeros(()), "neg": x.new_zeros(()), "rank": x.new_zeros(()),
+      }
 
     k, v   = self.project_kv(x, 0)
     pos_t  = torch.tensor(pos, dtype=torch.long, device=dev)
@@ -176,38 +178,35 @@ class LLocator(nn.Module):
     scores = self.forward_scores(k, v, pos_t, ov_t, t_t, q_t)
     len_t  = torch.tensor(lens, dtype=torch.long, device=dev)
 
-    val_loss = x.new_zeros(())
-    ptr_loss = x.new_zeros(())
-    for a, b in spans:
+    pos_loss  = x.new_zeros(())
+    neg_loss  = x.new_zeros(())
+    rank_loss = x.new_zeros(())
+    for (a, b), (_, _, ls) in zip(spans, candidates):
       if a == b:
         continue
       s = scores[a : b].float()
       m = len_t[a : b]
 
-      is_pos = m >= min_copy
-      if is_pos.any():
-        sp       = s[is_pos]
-        val_loss = val_loss + F.binary_cross_entropy_with_logits(
-          sp, torch.ones_like(sp),
+      if any(v < min_copy for v in ls):
+        neg_loss = neg_loss + F.softplus(
+          torch.logsumexp(s[m < min_copy], dim=0),
         )
-      is_neg = ~is_pos
-      if is_neg.any():
-        sn = s[is_neg]
-        w  = 0.5 * (sn.new_full(sn.shape, 1.0 / sn.numel()) + sn.softmax(0))
-        val_loss = val_loss + (
-          w.detach() * F.binary_cross_entropy_with_logits(
-            sn, torch.zeros_like(sn), reduction="none",
+
+      tiers = sorted({v for v in ls if v >= min_copy})
+      if not tiers:
+        continue
+
+      pos_loss = pos_loss + F.softplus(
+        -torch.logsumexp(s[m == tiers[-1]], dim=0),
+      )
+      for v in tiers:
+        if any(u < v for u in ls):
+          rank_loss = rank_loss + (
+            torch.logsumexp(s[m <= v], dim=0)
+            - torch.logsumexp(s[m == v], dim=0)
           )
-        ).sum()
 
-      best = m.max()
-      if best >= min_copy and s.numel() > 1:
-        opt      = m == best
-        ptr_loss = ptr_loss + (
-          torch.logsumexp(s, dim=0) - torch.logsumexp(s[opt], dim=0)
-        )
-
-    return {"val": val_loss, "ptr": ptr_loss}
+    return {"pos": pos_loss, "neg": neg_loss, "rank": rank_loss}
 
   # candidates: list[(pos, ov) * M]
   @torch.no_grad()

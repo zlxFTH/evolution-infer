@@ -12,7 +12,7 @@ import torch
 from evo_infer.params import Model, Params
 from evo_infer.r_locator import RLocator
 from scripts.build_cache import DATASET_DIR, build_cache, load_split_rows
-from scripts.finetune_r_locator import _print_delta
+from scripts.finetune_r_locator_v1 import _print_delta
 from scripts.train_r_locator import _print_eval, _save_report, eval_split
 from train.utils.common import CACHE_DIR
 
@@ -32,13 +32,13 @@ def main():
   p.add_argument("--dataset", type=Path, default=DATASET_DIR)
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   p.add_argument(
-    "--ckpt", type=Path, default=ROOT / "checkpoints/r_locator_ft.pt",
+    "--ckpt", type=Path, default=ROOT / "checkpoints/r_locator_ft_v2.pt",
   )
   p.add_argument("--split", default="test", choices=("valid", "test"))
   p.add_argument("--threshold", type=float)
   p.add_argument(
     "--ft-report", type=Path,
-    default=ROOT / "results/finetune_r_locator_report.json",
+    default=ROOT / "results/finetune_r_locator_v2_report.json",
   )
   p.add_argument(
     "--baseline", type=Path,
@@ -46,7 +46,7 @@ def main():
   )
   p.add_argument(
     "--output", type=Path,
-    default=ROOT / "results/eval_r_locator_ft_report.json",
+    default=ROOT / "results/eval_r_locator_ft_v2_report.json",
   )
   p.add_argument("--limit", type=int)
   args = p.parse_args()

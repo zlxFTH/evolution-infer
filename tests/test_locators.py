@@ -160,7 +160,7 @@ class LLocatorTest(unittest.TestCase):
     idx = [y[0] - 1 for y in labels]
     q = locator.encode_query([h[idx] for h in hidden])
     losses = locator.loss(x, labels, q, cands)
-    self.assertCountEqual(losses, ("val", "ptr"))
+    self.assertCountEqual(losses, ("pos", "neg", "rank"))
     for loss in losses.values():
       self.assertTrue(loss.isfinite())
       self.assertGreater(loss.item(), 0.)
@@ -169,6 +169,48 @@ class LLocatorTest(unittest.TestCase):
       self.assertIsNotNone(param.grad, name)
       self.assertTrue(param.grad.isfinite().all(), name)
       self.assertGreater(param.grad.abs().sum().item(), 0., name)
+
+  def test_loss_matches_zlpr_and_plackett_luce(self):
+    locator = make_l().eval()
+    x = torch.randn(32, DIMS["d"])
+    q = torch.randn(3, DIMS["d"])
+    labels = [(25, 32, 1), (26, 32, 0), (27, 32, 1)]
+    cands = [
+      ([0], [0], [10]),
+      ([1], [0], [2]),
+      ([2, 3, 4, 5, 6], [0, 0, 0, 0, 0], [20, 12, 7, 2, 1]),
+    ]
+    s = torch.tensor([1.2, -0.4, 2.0, 0.8, 0.3, -0.5, -1.1])
+    with patch.object(locator, "forward_scores", return_value=s):
+      out = locator.loss(x, labels, q, cands)
+
+    s_one_pos = s[0:1]
+    s_one_neg = s[1:2]
+    s_multi   = s[2:]
+    exp_pos = (
+      F.binary_cross_entropy_with_logits(s_one_pos, torch.ones_like(s_one_pos))
+      + F.softplus(-torch.logsumexp(s_multi[0:1], dim=0))
+    )
+    exp_neg = (
+      F.binary_cross_entropy_with_logits(s_one_neg, torch.zeros_like(s_one_neg))
+      + F.softplus(torch.logsumexp(s_multi[3:], dim=0))
+    )
+    exp_rank = (
+      (torch.logsumexp(s_multi, dim=0) - s_multi[0])
+      + (torch.logsumexp(s_multi[1:], dim=0) - s_multi[1])
+      + (torch.logsumexp(s_multi[2:], dim=0) - s_multi[2])
+    )
+    torch.testing.assert_close(out["pos"], exp_pos)
+    torch.testing.assert_close(out["neg"], exp_neg)
+    torch.testing.assert_close(out["rank"], exp_rank)
+
+    # Perturbing suboptimal valid score (m=12) must not affect pos/neg gate.
+    s_alt = s.clone()
+    s_alt[3] = 5.0
+    with patch.object(locator, "forward_scores", return_value=s_alt):
+      alt = locator.loss(x, labels, q, cands)
+    torch.testing.assert_close(alt["pos"], out["pos"])
+    torch.testing.assert_close(alt["neg"], out["neg"])
 
 class RLocatorTest(unittest.TestCase):
   def setUp(self):
