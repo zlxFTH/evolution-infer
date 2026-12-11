@@ -1,0 +1,297 @@
+[copygen_cache:valid] total=1250 cached=0 reused_4layer=1250 missing=0 free=218.7GB
+[copygen_cache:train] total=5164 cached=0 reused_4layer=0 missing=5147 free=218.7GB
+[copygen_cache:train] 1/5147 (540 tok/s, elapsed=4s, eta=20278s)
+[copygen_cache:train] 50/5147 (5183 tok/s, elapsed=17s, eta=1766s)
+[copygen_cache:train] 100/5147 (5846 tok/s, elapsed=34s, eta=1716s)
+[copygen_cache:train] 150/5147 (6055 tok/s, elapsed=50s, eta=1649s)
+[copygen_cache:train] 200/5147 (6170 tok/s, elapsed=66s, eta=1634s)
+[copygen_cache:train] 250/5147 (6234 tok/s, elapsed=82s, eta=1615s)
+[copygen_cache:train] 300/5147 (6274 tok/s, elapsed=99s, eta=1603s)
+[copygen_cache:train] 350/5147 (6298 tok/s, elapsed=118s, eta=1613s)
+[copygen_cache:train] 400/5147 (6310 tok/s, elapsed=136s, eta=1613s)
+[copygen_cache:train] 450/5147 (6325 tok/s, elapsed=154s, eta=1611s)
+[copygen_cache:train] 500/5147 (6335 tok/s, elapsed=174s, eta=1621s)
+[copygen_cache:train] 550/5147 (6347 tok/s, elapsed=194s, eta=1620s)
+[copygen_cache:train] 600/5147 (6358 tok/s, elapsed=214s, eta=1620s)
+[copygen_cache:train] 650/5147 (6368 tok/s, elapsed=234s, eta=1621s)
+[copygen_cache:train] 700/5147 (6379 tok/s, elapsed=256s, eta=1624s)
+[copygen_cache:train] 750/5147 (6392 tok/s, elapsed=278s, eta=1629s)
+[copygen_cache:train] 800/5147 (6403 tok/s, elapsed=303s, eta=1644s)
+[copygen_cache:train] 850/5147 (6413 tok/s, elapsed=328s, eta=1658s)
+[copygen_cache:train] 900/5147 (6429 tok/s, elapsed=356s, eta=1679s)
+[copygen_cache:train] 950/5147 (6444 tok/s, elapsed=387s, eta=1711s)
+[copygen_cache:train] 1000/5147 (6452 tok/s, elapsed=422s, eta=1750s)
+[copygen_cache:train] 1050/5147 (6459 tok/s, elapsed=459s, eta=1792s)
+[copygen_cache:train] 1100/5147 (6452 tok/s, elapsed=499s, eta=1837s)
+[copygen_cache:train] 1150/5147 (6447 tok/s, elapsed=541s, eta=1881s)
+[copygen_cache:train] 1200/5147 (6445 tok/s, elapsed=588s, eta=1936s)
+[copygen_cache:train] 1250/5147 (6441 tok/s, elapsed=635s, eta=1980s)
+[copygen_cache:train] 1300/5147 (6438 tok/s, elapsed=688s, eta=2036s)
+[copygen_cache:train] 1350/5147 (6435 tok/s, elapsed=743s, eta=2089s)
+[copygen_cache:train] 1400/5147 (6432 tok/s, elapsed=800s, eta=2142s)
+[copygen_cache:train] 1450/5147 (6427 tok/s, elapsed=860s, eta=2192s)
+[copygen_cache:train] 1500/5147 (6424 tok/s, elapsed=901s, eta=2190s)
+[copygen_cache:train] 1550/5147 (6421 tok/s, elapsed=912s, eta=2117s)
+[copygen_cache:train] 1600/5147 (6420 tok/s, elapsed=925s, eta=2050s)
+[copygen_cache:train] 1650/5147 (6419 tok/s, elapsed=937s, eta=1986s)
+[copygen_cache:train] 1700/5147 (6418 tok/s, elapsed=950s, eta=1927s)
+[copygen_cache:train] 1750/5147 (6418 tok/s, elapsed=964s, eta=1870s)
+[copygen_cache:train] 1800/5147 (6416 tok/s, elapsed=977s, eta=1817s)
+[copygen_cache:train] 1850/5147 (6416 tok/s, elapsed=991s, eta=1766s)
+[copygen_cache:train] 1900/5147 (6415 tok/s, elapsed=1005s, eta=1718s)
+[copygen_cache:train] 1950/5147 (6415 tok/s, elapsed=1020s, eta=1673s)
+[copygen_cache:train] 2000/5147 (6414 tok/s, elapsed=1035s, eta=1629s)
+[copygen_cache:train] 2050/5147 (6415 tok/s, elapsed=1050s, eta=1587s)
+[copygen_cache:train] 2100/5147 (6415 tok/s, elapsed=1067s, eta=1548s)
+[copygen_cache:train] 2150/5147 (6416 tok/s, elapsed=1083s, eta=1510s)
+[copygen_cache:train] 2200/5147 (6416 tok/s, elapsed=1103s, eta=1477s)
+[copygen_cache:train] 2250/5147 (6413 tok/s, elapsed=1110s, eta=1429s)
+[copygen_cache:train] 2300/5147 (6413 tok/s, elapsed=1146s, eta=1418s)
+[copygen_cache:train] 2350/5147 (6413 tok/s, elapsed=1177s, eta=1401s)
+[copygen_cache:train] 2400/5147 (6412 tok/s, elapsed=1202s, eta=1376s)
+[copygen_cache:train] 2450/5147 (6411 tok/s, elapsed=1230s, eta=1354s)
+[copygen_cache:train] 2500/5147 (6409 tok/s, elapsed=1247s, eta=1320s)
+[copygen_cache:train] 2550/5147 (6408 tok/s, elapsed=1266s, eta=1289s)
+[copygen_cache:train] 2600/5147 (6407 tok/s, elapsed=1285s, eta=1258s)
+[copygen_cache:train] 2650/5147 (6406 tok/s, elapsed=1301s, eta=1226s)
+[copygen_cache:train] 2700/5147 (6404 tok/s, elapsed=1323s, eta=1199s)
+[copygen_cache:train] 2750/5147 (6403 tok/s, elapsed=1346s, eta=1173s)
+[copygen_cache:train] 2800/5147 (6401 tok/s, elapsed=1365s, eta=1144s)
+[copygen_cache:train] 2850/5147 (6400 tok/s, elapsed=1390s, eta=1120s)
+[copygen_cache:train] 2900/5147 (6399 tok/s, elapsed=1406s, eta=1089s)
+[copygen_cache:train] 2950/5147 (6397 tok/s, elapsed=1425s, eta=1061s)
+[copygen_cache:train] 3000/5147 (6396 tok/s, elapsed=1443s, eta=1033s)
+[copygen_cache:train] 3050/5147 (6395 tok/s, elapsed=1471s, eta=1012s)
+[copygen_cache:train] 3100/5147 (6395 tok/s, elapsed=1496s, eta=988s)
+[copygen_cache:train] 3150/5147 (6393 tok/s, elapsed=1513s, eta=959s)
+[copygen_cache:train] 3200/5147 (6393 tok/s, elapsed=1534s, eta=933s)
+[copygen_cache:train] 3250/5147 (6392 tok/s, elapsed=1552s, eta=906s)
+[copygen_cache:train] 3300/5147 (6391 tok/s, elapsed=1578s, eta=883s)
+[copygen_cache:train] 3350/5147 (6390 tok/s, elapsed=1598s, eta=857s)
+[copygen_cache:train] 3400/5147 (6389 tok/s, elapsed=1612s, eta=828s)
+[copygen_cache:train] 3450/5147 (6389 tok/s, elapsed=1641s, eta=807s)
+[copygen_cache:train] 3500/5147 (6390 tok/s, elapsed=1668s, eta=785s)
+[copygen_cache:train] 3550/5147 (6390 tok/s, elapsed=1696s, eta=763s)
+[copygen_cache:train] 3600/5147 (6390 tok/s, elapsed=1720s, eta=739s)
+[copygen_cache:train] 3650/5147 (6390 tok/s, elapsed=1746s, eta=716s)
+[copygen_cache:train] 3700/5147 (6390 tok/s, elapsed=1768s, eta=691s)
+[copygen_cache:train] 3750/5147 (6391 tok/s, elapsed=1792s, eta=668s)
+[copygen_cache:train] 3800/5147 (6391 tok/s, elapsed=1815s, eta=643s)
+[copygen_cache:train] 3850/5147 (6391 tok/s, elapsed=1844s, eta=621s)
+[copygen_cache:train] 3900/5147 (6392 tok/s, elapsed=1876s, eta=600s)
+[copygen_cache:train] 3950/5147 (6392 tok/s, elapsed=1905s, eta=577s)
+[copygen_cache:train] 4000/5147 (6389 tok/s, elapsed=1909s, eta=547s)
+[copygen_cache:train] 4050/5147 (6387 tok/s, elapsed=1919s, eta=520s)
+[copygen_cache:train] 4100/5147 (6386 tok/s, elapsed=1927s, eta=492s)
+[copygen_cache:train] 4150/5147 (6385 tok/s, elapsed=1939s, eta=466s)
+[copygen_cache:train] 4200/5147 (6384 tok/s, elapsed=1949s, eta=439s)
+[copygen_cache:train] 4250/5147 (6384 tok/s, elapsed=1964s, eta=415s)
+[copygen_cache:train] 4300/5147 (6383 tok/s, elapsed=1980s, eta=390s)
+[copygen_cache:train] 4350/5147 (6384 tok/s, elapsed=2003s, eta=367s)
+[copygen_cache:train] 4400/5147 (6383 tok/s, elapsed=2019s, eta=343s)
+[copygen_cache:train] 4450/5147 (6383 tok/s, elapsed=2038s, eta=319s)
+[copygen_cache:train] 4500/5147 (6383 tok/s, elapsed=2060s, eta=296s)
+[copygen_cache:train] 4550/5147 (6383 tok/s, elapsed=2096s, eta=275s)
+[copygen_cache:train] 4600/5147 (6382 tok/s, elapsed=2101s, eta=250s)
+[copygen_cache:train] 4650/5147 (6381 tok/s, elapsed=2113s, eta=226s)
+[copygen_cache:train] 4700/5147 (6380 tok/s, elapsed=2126s, eta=202s)
+[copygen_cache:train] 4750/5147 (6378 tok/s, elapsed=2136s, eta=178s)
+[copygen_cache:train] 4800/5147 (6377 tok/s, elapsed=2148s, eta=155s)
+[copygen_cache:train] 4850/5147 (6375 tok/s, elapsed=2155s, eta=132s)
+[copygen_cache:train] 4900/5147 (6374 tok/s, elapsed=2162s, eta=109s)
+[copygen_cache:train] 4950/5147 (6373 tok/s, elapsed=2176s, eta=87s)
+[copygen_cache:train] 5000/5147 (6374 tok/s, elapsed=2193s, eta=64s)
+[copygen_cache:train] 5050/5147 (6372 tok/s, elapsed=2200s, eta=42s)
+[copygen_cache:train] 5100/5147 (6372 tok/s, elapsed=2212s, eta=20s)
+[copygen_cache:train] 5147/5147 (6372 tok/s, elapsed=2236s, eta=0s)
+[ep 1/5] step 1/1615 trig=0.7311 len=2.1023 lr=1.00e-04
+[ep 1/5] step 20/1615 trig=0.2714 len=0.4889 lr=1.00e-04
+[ep 1/5] step 40/1615 trig=0.2503 len=0.3686 lr=9.99e-05
+[ep 1/5] step 60/1615 trig=0.1586 len=0.2010 lr=9.97e-05
+[ep 1/5] step 80/1615 trig=0.1312 len=0.2926 lr=9.94e-05
+[ep 1/5] step 100/1615 trig=0.1507 len=0.2773 lr=9.91e-05
+[ep 1/5] step 120/1615 trig=0.2036 len=0.3215 lr=9.87e-05
+[ep 1/5] step 140/1615 trig=0.1374 len=0.2209 lr=9.82e-05
+[ep 1/5] step 160/1615 trig=0.1692 len=0.2253 lr=9.76e-05
+[ep 1/5] step 180/1615 trig=0.1401 len=0.2792 lr=9.70e-05
+[ep 1/5] step 200/1615 trig=0.1571 len=0.2332 lr=9.63e-05
+[ep 1/5] step 220/1615 trig=0.1339 len=0.2316 lr=9.55e-05
+[ep 1/5] step 240/1615 trig=0.1649 len=0.3349 lr=9.47e-05
+[ep 1/5] step 260/1615 trig=0.1335 len=0.2811 lr=9.38e-05
+[ep 1/5] step 280/1615 trig=0.0854 len=0.1797 lr=9.28e-05
+[ep 1/5] step 300/1615 trig=0.1958 len=0.2861 lr=9.18e-05
+[ep 1/5] step 320/1615 trig=0.1293 len=0.2777 lr=9.07e-05
+=== VALID ep 1 (73s) ===
+copygen/code       sp= 2.58x prop= 2528 acc=50.2/65.7 rep=0.47 tpr=0.981 fpr=0.196 mae=174.6 loss=0.7631
+copygen/contract   sp= 3.53x prop= 2013 acc=49.3/66.9 rep=0.53 tpr=0.970 fpr=0.162 mae=72.8 loss=0.4873
+copygen/literature sp= 3.89x prop=  545 acc=51.1/56.8 rep=0.36 tpr=0.973 fpr=0.152 mae=71.7 loss=0.4165
+codex              sp= 1.14x prop= 2545 acc=12.8/16.8 rep=0.49 tpr=0.832 fpr=0.119 mae=18.6 loss=0.2466
+claude             sp= 1.12x prop= 1433 acc= 8.3/11.5 rep=0.54 tpr=0.659 fpr=0.091 mae= 7.7 loss=0.2833
+chatgpt            sp= 1.05x prop= 1744 acc=10.1/14.4 rep=0.54 tpr=0.589 fpr=0.068 mae=19.3 loss=0.1794
+dspark             sp= 1.04x prop= 1674 acc= 7.6/12.1 rep=0.62 tpr=0.400 fpr=0.052 mae= 9.9 loss=0.1948
+Overall            sp= 1.32x prop=12482 acc=26.3/35.0 rep=0.52 tpr=0.901 fpr=0.099 mae=98.3 loss=0.3045
+--- length head on true copies ---
+5-16       n=63063 exact=0.071 long=0.658 acc=  8.4/9.3   waste= 11.4 miss=  0.9 mae= 12.3 sp= 4.33x
+17-64      n=77997 exact=0.016 long=0.504 acc= 29.2/36.4  waste= 16.7 miss=  7.2 mae= 23.9 sp= 9.00x
+65-512     n=170383 exact=0.002 long=0.100 acc= 87.3/220.0 waste=  4.7 miss=132.7 mae=137.4 sp=15.72x
+512+       n=12075 exact=0.000 long=0.004 acc=149.5/624.8 waste=  0.4 miss=475.3 mae=475.6 sp=17.70x
+saved /root/autodl-tmp/evolution-infer/checkpoints/copygen.pt
+[ep 2/5] step 340/1615 trig=0.0962 len=0.2191 lr=8.95e-05
+[ep 2/5] step 360/1615 trig=0.1204 len=0.1707 lr=8.83e-05
+[ep 2/5] step 380/1615 trig=0.0963 len=0.1268 lr=8.70e-05
+[ep 2/5] step 400/1615 trig=0.1348 len=0.1721 lr=8.57e-05
+[ep 2/5] step 420/1615 trig=0.0865 len=0.1780 lr=8.43e-05
+[ep 2/5] step 440/1615 trig=0.1069 len=0.2035 lr=8.28e-05
+[ep 2/5] step 460/1615 trig=0.0698 len=0.2106 lr=8.14e-05
+[ep 2/5] step 480/1615 trig=0.1087 len=0.2733 lr=7.98e-05
+[ep 2/5] step 500/1615 trig=0.1285 len=0.1849 lr=7.82e-05
+[ep 2/5] step 520/1615 trig=0.0747 len=0.1971 lr=7.66e-05
+[ep 2/5] step 540/1615 trig=0.1054 len=0.2416 lr=7.49e-05
+[ep 2/5] step 560/1615 trig=0.1180 len=0.2548 lr=7.32e-05
+[ep 2/5] step 580/1615 trig=0.0668 len=0.1478 lr=7.15e-05
+[ep 2/5] step 600/1615 trig=0.0688 len=0.2437 lr=6.97e-05
+[ep 2/5] step 620/1615 trig=0.0478 len=0.2494 lr=6.79e-05
+[ep 2/5] step 640/1615 trig=0.1229 len=0.1274 lr=6.61e-05
+=== VALID ep 2 (72s) ===
+copygen/code       sp= 2.58x prop= 2094 acc=60.2/78.2 rep=0.49 tpr=0.976 fpr=0.134 mae=158.7 loss=0.5633
+copygen/contract   sp= 3.59x prop= 1793 acc=55.8/79.4 rep=0.64 tpr=0.984 fpr=0.143 mae=70.2 loss=0.4320
+copygen/literature sp= 4.01x prop=  471 acc=59.6/67.2 rep=0.46 tpr=0.990 fpr=0.189 mae=62.3 loss=0.3415
+codex              sp= 1.14x prop= 2424 acc=13.5/17.8 rep=0.53 tpr=0.835 fpr=0.101 mae=17.8 loss=0.2252
+claude             sp= 1.13x prop= 1359 acc= 9.0/13.0 rep=0.62 tpr=0.699 fpr=0.091 mae= 7.6 loss=0.2578
+chatgpt            sp= 1.05x prop= 1838 acc=10.1/15.1 rep=0.59 tpr=0.623 fpr=0.073 mae=19.7 loss=0.1819
+dspark             sp= 1.04x prop= 1707 acc= 8.0/12.7 rep=0.64 tpr=0.448 fpr=0.052 mae= 9.8 loss=0.1721
+Overall            sp= 1.33x prop=11686 acc=28.4/38.4 rep=0.57 tpr=0.911 fpr=0.089 mae=90.5 loss=0.2646
+--- length head on true copies ---
+5-16       n=63063 exact=0.071 long=0.716 acc=  8.6/9.3   waste= 12.9 miss=  0.7 mae= 13.5 sp= 4.27x
+17-64      n=77997 exact=0.017 long=0.584 acc= 30.7/36.4  waste= 22.5 miss=  5.7 mae= 28.3 sp= 8.50x
+65-512     n=170383 exact=0.003 long=0.164 acc=105.7/220.0 waste=  8.6 miss=114.3 mae=122.9 sp=15.85x
+512+       n=12075 exact=0.000 long=0.005 acc=187.7/624.8 waste=  0.6 miss=437.1 mae=437.7 sp=18.11x
+saved /root/autodl-tmp/evolution-infer/checkpoints/copygen.pt
+[ep 3/5] step 660/1615 trig=0.0457 len=0.2384 lr=6.42e-05
+[ep 3/5] step 680/1615 trig=0.0975 len=0.1650 lr=6.24e-05
+[ep 3/5] step 700/1615 trig=0.0773 len=0.1595 lr=6.05e-05
+[ep 3/5] step 720/1615 trig=0.0702 len=0.1955 lr=5.86e-05
+[ep 3/5] step 740/1615 trig=0.0934 len=0.1747 lr=5.66e-05
+[ep 3/5] step 760/1615 trig=0.1049 len=0.1995 lr=5.47e-05
+[ep 3/5] step 780/1615 trig=0.0994 len=0.1792 lr=5.28e-05
+[ep 3/5] step 800/1615 trig=0.0757 len=0.1304 lr=5.08e-05
+[ep 3/5] step 820/1615 trig=0.1134 len=0.1863 lr=4.89e-05
+[ep 3/5] step 840/1615 trig=0.0489 len=0.1182 lr=4.69e-05
+[ep 3/5] step 860/1615 trig=0.0497 len=0.1580 lr=4.50e-05
+[ep 3/5] step 880/1615 trig=0.0535 len=0.1458 lr=4.31e-05
+[ep 3/5] step 900/1615 trig=0.0485 len=0.1555 lr=4.11e-05
+[ep 3/5] step 920/1615 trig=0.0940 len=0.1443 lr=3.92e-05
+[ep 3/5] step 940/1615 trig=0.0965 len=0.1430 lr=3.73e-05
+[ep 3/5] step 960/1615 trig=0.0956 len=0.1417 lr=3.55e-05
+=== VALID ep 3 (69s) ===
+copygen/code       sp= 2.59x prop= 2301 acc=54.9/66.8 rep=0.43 tpr=0.980 fpr=0.123 mae=166.1 loss=0.6381
+copygen/contract   sp= 3.62x prop= 1962 acc=51.0/67.9 rep=0.56 tpr=0.987 fpr=0.125 mae=68.1 loss=0.3803
+copygen/literature sp= 4.03x prop=  421 acc=66.7/75.5 rep=0.51 tpr=0.991 fpr=0.170 mae=61.5 loss=0.3184
+codex              sp= 1.14x prop= 2618 acc=12.7/16.1 rep=0.46 tpr=0.868 fpr=0.118 mae=18.0 loss=0.2125
+claude             sp= 1.13x prop= 1476 acc= 8.4/11.5 rep=0.53 tpr=0.733 fpr=0.101 mae= 7.4 loss=0.2414
+chatgpt            sp= 1.06x prop= 1838 acc=10.4/15.8 rep=0.60 tpr=0.666 fpr=0.080 mae=17.5 loss=0.1703
+dspark             sp= 1.04x prop= 1892 acc= 7.7/12.2 rep=0.63 tpr=0.503 fpr=0.064 mae= 9.5 loss=0.1641
+Overall            sp= 1.33x prop=12508 acc=26.7/34.4 rep=0.53 tpr=0.923 fpr=0.094 mae=92.6 loss=0.2575
+--- length head on true copies ---
+5-16       n=63063 exact=0.080 long=0.655 acc=  8.5/9.3   waste= 10.6 miss=  0.8 mae= 11.4 sp= 4.46x
+17-64      n=77997 exact=0.018 long=0.529 acc= 30.0/36.4  waste= 18.2 miss=  6.4 mae= 24.7 sp= 8.92x
+65-512     n=170383 exact=0.003 long=0.136 acc= 98.8/220.0 waste=  7.0 miss=121.1 mae=128.1 sp=15.83x
+512+       n=12075 exact=0.000 long=0.004 acc=172.1/624.8 waste=  0.5 miss=452.6 mae=453.1 sp=17.97x
+saved /root/autodl-tmp/evolution-infer/checkpoints/copygen.pt
+[ep 4/5] step 980/1615 trig=0.0666 len=0.1774 lr=3.36e-05
+[ep 4/5] step 1000/1615 trig=0.0727 len=0.1078 lr=3.18e-05
+[ep 4/5] step 1020/1615 trig=0.0559 len=0.1569 lr=3.00e-05
+[ep 4/5] step 1040/1615 trig=0.0553 len=0.1249 lr=2.82e-05
+[ep 4/5] step 1060/1615 trig=0.0701 len=0.0985 lr=2.65e-05
+[ep 4/5] step 1080/1615 trig=0.0590 len=0.1580 lr=2.48e-05
+[ep 4/5] step 1100/1615 trig=0.0583 len=0.0717 lr=2.31e-05
+[ep 4/5] step 1120/1615 trig=0.0713 len=0.1545 lr=2.15e-05
+[ep 4/5] step 1140/1615 trig=0.0961 len=0.1318 lr=1.99e-05
+[ep 4/5] step 1160/1615 trig=0.1070 len=0.1424 lr=1.84e-05
+[ep 4/5] step 1180/1615 trig=0.0568 len=0.0922 lr=1.69e-05
+[ep 4/5] step 1200/1615 trig=0.0730 len=0.1429 lr=1.55e-05
+[ep 4/5] step 1220/1615 trig=0.0378 len=0.1527 lr=1.41e-05
+[ep 4/5] step 1240/1615 trig=0.0577 len=0.0864 lr=1.28e-05
+[ep 4/5] step 1260/1615 trig=0.1083 len=0.1958 lr=1.15e-05
+[ep 4/5] step 1280/1615 trig=0.0578 len=0.1084 lr=1.03e-05
+=== VALID ep 4 (65s) ===
+copygen/code       sp= 2.59x prop= 2017 acc=62.9/83.1 rep=0.54 tpr=0.985 fpr=0.152 mae=143.0 loss=0.4629
+copygen/contract   sp= 3.62x prop= 1869 acc=53.5/72.0 rep=0.57 tpr=0.988 fpr=0.120 mae=66.1 loss=0.3618
+copygen/literature sp= 4.03x prop=  405 acc=69.3/78.8 rep=0.52 tpr=0.991 fpr=0.156 mae=59.6 loss=0.3061
+codex              sp= 1.15x prop= 2550 acc=13.3/17.5 rep=0.53 tpr=0.882 fpr=0.126 mae=17.1 loss=0.2036
+claude             sp= 1.13x prop= 1438 acc= 8.8/12.7 rep=0.60 tpr=0.756 fpr=0.110 mae= 7.4 loss=0.2359
+chatgpt            sp= 1.06x prop= 1951 acc=10.2/15.9 rep=0.63 tpr=0.687 fpr=0.090 mae=17.7 loss=0.1683
+dspark             sp= 1.05x prop= 2051 acc= 7.7/12.7 rep=0.67 tpr=0.554 fpr=0.077 mae= 9.6 loss=0.1625
+Overall            sp= 1.33x prop=12281 acc=27.5/37.0 rep=0.59 tpr=0.931 fpr=0.105 mae=82.9 loss=0.2354
+--- length head on true copies ---
+5-16       n=63063 exact=0.078 long=0.698 acc=  8.6/9.3   waste= 11.9 miss=  0.7 mae= 12.6 sp= 4.37x
+17-64      n=77997 exact=0.018 long=0.583 acc= 31.0/36.4  waste= 21.2 miss=  5.4 mae= 26.5 sp= 8.72x
+65-512     n=170383 exact=0.004 long=0.186 acc=117.5/220.0 waste=  9.8 miss=102.5 mae=112.2 sp=16.07x
+512+       n=12075 exact=0.000 long=0.021 acc=227.8/624.8 waste=  2.7 miss=396.9 mae=399.6 sp=18.26x
+saved /root/autodl-tmp/evolution-infer/checkpoints/copygen.pt
+[ep 5/5] step 1300/1615 trig=0.0714 len=0.1985 lr=9.15e-06
+[ep 5/5] step 1320/1615 trig=0.0734 len=0.1112 lr=8.06e-06
+[ep 5/5] step 1340/1615 trig=0.0415 len=0.1847 lr=7.03e-06
+[ep 5/5] step 1360/1615 trig=0.0554 len=0.0895 lr=6.07e-06
+[ep 5/5] step 1380/1615 trig=0.0607 len=0.1715 lr=5.18e-06
+[ep 5/5] step 1400/1615 trig=0.0539 len=0.1007 lr=4.35e-06
+[ep 5/5] step 1420/1615 trig=0.0529 len=0.0949 lr=3.59e-06
+[ep 5/5] step 1440/1615 trig=0.0442 len=0.1013 lr=2.90e-06
+[ep 5/5] step 1460/1615 trig=0.0306 len=0.0699 lr=2.28e-06
+[ep 5/5] step 1480/1615 trig=0.0813 len=0.1195 lr=1.74e-06
+[ep 5/5] step 1500/1615 trig=0.0466 len=0.0987 lr=1.27e-06
+[ep 5/5] step 1520/1615 trig=0.0563 len=0.1474 lr=8.69e-07
+[ep 5/5] step 1540/1615 trig=0.0662 len=0.0915 lr=5.45e-07
+[ep 5/5] step 1560/1615 trig=0.0782 len=0.1037 lr=2.96e-07
+[ep 5/5] step 1580/1615 trig=0.0542 len=0.1799 lr=1.23e-07
+[ep 5/5] step 1600/1615 trig=0.0756 len=0.0893 lr=2.42e-08
+[ep 5/5] step 1615/1615 trig=0.0234 len=0.0501 lr=9.46e-11
+=== VALID ep 5 (62s) ===
+copygen/code       sp= 2.60x prop= 2011 acc=63.0/81.5 rep=0.53 tpr=0.984 fpr=0.138 mae=144.4 loss=0.4647
+copygen/contract   sp= 3.64x prop= 1952 acc=51.2/67.1 rep=0.54 tpr=0.989 fpr=0.121 mae=65.0 loss=0.3528
+copygen/literature sp= 4.02x prop=  429 acc=65.4/73.7 rep=0.47 tpr=0.992 fpr=0.162 mae=59.5 loss=0.2987
+codex              sp= 1.15x prop= 2522 acc=13.4/17.7 rep=0.53 tpr=0.881 fpr=0.124 mae=17.0 loss=0.2032
+claude             sp= 1.13x prop= 1445 acc= 8.8/12.5 rep=0.60 tpr=0.750 fpr=0.106 mae= 7.4 loss=0.2350
+chatgpt            sp= 1.06x prop= 1962 acc=10.2/15.9 rep=0.63 tpr=0.693 fpr=0.091 mae=17.7 loss=0.1689
+dspark             sp= 1.05x prop= 2066 acc= 7.7/12.6 rep=0.67 tpr=0.558 fpr=0.079 mae= 9.5 loss=0.1611
+Overall            sp= 1.33x prop=12387 acc=27.2/36.0 rep=0.58 tpr=0.931 fpr=0.104 mae=83.1 loss=0.2342
+--- length head on true copies ---
+5-16       n=63063 exact=0.079 long=0.692 acc=  8.6/9.3   waste= 11.3 miss=  0.7 mae= 12.0 sp= 4.43x
+17-64      n=77997 exact=0.019 long=0.570 acc= 30.9/36.4  waste= 19.3 miss=  5.5 mae= 24.9 sp= 8.93x
+65-512     n=170383 exact=0.004 long=0.167 acc=114.7/220.0 waste=  8.2 miss=105.3 mae=113.5 sp=16.17x
+512+       n=12075 exact=0.000 long=0.016 acc=224.7/624.8 waste=  2.0 miss=400.1 mae=402.1 sp=18.29x
+saved /root/autodl-tmp/evolution-infer/checkpoints/copygen.pt
+--- threshold sweep on valid ---
+p=0.02             sp= 1.35x prop=23829 acc=15.7/23.5 rep=0.72 tpr=0.993 fpr=0.523 mae=83.1
+p=0.05             sp= 1.35x prop=21003 acc=17.5/25.5 rep=0.69 tpr=0.987 fpr=0.395 mae=83.1
+p=0.10             sp= 1.35x prop=18722 acc=19.3/27.5 rep=0.66 tpr=0.978 fpr=0.302 mae=83.1
+p=0.20             sp= 1.34x prop=16170 acc=21.8/30.2 rep=0.63 tpr=0.965 fpr=0.215 mae=83.1
+p=0.30             sp= 1.34x prop=14638 acc=23.7/32.2 rep=0.61 tpr=0.954 fpr=0.165 mae=83.1
+p=0.40             sp= 1.34x prop=13419 acc=25.5/34.1 rep=0.59 tpr=0.943 fpr=0.131 mae=83.1
+p=0.50             sp= 1.33x prop=12387 acc=27.2/36.0 rep=0.58 tpr=0.931 fpr=0.104 mae=83.1
+p=0.60             sp= 1.33x prop=11427 acc=29.0/38.0 rep=0.56 tpr=0.918 fpr=0.082 mae=83.1
+p=0.70             sp= 1.32x prop=10433 acc=31.3/40.4 rep=0.55 tpr=0.902 fpr=0.062 mae=83.1
+p=0.80             sp= 1.32x prop= 9344 acc=34.2/43.4 rep=0.53 tpr=0.880 fpr=0.043 mae=83.1
+p=0.90             sp= 1.31x prop= 7866 acc=39.2/48.9 rep=0.51 tpr=0.841 fpr=0.024 mae=83.1
+p=0.95             sp= 1.30x prop= 6722 acc=44.4/54.4 rep=0.49 tpr=0.797 fpr=0.014 mae=83.1
+p=0.98             sp= 1.28x prop= 5572 acc=51.4/62.3 rep=0.49 tpr=0.727 fpr=0.006 mae=83.1
+best_threshold=0.02 (speedup=1.35x)
+[copygen_cache] removed /root/autodl-tmp/evolution-infer/cache/copygen_329c3763e8bded80/train
+[copygen_cache:test] total=1247 cached=0 reused_4layer=1247 missing=0 free=218.5GB
+=== TEST (p=0.02, BF16) ===
+copygen/code       sp= 2.59x prop= 3526 acc=38.3/58.2 rep=0.71 tpr=0.999 fpr=0.598 mae=161.1 loss=0.4833
+copygen/contract   sp= 3.67x prop= 2295 acc=42.4/59.5 rep=0.64 tpr=1.000 fpr=0.451 mae=63.1 loss=0.3378
+copygen/literature sp= 3.90x prop=  507 acc=55.1/63.9 rep=0.55 tpr=0.999 fpr=0.476 mae=58.0 loss=0.2830
+codex              sp= 1.16x prop= 5306 acc= 8.4/13.2 rep=0.69 tpr=0.988 fpr=0.666 mae=16.6 loss=0.2309
+claude             sp= 1.18x prop= 1708 acc= 7.3/12.6 rep=0.67 tpr=0.988 fpr=0.552 mae=19.8 loss=0.2551
+chatgpt            sp= 1.11x prop= 6682 acc= 6.8/12.1 rep=0.73 tpr=0.976 fpr=0.543 mae=39.0 loss=0.1938
+dspark             sp= 1.09x prop= 6926 acc= 5.1/9.8  rep=0.79 tpr=0.955 fpr=0.559 mae=29.3 loss=0.1773
+Overall            sp= 1.37x prop=26950 acc=14.8/22.8 rep=0.72 tpr=0.993 fpr=0.577 mae=89.6 loss=0.2523
+--- length head on true copies ---
+5-16       n=70406 exact=0.075 long=0.702 acc=  8.5/9.2   waste= 11.1 miss=  0.7 mae= 11.8 sp= 4.42x
+17-64      n=80945 exact=0.020 long=0.548 acc= 30.1/36.2  waste= 17.6 miss=  6.1 mae= 23.7 sp= 9.03x
+65-512     n=172407 exact=0.004 long=0.163 acc=112.6/222.1 waste=  7.6 miss=109.5 mae=117.2 sp=16.17x
+512+       n=16426 exact=0.000 long=0.011 acc=197.3/654.2 waste=  1.4 miss=457.0 mae=458.4 sp=18.12x
+step latency (ms): mean=1.959 p50=0.534 p95=1.402 p99=68.290
+done! report=/root/autodl-tmp/evolution-infer/results/train_copygen_report.json
+EXIT_CODE=0

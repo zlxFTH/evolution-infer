@@ -99,7 +99,7 @@ class CopyGenRefactorTest(unittest.TestCase):
     loc_params = Params(
       model=self.model_cfg,
       spec=Spec(locator_dim=8, min_copy=2),
-      l_locator=LParams(n_heads=4, n_kv_heads=2),
+      l_locator=LParams(n_heads=4),
     )
     l_locator = LLocator(loc_params).eval()
     r_locator = RLocator(loc_params).eval()

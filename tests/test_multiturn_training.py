@@ -85,7 +85,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     return LLocator(Params(
       model=Model(hidden_size=8),
       spec=Spec(locator_dim=8, min_copy=L_MIN_COPY),
-      l_locator=LParams(n_heads=4, n_kv_heads=2),
+      l_locator=LParams(n_heads=4),
     ))
 
   def test_l_loss_is_finite_and_backpropagates(self):

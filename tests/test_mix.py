@@ -91,7 +91,7 @@ class MixTest(unittest.TestCase):
     with (
       patch.object(self.mix.draft, "forward_draft") as fwd,
       patch.object(
-        self.mix.start, "locate_topk", return_value=(0.95, [(0, 3.0)]),
+        self.mix.start, "locate", return_value=[(0, 3.0)],
       ),
       patch.object(self.mix.end, "locate_utility", return_value=(5, 4.0)),
     ):
@@ -111,7 +111,7 @@ class MixTest(unittest.TestCase):
     with (
       patch.object(self.mix.draft, "forward_draft") as fwd,
       patch.object(
-        self.mix.start, "locate_topk", return_value=(0.95, [(0, 3.0)]),
+        self.mix.start, "locate", return_value=[(0, 3.0)],
       ),
       patch.object(self.mix.end, "locate_utility", return_value=(5, 4.0)),
     ):
@@ -157,7 +157,7 @@ class MixTest(unittest.TestCase):
 
     with (
       patch.object(
-        self.mix.start, "locate_topk", return_value=(0.98, [(0, 4.0)]),
+        self.mix.start, "locate", return_value=[(0, 4.0)],
       ),
       patch.object(self.mix.end.stop_head, "forward", side_effect=stop_at_90),
     ):
@@ -178,8 +178,8 @@ class MixTest(unittest.TestCase):
     sess = self._commit_tokens(tokens)
     # Force a 50/50 tie between pos 0 and pos 20 so Mix stops cleanly at LCP=6.
     with (
-      patch.object(self.mix.start, "locate_topk",
-                   return_value=(0.95, [(0, 2.0), (20, 2.0)])),
+      patch.object(self.mix.start, "locate",
+                   return_value=[(0, 2.0), (20, 2.0)]),
       patch.object(self.mix.draft, "score_candidates",
                    return_value=torch.tensor([0.0, 0.0])),
       patch.object(self.mix.end.stop_head, "forward",

@@ -1,3 +1,5 @@
+import math
+
 import torch
 import torch.nn.functional as F
 
@@ -28,8 +30,7 @@ class MixSession:
     self.params     = mix.params
     self.prompt_len = len(prompt_ids)
     self.t          = 0
-    self.l_sess     = LSession(mix.start, prompt_ids, max_new_tokens)
-    self.index      = self.l_sess.index
+    self.l_sess = LSession(mix.start, prompt_ids, max_new_tokens)
 
     capacity   = self.prompt_len + max_new_tokens
     d          = self.params.spec.locator_dim
@@ -62,9 +63,8 @@ class MixSession:
         )
     self.t = end_pos
 
-  def locate_topk(self, candidates):
-    mx = self.params.mix
-    return self.l_sess.locate_topk(candidates, mx.top_r, mx.start_threshold)
+  def locate(self, next_id):
+    return self.l_sess.locate(next_id, self.params.mix.top_r)
 
   def locate_utility(self, l, p_copy, agree, max_draft_len):
     return self.mix.end.locate_utility(
@@ -147,15 +147,15 @@ def propose_mix(
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
     if max_len <= 0:
       continue
-    sess  = sessions[seq.seq_id]
-    cands = (
-      sess.index.candidates(seq.token_ids[-1])
+    sess   = sessions[seq.seq_id]
+    branch = None
+    top    = (
+      sess.locate(seq.token_ids[-1])
       if max_len + 1 >= s.min_copy and sess.t >= s.min_copy
       else []
     )
-    branch = None
-    if cands:
-      p_copy, top = sess.locate_topk(cands)
+    if top:
+      p_copy = 1.0 / (1.0 + math.exp(-top[0][1]))
       if len(top) == 1:
         l    = top[0][0]
         d, _ = sess.locate_utility(l, p_copy, None, max_len)
@@ -167,7 +167,7 @@ def propose_mix(
           if extra:
             extras[seq.seq_id] = extra
           continue
-      elif len(top) >= 2:
+      else:
         branch = (p_copy, top)
     branch_map[seq.seq_id] = branch
     need_draft.append(seq)

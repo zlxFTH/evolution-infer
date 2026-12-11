@@ -73,7 +73,7 @@ class LLocatorTest(unittest.TestCase):
     locator = make_l()
     cfg = locator.params.l_locator
     x = torch.randn(7, DIMS["d"])
-    shape = (7, cfg.n_kv_heads, DIMS["d"] // cfg.n_heads)
+    shape = (7, cfg.n_heads, DIMS["d"] // cfg.n_heads)
     k, v = locator.project_kv(x, 3)
     self.assertEqual(k.shape, shape)
     self.assertEqual(v.shape, shape)
@@ -106,22 +106,21 @@ class LLocatorTest(unittest.TestCase):
     k, v = locator.project_kv(x, 0)
     q = torch.randn(1, DIMS["d"])
     cands = [(0, 0), (2, 1), (5, 0), (8, 2)]
-    self.assertIsNone(locator.locate(k, v, 16, [], q))
-    self.assertEqual(locator.locate_topk(k, v, 16, [], q, 4, 0.5), (0.0, []))
+    self.assertEqual(locator.locate(k, v, [], q, 1), [])
+    self.assertEqual(locator.locate(k, v, [], q, 4), [])
 
     fixed = torch.tensor([-1.0, 2.5, 0.8, 1.5])
     with patch.object(
       locator, "forward_scores", return_value=fixed,
     ):
-      self.assertEqual(locator.locate(k, v, 16, cands, q), 2)
-      p_copy, top = locator.locate_topk(k, v, 16, cands, q, 2, 0.5)
-      self.assertAlmostEqual(p_copy, torch.sigmoid(torch.tensor(2.5)).item())
+      top1 = locator.locate(k, v, cands, q, 1)
+      self.assertEqual(top1[0][0], 2)
+      top = locator.locate(k, v, cands, q, 2)
+      self.assertAlmostEqual(top[0][1], 2.5)
       self.assertEqual([pos for pos, _ in top], [2, 8])
-      self.assertEqual(
-        locator.locate_topk(k, v, 16, cands, q, 4, 0.99), (0.0, []),
-      )
       locator.params.l_locator.start_threshold = 0.99
-      self.assertIsNone(locator.locate(k, v, 16, cands, q))
+      self.assertEqual(locator.locate(k, v, cands, q, 4), [])
+      self.assertEqual(locator.locate(k, v, cands, q, 1), [])
 
   def test_session_commit_and_locate(self):
     locator = make_l().eval()
@@ -142,9 +141,9 @@ class LLocatorTest(unittest.TestCase):
     torch.testing.assert_close(session.last_q, q)
     cands = session.index.candidates(tokens[-2])
     self.assertTrue(cands)
-    expected = locator.locate(k, v, len(tokens), cands, q)
-    self.assertEqual(session.locate(tokens[-2]), expected)
-    self.assertIsNone(session.locate(99))
+    expected = locator.locate(k, v, cands, q, 1)
+    self.assertEqual(session.locate(tokens[-2], 1), expected)
+    self.assertEqual(session.locate(99, 1), [])
 
   def test_loss_backward_reaches_all_params(self):
     locator = make_l()

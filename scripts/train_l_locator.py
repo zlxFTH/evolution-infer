@@ -99,11 +99,11 @@ def eval_split(
     d  = locator.params.spec.locator_dim
     hd = d // l_cfg.n_heads
     n  = right_window + min_copy
-    wk = torch.zeros(n, l_cfg.n_kv_heads, hd, device=dev, dtype=torch.bfloat16)
-    wv = torch.zeros(n, l_cfg.n_kv_heads, hd, device=dev, dtype=torch.bfloat16)
+    wk = torch.zeros(n, l_cfg.n_heads, hd, device=dev, dtype=torch.bfloat16)
+    wv = torch.zeros(n, l_cfg.n_heads, hd, device=dev, dtype=torch.bfloat16)
     wq = torch.zeros(1, d, device=dev, dtype=torch.bfloat16)
     with gpu_autocast(dev):
-      locator.locate(wk, wv, n, [(0, 0)], wq)
+      locator.locate(wk, wv, [(0, 0)], wq, 1)
     torch.cuda.synchronize()
 
   for row, source in items:
@@ -125,7 +125,7 @@ def eval_split(
           pairs = list(zip(ps, ovs))
           torch.cuda.synchronize()
           t0 = time.perf_counter()
-          locator.locate(k[: t], v[: t], t, pairs, q)
+          locator.locate(k[: t], v[: t], pairs, q, 1)
           torch.cuda.synchronize()
           lat_ms.append((time.perf_counter() - t0) * 1000.0)
 
@@ -265,7 +265,6 @@ def main():
       "d_model":      d_model,
       "locator_dim":  params.spec.locator_dim,
       "n_heads":      l_cfg.n_heads,
-      "n_kv_heads":   l_cfg.n_kv_heads,
       "n_layers":     l_cfg.n_layers,
       "min_copy":     min_copy,
       "right_window": l_cfg.right_window,
@@ -348,7 +347,7 @@ def main():
     for shard_id in order:
       shard_items, _ = build_cache(
         shards[shard_id], args.model, args.cache, f"train_shard{shard_id}",
-        clean_dirs=(f"train_shard{1 - shard_id}",),
+        clean_dirs=(f"train_shard{1 - shard_id}", "test"),
       )
       locator.train()
       ds = LocatorDataset(

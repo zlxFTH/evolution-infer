@@ -101,9 +101,10 @@ class CopyLocatorDrafter:
       if l_state.t < self.min_copy:
         continue
       last = seq.token_ids[-1]
-      l = l_state.locate(last)
-      if l is None:
+      top  = l_state.locate(last, 1)
+      if not top:
         continue
+      l = top[0][0]
       r = self.r_states[sid].locate(l)
       if r - l < self.min_copy:
         continue

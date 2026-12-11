@@ -151,7 +151,8 @@ def eval_l(locator, validation):
         counts["pos"] += int(is_pos)
         counts["neg"] += int(not is_pos)
         pairs = list(zip(ps, ovs))
-        found = locator.locate(k[: t], v[: t], t, pairs, q_all[i : i + 1])
+        top   = locator.locate(k[: t], v[: t], pairs, q_all[i : i + 1], 1)
+        found = top[0][0] if top else None
         if found is not None:
           m = ls[ps.index(found)]
           counts["tp"]      += int(is_pos)

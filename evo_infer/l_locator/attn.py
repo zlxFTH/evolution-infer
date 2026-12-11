@@ -24,7 +24,7 @@ class LSession:
     d        = model.params.spec.locator_dim
     weight   = model.src_encoder.out_norm.weight
     capacity = self.prompt_len + max_new_tokens
-    shape    = (capacity, cfg.n_kv_heads, d // cfg.n_heads)
+    shape    = (capacity, cfg.n_heads, d // cfg.n_heads)
     self.k   = weight.new_empty(shape)
     self.v   = weight.new_empty(shape)
 
@@ -54,41 +54,34 @@ class LSession:
     self.index.extend(generated)
 
   @torch.no_grad()
-  def locate(self, next_id):
+  def locate(self, next_id, top_k):
     cands = self.index.candidates(next_id)
-    t     = self.t
-    return self.model.locate(self.k[: t], self.v[: t], t, cands, self.last_q)
-
-  @torch.no_grad()
-  def locate_topk(self, candidates, top_r, threshold):
-    t = self.t
-    return self.model.locate_topk(
-      self.k[: t], self.v[: t], t, candidates, self.last_q, top_r, threshold,
+    if not cands:
+      return []
+    return self.model.locate(
+      self.k[: self.t], self.v[: self.t], cands, self.last_q, top_k,
     )
 
 class CrossAttn(nn.Module):
-  def __init__(self, d, n_heads, n_kv_heads):
+  def __init__(self, d, n_heads):
     super().__init__()
 
-    self.n_heads    = n_heads
-    self.n_kv_heads = n_kv_heads
-    self.head_dim   = d // n_heads
+    self.n_heads  = n_heads
+    self.head_dim = d // n_heads
 
     self.norm   = RMSNorm(d)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.o_proj = nn.Linear(d, d, bias=False)
     self.ffn    = GatedMLP(d, d * 2, d)
 
-  # s: (m, d), pos: (m,), k_win/v_win: (m, kv_h, w, hd), mask: (m, 1, 1, w)
+  # s: (m, d), pos: (m,), k_win/v_win: (m, h, w, hd), mask: (m, 1, 1, w)
   def forward(self, s, pos, k_win, v_win, mask):
     m, d  = s.shape
     h, hd = self.n_heads, self.head_dim
 
     q = self.q_proj(self.norm(s)).view(m, h, hd)
     q = apply_interleaved_rope(q, pos[:, None], ROPE_BASE)[:, :, None, :]
-    out = F.scaled_dot_product_attention(
-      q, k_win, v_win, attn_mask=mask, enable_gqa=True,
-    )
+    out = F.scaled_dot_product_attention(q, k_win, v_win, attn_mask=mask)
     s = s + self.o_proj(out.reshape(m, d))
     return s + self.ffn(s)
 
@@ -96,22 +89,21 @@ class LLocator(nn.Module):
   def __init__(self, params):
     super().__init__()
 
-    s, l   = params.spec, params.l_locator
-    d      = s.locator_dim
-    hd     = d // l.n_heads
-    kv_dim = l.n_kv_heads * hd
+    s, l = params.spec, params.l_locator
+    d    = s.locator_dim
+    hd   = d // l.n_heads
 
-    assert d % l.n_heads == 0 and hd % 2 == 0 and l.n_heads % l.n_kv_heads == 0
+    assert d % l.n_heads == 0 and hd % 2 == 0
 
     self.params        = params
     self.src_encoder   = FeatureEncoder(params, d)
     self.query_encoder = FeatureEncoder(params, d)
     self.kv_norm       = RMSNorm(d)
-    self.k_proj        = nn.Linear(d, kv_dim, bias=False)
-    self.v_proj        = nn.Linear(d, kv_dim, bias=False)
+    self.k_proj        = nn.Linear(d, d, bias=False)
+    self.v_proj        = nn.Linear(d, d, bias=False)
     self.meta_proj     = nn.Linear(2, d, bias=False)
     self.blocks        = nn.ModuleList(
-      CrossAttn(d, l.n_heads, l.n_kv_heads) for _ in range(l.n_layers)
+      CrossAttn(d, l.n_heads) for _ in range(l.n_layers)
     )
     self.start_head = GatedMLP(2 * d, d, 1)
 
@@ -127,8 +119,8 @@ class LLocator(nn.Module):
     cfg = self.params.l_locator
     hd  = self.params.spec.locator_dim // cfg.n_heads
     h   = self.kv_norm(x)
-    k   = self.k_proj(h).view(-1, cfg.n_kv_heads, hd)
-    v   = self.v_proj(h).view(-1, cfg.n_kv_heads, hd)
+    k   = self.k_proj(h).view(-1, cfg.n_heads, hd)
+    v   = self.v_proj(h).view(-1, cfg.n_heads, hd)
     pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
     return apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v
 
@@ -217,31 +209,18 @@ class LLocator(nn.Module):
 
     return {"val": val_loss, "ptr": ptr_loss}
 
+  # candidates: list[(pos, ov) * M]
   @torch.no_grad()
-  def locate(self, k, v, t, candidates, q):
+  def locate(self, k, v, candidates, q, top_k):
     if not candidates:
-      return None
+      return []
     pos, ov = k.new_tensor(candidates, dtype=torch.long).T
-    t_t     = pos.new_full(pos.shape, t)
+    t_t     = pos.new_full(pos.shape, len(k))
     scores  = self.forward_scores(k, v, pos, ov, t_t, q)
     thresh  = _threshold_logit(self.params.l_locator.start_threshold)
-    best    = int(scores.argmax().item())
-    return candidates[best][0] if scores[best].item() > thresh else None
-
-  @torch.no_grad()
-  def locate_topk(self, k, v, t, candidates, q, top_r, threshold):
-    if not candidates:
-      return 0.0, []
-    pos, ov = k.new_tensor(candidates, dtype=torch.long).T
-    t_t     = pos.new_full(pos.shape, t)
-    scores  = self.forward_scores(k, v, pos, ov, t_t, q)
-    thresh  = _threshold_logit(threshold)
     keep    = (scores > thresh).nonzero().squeeze(-1)
     if not keep.numel():
-      return 0.0, []
-    vals, idx = scores[keep].topk(min(top_r, keep.numel()))
+      return []
+    vals, idx = scores[keep].topk(min(top_k, keep.numel()))
     picked    = keep[idx].tolist()
-    p_copy    = float(vals[0].sigmoid().item())
-    return p_copy, [
-      (candidates[i][0], val) for i, val in zip(picked, vals.tolist())
-    ]
+    return [(candidates[i][0], val) for i, val in zip(picked, vals.tolist())]

@@ -52,7 +52,6 @@ class CopyGen:
 @dataclass
 class LLocator:
   n_heads          : int   = 8
-  n_kv_heads       : int   = 2
   n_layers         : int   = 2
   right_window     : int   = 64
   start_threshold  : float = 0.5
@@ -85,7 +84,6 @@ class Mix:
   top_r            : int   = 4
   scan_chunk       : int   = 64
   early_stop_eps   : float = 1e-3
-  start_threshold  : float = 0.5
   trusted_survival : float = 0.9
   branch_threshold : float = 0.8
   verify_cost_ratio: float = 0.05
