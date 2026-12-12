@@ -1,17 +1,90 @@
-import argparse
-from dataclasses import replace
-import math
+from glob import glob
+import json
+import os
 from pathlib import Path
 import random
 
+from safetensors import safe_open
 import torch
 import torch.nn.functional as F
+from torch import nn
 
-from evo_infer.dspark import DSparkModel
-from evo_infer.params import DSpark
-from .utils.common import (
-  ROOT, SEED, load_backbone, load_jsonl, prefill_hidden, save_checkpoint,
-)
+from evo_infer.params import Params
+from evo_infer.utils.norm import RMSNorm
+from .utils.common import prefill_hidden
+from .utils.features import row_turns
+
+def _autocast(device, heads):
+  dt = heads.lm_head.weight.dtype
+  return torch.autocast(device.type, dtype=dt, enabled=dt != torch.float32)
+
+HEAD_KEYS = {
+  "model.embed_tokens.weight",
+  "model.norm.weight",
+  "lm_head.weight",
+}
+
+class FrozenHeads:
+  def __init__(self, embed_tokens, norm, lm_head, params):
+    self.embed_tokens = embed_tokens
+    self.norm         = norm
+    self.lm_head      = lm_head
+    self.params       = params
+
+  @classmethod
+  def from_model(cls, target):
+    return cls(
+      target.model.embed_tokens,
+      target.model.norm,
+      target.lm_head,
+      target.params,
+    )
+
+  @torch.no_grad()
+  def target_logits(self, last_hidden):
+    return self.lm_head(self.norm(last_hidden))
+
+def load_frozen_heads(model_dir, device="cuda", dtype=torch.bfloat16):
+  params = Params()
+  m      = params.model
+  embed  = nn.Embedding(m.vocab_size, m.hidden_size)
+  norm   = RMSNorm(m.hidden_size)
+  lm     = nn.Linear(m.hidden_size, m.vocab_size, bias=False)
+  targets = {
+    "model.embed_tokens.weight": embed.weight,
+    "model.norm.weight":         norm.weight,
+    "lm_head.weight":            lm.weight,
+  }
+  index_path = Path(model_dir) / "model.safetensors.index.json"
+  if index_path.is_file():
+    wmap = json.loads(index_path.read_text(encoding="utf-8"))["weight_map"]
+    want = set()
+    for name, fname in wmap.items():
+      if name.replace("model.language_model.", "model.", 1) in targets:
+        want.add(os.path.join(model_dir, fname))
+    files = sorted(want)
+  else:
+    files = sorted(glob(os.path.join(model_dir, "*.safetensors")))
+  assert files, f"no safetensors found in {model_dir}"
+  loaded = set()
+  for file in files:
+    with torch.no_grad(), safe_open(file, framework="pt", device="cpu") as f:
+      for name in f.keys():
+        if name.startswith(("model.visual.", "mtp.")):
+          continue
+        para_name = name.replace("model.language_model.", "model.", 1)
+        if para_name not in targets:
+          continue
+        tensor = f.get_tensor(name)
+        assert targets[para_name].shape == tensor.shape
+        targets[para_name].copy_(tensor)
+        loaded.add(para_name)
+    if loaded == HEAD_KEYS:
+      break
+  assert loaded == HEAD_KEYS, f"missing head weights: {HEAD_KEYS - loaded}"
+  for mod in (embed, norm, lm):
+    mod.to(device=device, dtype=dtype).eval().requires_grad_(False)
+  return FrozenHeads(embed, norm, lm, params)
 
 def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, params):
   d = params.dspark
@@ -20,57 +93,186 @@ def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, params):
     draft_logits.softmax(-1) - target_logits.detach().float().softmax(-1)
   ).abs().sum(-1)
   conf = F.binary_cross_entropy(
-    conf_probs.float(), (1 - tv).clamp(0, 1).detach(), reduction="none",
+    conf_probs.float(), (1.0 - tv).clamp(0.0, 1.0).detach(), reduction="none",
   )
   ce = F.cross_entropy(
     draft_logits.transpose(1, 2), target_tokens, reduction="none",
   )
-  w = (-torch.arange(draft_logits.size(1), device=draft_logits.device).float()
-       / d.loss_decay_gamma).exp()
+  w = (
+    -torch.arange(draft_logits.size(1), device=draft_logits.device).float()
+    / d.loss_decay_gamma
+  ).exp()
   loss = ce + d.tv_weight * tv + d.conf_weight * conf
   return (loss * (w / w.sum())).sum(1).mean()
 
+def prefix_distill_loss(prefix_logits, target_logits, target_tokens, params):
+  d   = params.dspark
+  p_f = prefix_logits.float()
+  ce  = F.cross_entropy(p_f, target_tokens)
+  tv  = 0.5 * (
+    p_f.softmax(-1) - target_logits.detach().float().softmax(-1)
+  ).abs().sum(-1).mean()
+  return ce + d.tv_weight * tv
+
+def verify_head_loss(
+  drafter, h_prefix, target_logits, all_tokens, heads, rng,
+):
+  dev      = h_prefix.device
+  top2     = target_logits.detach().topk(2, dim=-1).indices
+  pos_toks = top2[:, 0]
+  neg_rk2  = top2[:, 1]
+  n        = pos_toks.numel()
+  pool_len = len(all_tokens)
+  ctx_neg  = []
+  pos_list = pos_toks.tolist()
+  for p_tok in pos_list:
+    pick = all_tokens[rng.randrange(pool_len)]
+    if pick == p_tok:
+      pick = (p_tok + 1) % heads.params.model.vocab_size
+    ctx_neg.append(pick)
+  neg_ctx = torch.tensor(ctx_neg, dtype=torch.long, device=dev)
+
+  pos_z = drafter.verify_logits(
+    h_prefix, pos_toks, heads.embed_tokens, heads.lm_head,
+  )
+  rk2_z = drafter.verify_logits(
+    h_prefix, neg_rk2, heads.embed_tokens, heads.lm_head,
+  )
+  ctx_z = drafter.verify_logits(
+    h_prefix, neg_ctx, heads.embed_tokens, heads.lm_head,
+  )
+  bce_pos = F.binary_cross_entropy_with_logits(pos_z, torch.ones_like(pos_z))
+  bce_rk2 = F.binary_cross_entropy_with_logits(rk2_z, torch.zeros_like(rk2_z))
+  bce_ctx = F.binary_cross_entropy_with_logits(ctx_z, torch.zeros_like(ctx_z))
+  return 0.5 * bce_pos + 0.25 * bce_rk2 + 0.25 * bce_ctx
+
+def conversation_spans(row):
+  # Return concatenated token ids and (gen_start, turn_end) for assistant turns.
+  tokens, spans = [], []
+  for turn in row_turns(row):
+    tokens.extend(turn["prompt_ids"])
+    gen_start = len(tokens)
+    tokens.extend(turn["cot_ids"])
+    tokens.extend(turn["output_ids"])
+    turn_end = len(tokens)
+    if turn_end > gen_start:
+      spans.append((gen_start, turn_end))
+  return tokens, spans
+
 def training_example(row, block_size):
-  prompt = row["prompt_ids"]
-  tokens = prompt + row["cot_ids"] + row["output_ids"]
-  anchors = range(max(1, len(prompt)), len(tokens) - block_size)
-  return (tokens, anchors) if anchors else None
-
-def _load_examples(path, block_size, limit):
-  return [
-    ex for row in load_jsonl(path, limit)
-    if (ex := training_example(row, block_size)) is not None
+  tokens, spans = conversation_spans(row)
+  anchors = [
+    pos for gen_start, turn_end in spans
+    for pos in range(max(1, gen_start - 1), turn_end - block_size)
   ]
+  return (tokens, anchors, spans) if anchors else None
 
-def _autocast(device, target):
-  dt = target.lm_head.weight.dtype
-  return torch.autocast(device.type, dtype=dt, enabled=dt != torch.float32)
+def sample_prefix_spans(spans, prefix_window, num_prefixes, rng):
+  cands = [
+    (pos, min(prefix_window, turn_end - 1 - pos))
+    for gen_start, turn_end in spans
+    for pos in range(max(1, gen_start - 1), turn_end - 1)
+  ]
+  if not cands:
+    return [], []
+  picked = rng.sample(cands, min(num_prefixes, len(cands)))
+  starts = [s for s, _ in picked]
+  lens   = [length for _, length in picked]
+  return starts, lens
 
-@torch.no_grad()
-def _run_target(target, example, rng, num_anchors, params, device):
-  k = params.dspark.block_size
-  tokens, cands = example
-  anchors = rng.sample(cands, min(num_anchors, len(cands)))
-  ids = torch.tensor(tokens[:max(anchors) + k + 1], device=device)
-  anchors = torch.tensor(anchors, device=device)
-  steps = anchors[:, None] + torch.arange(k, device=device)
-  hidden, selected = prefill_hidden(target, ids[:-1])
-  return selected, anchors, ids[anchors], ids[steps + 1], target.lm_head(
-    hidden[steps],
-  )
-
-def train_loss(target, drafter, example, rng, num_anchors):
+def dual_loss_from_hidden(
+  drafter, heads, selected, tokens, anchors_pool, spans, rng,
+  num_anchors, num_prefixes,
+):
   params = drafter.params
-  dev = drafter.embed_proj.weight.device
-  selected, anchors, a_toks, t_toks, t_logits = _run_target(
-    target, example, rng, num_anchors, params, dev,
+  d      = params.dspark
+  dev    = next(drafter.parameters()).device
+  k      = d.block_size
+
+  picked_a = rng.sample(anchors_pool, min(num_anchors, len(anchors_pool)))
+  p_starts, p_lens = sample_prefix_spans(
+    spans, d.prefix_window, num_prefixes, rng,
   )
-  with _autocast(dev, target):
-    d_logits, conf = drafter.forward_train(
-      selected, anchors, a_toks, t_toks,
-      target.model.embed_tokens, target.lm_head,
+  max_a = max(picked_a) + k
+  max_p = max(
+    (s + length for s, length in zip(p_starts, p_lens)), default=0,
+  )
+  need_len = max(max_a, max_p)
+  sel_dev  = tuple(
+    h[:need_len].to(dev, non_blocking=True) for h in selected
+  )
+  ids = torch.tensor(tokens[:need_len + 1], dtype=torch.long, device=dev)
+
+  anchors = torch.tensor(picked_a, dtype=torch.long, device=dev)
+  steps   = anchors[:, None] + torch.arange(k, device=dev)
+  a_toks  = ids[anchors]
+  t_toks  = ids[steps + 1]
+
+  with torch.no_grad(), _autocast(dev, heads):
+    t_logits_a = heads.target_logits(sel_dev[-1][steps])
+
+  if p_starts:
+    p_pos = torch.cat([
+      torch.arange(s, s + length, dtype=torch.long, device=dev)
+      for s, length in zip(p_starts, p_lens)
+    ])
+    p_in  = ids[p_pos]
+    p_tgt = ids[p_pos + 1]
+    with torch.no_grad(), _autocast(dev, heads):
+      t_logits_p = heads.target_logits(sel_dev[-1][p_pos])
+  else:
+    p_in = p_tgt = t_logits_p = None
+
+  ctx_pos = torch.arange(need_len, device=dev)
+  with _autocast(dev, heads):
+    ctx_kvs = drafter.encode_context(sel_dev, ctx_pos)
+    d_logits, conf = drafter.forward_train_blocks(
+      ctx_kvs, need_len, anchors, a_toks, t_toks,
+      heads.embed_tokens, heads.lm_head,
     )
-  return dspark_loss(d_logits, conf, t_logits, t_toks, params)
+    if p_starts:
+      h_pref = drafter.forward_train_prefixes(
+        ctx_kvs, need_len, p_starts, p_in, p_lens, heads.embed_tokens,
+      )
+      p_logits = heads.lm_head(h_pref)
+    else:
+      h_pref = p_logits = None
+
+  loss_block = dspark_loss(d_logits, conf, t_logits_a, t_toks, params)
+  if p_starts:
+    loss_prefix = prefix_distill_loss(p_logits, t_logits_p, p_tgt, params)
+    with _autocast(dev, heads):
+      loss_verify = verify_head_loss(
+        drafter, h_pref, t_logits_p, tokens[:need_len + 1], heads, rng,
+      )
+  else:
+    loss_prefix = loss_block.new_zeros(())
+    loss_verify = loss_block.new_zeros(())
+
+  total = (
+    loss_block
+    + d.prefix_weight * loss_prefix
+    + d.verify_weight * loss_verify
+  )
+  return {
+    "total":  total,
+    "block":  loss_block,
+    "prefix": loss_prefix,
+    "verify": loss_verify,
+  }
+
+def train_loss(target, drafter, example, rng, num_anchors, num_prefixes=2):
+  dev = next(drafter.parameters()).device
+  tokens, anchors_pool, spans = example
+  ids = torch.tensor(tokens[:-1], dtype=torch.long, device=dev)
+  with torch.no_grad():
+    _, selected = prefill_hidden(target, ids)
+  heads = FrozenHeads.from_model(target)
+  losses = dual_loss_from_hidden(
+    drafter, heads, selected, tokens, anchors_pool, spans, rng,
+    num_anchors, num_prefixes,
+  )
+  return losses["total"]
 
 def fit_sts_temperatures(conf_logits, accept_labels, steps=200, lr=0.05):
   logits, labels = conf_logits.float(), accept_labels.float()
@@ -84,88 +286,10 @@ def fit_sts_temperatures(conf_logits, accept_labels, steps=200, lr=0.05):
     for _ in range(steps):
       opt.zero_grad()
       surv = (prev * (logits[:, k] / log_t.exp()).sigmoid()).clamp(
-        1e-6, 1 - 1e-6,
+        1e-6, 1.0 - 1e-6,
       )
       F.binary_cross_entropy(surv, prefix_surv[:, k]).backward()
       opt.step()
     temps[k] = log_t.exp().detach()
     prev = prev * (logits[:, k] / temps[k]).sigmoid()
   return temps
-
-@torch.no_grad()
-def calibrate_sts(target, drafter, examples, rng, num_anchors):
-  drafter.eval()
-  params, dev = drafter.params, drafter.embed_proj.weight.device
-  all_logits, all_acc = [], []
-  for ex in examples:
-    selected, anchors, a_toks, _, t_logits = _run_target(
-      target, ex, rng, num_anchors, params, dev,
-    )
-    with _autocast(dev, target):
-      emb = drafter.embed_proj(target.model.embed_tokens(a_toks))
-      h = drafter.backbone.forward_train_seq(selected, emb, anchors)
-      picks, m, _ = drafter.rollout(h, a_toks, target.lm_head, 0.0)
-      all_logits.append(drafter.conf_head.logits(h, m))
-    all_acc.append((picks == t_logits.argmax(-1)).float())
-  temps = fit_sts_temperatures(torch.cat(all_logits), torch.cat(all_acc))
-  drafter.conf_head.temps.copy_(temps)
-  return temps
-
-def main():
-  p = argparse.ArgumentParser()
-  p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
-  p.add_argument(
-    "--data", type=Path, default=ROOT / "data/copygen_train_code.jsonl",
-  )
-  p.add_argument("--val-data", type=Path, default=None)
-  p.add_argument("--output", type=Path, default=ROOT / "checkpoints/dspark.pt")
-  p.add_argument("--limit", type=int)
-  p.add_argument("--epochs", type=int, default=1)
-  p.add_argument("--grad-accum", type=int, default=16)
-  p.add_argument("--anchors", type=int, default=8)
-  p.add_argument("--lr", type=float, default=1e-4)
-  p.add_argument(
-    "--markov-type", default="vanilla", choices=("vanilla", "gated", "rnn"),
-  )
-  args = p.parse_args()
-  cfg = DSpark(markov_type=args.markov_type)
-  examples = _load_examples(args.data, cfg.block_size, args.limit)
-  assert examples, "No training examples with a full draft block found"
-  print(f"rows={len(examples)}", flush=True)
-
-  torch.manual_seed(SEED)
-  rng = random.Random(SEED)
-  target = load_backbone(args.model)
-  drafter = DSparkModel(replace(target.params, dspark=cfg)).to("cuda").train()
-  train_params = list(drafter.parameters())
-  opt = torch.optim.AdamW(train_params, lr=args.lr)
-  steps = args.epochs * math.ceil(len(examples) / args.grad_accum)
-  sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
-  step = 0
-  for _ in range(args.epochs):
-    rng.shuffle(examples)
-    for i in range(0, len(examples), args.grad_accum):
-      batch = examples[i : i + args.grad_accum]
-      opt.zero_grad(set_to_none=True)
-      total = torch.zeros((), device="cuda")
-      for ex in batch:
-        loss = train_loss(target, drafter, ex, rng, args.anchors)
-        (loss / len(batch)).backward()
-        total += loss.detach()
-      torch.nn.utils.clip_grad_norm_(train_params, 1.0)
-      opt.step()
-      sched.step()
-      step += 1
-      print(f"step {step}/{steps} loss={total.item() / len(batch):.4f}",
-            flush=True)
-      if step == 1 or step % 10 == 0 or step == steps:
-        save_checkpoint(drafter, args.output)
-  if args.val_data is not None:
-    val = _load_examples(args.val_data, cfg.block_size, args.limit)
-    if val:
-      temps = calibrate_sts(target, drafter, val, rng, args.anchors)
-      print(f"sts_temps={temps.tolist()}", flush=True)
-      save_checkpoint(drafter, args.output)
-
-if __name__ == "__main__":
-  main()

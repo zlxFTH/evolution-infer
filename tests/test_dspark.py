@@ -36,25 +36,30 @@ def draft_params(**overrides):
     model=model_cfg(),
     spec=Spec(hidden_layers=(0, 1, 2, 3)),
     dspark=DSpark(
-      block_size=4, draft_dim=16, num_heads=4, markov_rank=8, **overrides,
+      block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+      num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8, **overrides,
     ),
   )
 
 class SchedulerTest(unittest.TestCase):
   def test_hardware_aware_prefix_scheduling(self):
     probs = torch.tensor([[0.9, 0.8, 0.1], [0.8, 0.8, 0.9], [1.0, 1.0, 1.0]])
-    scheduler = ConfidenceScheduler(0.1, None)
+    scheduler = ConfidenceScheduler(0.1, 0.0, None)
     self.assertEqual(scheduler.schedule(probs, [3, 3, 1]), [2, 3, 1])
-    high_cost = ConfidenceScheduler(1.0, None)
+    high_cost = ConfidenceScheduler(1.0, 0.0, None)
     self.assertEqual(high_cost.schedule(probs, [3, 3, 1]), [1, 0, 1])
     very_high = ConfidenceScheduler(
-      0.05, [1.0, 1.0, 1.0, 1.0, 2.0, 3.0],
+      0.05, 0.0, [1.0, 1.0, 1.0, 1.0, 2.0, 3.0],
     )
     self.assertEqual(very_high.schedule(probs, [3, 3, 1]), [0, 0, 0])
     table = [1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 10.0]
-    table_sched = ConfidenceScheduler(0.05, table)
+    table_sched = ConfidenceScheduler(0.05, 0.0, table)
     self.assertEqual(table_sched.schedule(probs, [3, 3, 1]), [1, 0, 1])
     self.assertEqual(scheduler.schedule(probs, [0, 0, 0]), [0, 0, 0])
+    # With GDN replay_cost=1.0, uncertain steps are pruned aggressively.
+    gdn_sched = ConfidenceScheduler(0.05, 1.0, None)
+    risky = torch.tensor([[0.99, 0.99, 0.4]])
+    self.assertEqual(gdn_sched.schedule(risky, [3]), [2])
 
 class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
@@ -235,7 +240,6 @@ class EngineTest(unittest.TestCase):
       prompts, max_gen_tokens=count,
     )
     engine = self.engine(**overrides)
-    engine.drafter.conf_scheduler.min_survival = 0
     scheduler = engine.scheduler
     with patch.object(scheduler, "preempt", wraps=scheduler.preempt) as evict:
       actual = engine.generate(prompts, max_gen_tokens=count)
@@ -243,61 +247,79 @@ class EngineTest(unittest.TestCase):
     self.assertEqual(actual, expected)
     self.assert_released(engine, num_blocks=4)
 
+  def test_engine_builds_drafter_before_auto_num_blocks(self):
+    order = []
+    params = self.params()
+    params.spec.mode = "dspark"
+
+    def fake_build(model, p):
+      order.append("drafter")
+      return None
+
+    def fake_auto(p):
+      order.append("auto_num_blocks")
+      return 16
+
+    with (
+      patch("evo_infer.engine.engine.build_drafter", side_effect=fake_build),
+      patch("evo_infer.engine.engine.auto_num_blocks", side_effect=fake_auto),
+    ):
+      LLMEngine(self.model, params=params)
+    self.assertEqual(order, ["drafter", "auto_num_blocks"])
+
 class ModelTest(unittest.TestCase):
   @torch.inference_mode()
-  def test_greedy_drafts_match_forward_train_and_markov_variants(self):
+  def test_greedy_drafts_match_forward_train(self):
     torch.manual_seed(18)
-    for markov_type in ("vanilla", "gated", "rnn"):
-      with self.subTest(markov_type=markov_type):
-        params = draft_params(markov_type=markov_type)
-        m, s, d = params.model, params.spec, params.dspark
-        drafter = DSparkModel(params).eval()
-        embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
-        lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
-        t_len = 7
-        prefix = tuple(
-          torch.randn(t_len, m.hidden_size) for _ in s.hidden_layers
-        )
-        anchors = torch.tensor([3, 5])
-        anchor_toks = torch.tensor([1, 2])
-        pos = torch.arange(t_len)
-        ctx_all = drafter.encode_context(prefix, pos)
-        kvs = [
-          [(k[:int(a)], v[:int(a)]) for k, v in ctx_all]
-          for a in anchors
-        ]
-        c_max = int(anchors.max().item())
-        padded = tuple(
-          (
-            torch.stack([
-              torch.nn.functional.pad(
-                kv[l][0], (0, 0, 0, 0, 0, c_max - kv[l][0].size(0)),
-              )
-              for kv in kvs
-            ]),
-            torch.stack([
-              torch.nn.functional.pad(
-                kv[l][1], (0, 0, 0, 0, 0, c_max - kv[l][1].size(0)),
-              )
-              for kv in kvs
-            ]),
+    params = draft_params()
+    m, s, d = params.model, params.spec, params.dspark
+    drafter = DSparkModel(params).eval()
+    embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
+    lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
+    t_len = 7
+    prefix = tuple(
+      torch.randn(t_len, m.hidden_size) for _ in s.hidden_layers
+    )
+    starts = torch.tensor([3, 5])
+    start_toks = torch.tensor([1, 2])
+    pos = torch.arange(t_len)
+    ctx_all = drafter.encode_context(prefix, pos)
+    kvs = [
+      [(k[:int(a)], v[:int(a)]) for k, v in ctx_all]
+      for a in starts
+    ]
+    c_max = int(starts.max().item())
+    padded = tuple(
+      (
+        torch.stack([
+          torch.nn.functional.pad(
+            kv[l][0], (0, 0, 0, 0, 0, c_max - kv[l][0].size(0)),
           )
-          for l in range(d.num_layers)
-        )
-        tokens, confidence, probs = drafter.draft(
-          padded, anchors, anchor_toks, embed_tokens, lm_head, 0.0,
-        )
-        self.assertIsNone(probs)
-        logits, expected_conf = drafter.forward_train(
-          prefix, anchors, anchor_toks, torch.tensor(tokens),
-          embed_tokens, lm_head,
-        )
-        self.assertEqual(logits.shape, (2, d.block_size, m.vocab_size))
-        self.assertEqual(confidence.shape, (2, d.block_size))
-        torch.testing.assert_close(
-          confidence, expected_conf, rtol=1e-4, atol=1e-4,
-        )
-        self.assertEqual(tokens, logits.argmax(dim=-1).tolist())
+          for kv in kvs
+        ]),
+        torch.stack([
+          torch.nn.functional.pad(
+            kv[l][1], (0, 0, 0, 0, 0, c_max - kv[l][1].size(0)),
+          )
+          for kv in kvs
+        ]),
+      )
+      for l in range(d.num_layers)
+    )
+    tokens, confidence, probs = drafter.draft(
+      padded, starts, start_toks, embed_tokens, lm_head, 0.0,
+    )
+    self.assertIsNone(probs)
+    logits, expected_conf = drafter.forward_train(
+      prefix, starts, start_toks, torch.tensor(tokens),
+      embed_tokens, lm_head,
+    )
+    self.assertEqual(logits.shape, (2, d.block_size, m.vocab_size))
+    self.assertEqual(confidence.shape, (2, d.block_size))
+    torch.testing.assert_close(
+      confidence, expected_conf, rtol=1e-4, atol=1e-4,
+    )
+    self.assertEqual(tokens, logits.argmax(dim=-1).tolist())
 
   @torch.inference_mode()
   def test_forward_train_has_no_future_leakage(self):
@@ -322,6 +344,37 @@ class ModelTest(unittest.TestCase):
     )
     torch.testing.assert_close(l1[0], l2[0], rtol=1e-5, atol=1e-5)
     torch.testing.assert_close(c1[0], c2[0], rtol=1e-5, atol=1e-5)
+
+  @torch.inference_mode()
+  def test_verify_prefix_matches_single_branch_and_is_causal(self):
+    torch.manual_seed(31)
+    params = draft_params()
+    m, s = params.model, params.spec
+    drafter = DSparkModel(params).eval()
+    embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
+    lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
+    ctx_len = 6
+    prefix = tuple(torch.randn(ctx_len, m.hidden_size) for _ in s.hidden_layers)
+    ctx_all = drafter.encode_context(prefix, torch.arange(ctx_len))
+    ctx_kvs = tuple((k[None], v[None]) for k, v in ctx_all)
+
+    branch = [3, 4, 5, 6, 7]
+    pref_t = torch.tensor([1] + branch, dtype=torch.long)
+    p_lin = drafter.verify_prefix(
+      ctx_kvs, ctx_len, pref_t, embed_tokens, lm_head,
+    )
+    _, b_probs = drafter.evaluate_branches(
+      ctx_kvs, ctx_len, 1, [branch], embed_tokens, lm_head,
+    )
+    torch.testing.assert_close(p_lin, b_probs[0], rtol=1e-4, atol=1e-4)
+
+    # Perturbing token at step 3 must not alter verify_prefix for steps 0..2.
+    alt_t = pref_t.clone()
+    alt_t[4] = (alt_t[4] + 1) % m.vocab_size
+    p_alt = drafter.verify_prefix(
+      ctx_kvs, ctx_len, alt_t, embed_tokens, lm_head,
+    )
+    torch.testing.assert_close(p_lin[:3], p_alt[:3], rtol=1e-5, atol=1e-5)
 
   def test_fit_sts_temperatures_reduces_calibration_error(self):
     torch.manual_seed(9)

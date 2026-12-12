@@ -2,7 +2,7 @@ import math
 
 import torch
 
-from ..dspark import DSparkSession, pad_sessions
+from ..dspark import ConfidenceScheduler, DSparkSession, pad_sessions
 from ..l_locator import LSession
 from ..r_locator import RSession
 
@@ -25,6 +25,10 @@ def _build_agree(tokens, top, probs, best_i, max_extra, device):
       agree[: lcp] += prob
   return agree
 
+def _single_ctx_kvs(d_sess):
+  t = d_sess.t
+  return tuple((k[: t][None], v[: t][None]) for k, v in zip(d_sess.k, d_sess.v))
+
 class MixSession:
   def __init__(self, mix, prompt_ids, max_new_tokens):
     self.mix    = mix
@@ -35,66 +39,89 @@ class MixSession:
     self.d_sess = DSparkSession(mix.draft, len(prompt_ids), max_new_tokens)
 
   @torch.no_grad()
-  def commit(self, ids, hiddens, cached):
+  def commit(self, ids, hiddens):
     if not len(ids):
       return
     self.l_sess.commit(ids, hiddens)
     self.r_sess.commit(hiddens)
-    self.d_sess.commit(hiddens, cached)
-    self.t = cached + len(ids)
+    self.d_sess.commit(hiddens)
+    self.t = self.d_sess.t
 
   def locate(self, next_id):
     return self.l_sess.locate(next_id, self.params.mix.top_r)
 
-  def locate_utility(self, l, p_copy, agree, max_draft_len):
+  def locate_utility(self, l, p_copy, agree, verify_probs, max_draft_len):
     r = self.r_sess
     return self.mix.end.locate_utility(
-      r.x[: r.t], l, r.last_q, p_copy, agree, max_draft_len,
+      r.x[: r.t], l, r.last_q, p_copy, agree, verify_probs, max_draft_len,
     )
 
-def _pick_multi_branch(
-  mix, state, row, seq, sess, p_copy, top, max_len, device, temperature,
+def _try_copy_known_prefix(
+  mix, embed_tokens, lm_head, seq, sess, top, max_len,
 ):
   s, ds, mx = mix.params.spec, mix.params.dspark, mix.params.mix
-  prefix    = state.trusted_prefix(row, mx.trusted_survival)
-  if prefix:
-    matched = [
-      item for item in top
-      if seq.token_ids[item[0] + 1 : item[0] + 1 + len(prefix)] == prefix
-    ]
-    if matched:
-      top = matched
-  ds_tokens, ds_util = state.best_draft(
-    row, max_len, mx.verify_cost_ratio, mx.replay_cost,
-  )
+  d_sess    = sess.d_sess
+  ctx_kvs   = _single_ctx_kvs(d_sess)
+  dev       = d_sess.k[0].device
+  p_copy    = 1.0 / (1.0 + math.exp(-top[0][1]))
+
   if len(top) == 1:
-    l_star, agree = top[0][0], None
+    l_star    = top[0][0]
+    agree     = None
+    max_extra = min(sess.t - l_star - 1, max_len)
+    w         = min(ds.prefix_window, max_extra)
+    if w >= 1:
+      pref = torch.tensor(
+        seq.token_ids[l_star : l_star + 1 + w], dtype=torch.long, device=dev,
+      )
+      v_probs = mix.draft.verify_prefix(
+        ctx_kvs, d_sess.t, pref, embed_tokens, lm_head,
+      )
+    else:
+      v_probs = None
   else:
-    steps = min(
-      ds.block_size, min(sess.t - pos - 1 for pos, _ in top),
+    win = min(ds.prefix_window, max_len)
+    branches = [
+      seq.token_ids[pos + 1 : min(sess.t, pos + 1 + win)] for pos, _ in top
+    ]
+    b_scores, b_probs = mix.draft.evaluate_branches(
+      ctx_kvs, d_sess.t, seq.token_ids[-1], branches, embed_tokens, lm_head,
     )
     fine_logits = torch.tensor(
-      [sc for _, sc in top], device=device, dtype=torch.float32,
+      [sc for _, sc in top], device=dev, dtype=torch.float32,
     )
-    if steps >= 1:
-      cand_toks = torch.tensor(
-        [seq.token_ids[pos + 1 : pos + 1 + steps] for pos, _ in top],
-        device=device, dtype=torch.long,
-      )
-      scores = mix.draft.score_candidates(state, row, cand_toks, temperature)
-      probs  = (fine_logits + scores).softmax(dim=0)
-    else:
-      probs = fine_logits.softmax(dim=0)
+    probs     = (fine_logits + b_scores).softmax(dim=0)
     best_i    = int(probs.argmax().item())
     l_star    = top[best_i][0]
     max_extra = min(sess.t - l_star - 1, max_len)
     agree     = _build_agree(
-      seq.token_ids, top, probs, best_i, max_extra, device,
+      seq.token_ids, top, probs, best_i, max_extra, dev,
     )
-  copy_d, copy_util = sess.locate_utility(l_star, p_copy, agree, max_len)
-  if copy_d >= s.min_copy - 1 and copy_util >= ds_util:
-    return list(seq.token_ids[l_star + 1 : l_star + 1 + copy_d]), True
-  return ds_tokens, False
+    v_probs = b_probs[best_i]
+    want_w  = min(ds.prefix_window, max_extra)
+    have_w  = v_probs.numel()
+    alive   = (
+      have_w == 0
+      or float(v_probs.cumprod(0)[-1].item()) >= mx.early_stop_eps
+    )
+    branch_ok = (
+      have_w < max_extra and float(agree[have_w]) >= mx.branch_threshold
+    )
+    if want_w > have_w and alive and branch_ok:
+      pref = torch.tensor(
+        seq.token_ids[l_star : l_star + 1 + want_w],
+        dtype=torch.long, device=dev,
+      )
+      v_probs = mix.draft.verify_prefix(
+        ctx_kvs, d_sess.t, pref, embed_tokens, lm_head,
+      )
+
+  copy_d, copy_util = sess.locate_utility(
+    l_star, p_copy, agree, v_probs, max_len,
+  )
+  if copy_d >= s.min_copy - 1 and copy_util > 1.0:
+    return list(seq.token_ids[l_star + 1 : l_star + 1 + copy_d])
+  return None
 
 def propose_mix(
   mix, embed_tokens, lm_head, sessions, seqs, budget, block_manager, reserve,
@@ -103,7 +130,6 @@ def propose_mix(
   s, mx = mix.params.spec, mix.params.mix
   extras, draft_probs = {}, {}
   need_draft = []
-  branch_map = {}
 
   eligible, l_sessions, next_ids = [], [], []
   for seq in seqs:
@@ -121,53 +147,37 @@ def propose_mix(
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
     if max_len <= 0:
       continue
-    sess   = sessions[seq.seq_id]
-    branch = None
-    top    = tops.get(seq.seq_id, []) if max_len + 1 >= s.min_copy else []
+    sess = sessions[seq.seq_id]
+    top  = tops.get(seq.seq_id, []) if max_len + 1 >= s.min_copy else []
     if top:
-      p_copy = 1.0 / (1.0 + math.exp(-top[0][1]))
-      if len(top) == 1:
-        l    = top[0][0]
-        d, _ = sess.locate_utility(l, p_copy, None, max_len)
-        if d >= s.min_copy - 1:
-          extra, budget = reserve(
-            seq, list(seq.token_ids[l + 1 : l + 1 + d]),
-            budget, block_manager,
-          )
-          if extra:
-            extras[seq.seq_id] = extra
-          continue
-      else:
-        branch = (p_copy, top)
-    branch_map[seq.seq_id] = branch
+      copy_draft = _try_copy_known_prefix(
+        mix, embed_tokens, lm_head, seq, sess, top, max_len,
+      )
+      if copy_draft:
+        extra, budget = reserve(seq, copy_draft, budget, block_manager)
+        if extra:
+          extras[seq.seq_id] = extra
+        continue
     need_draft.append(seq)
+
   if not need_draft or budget <= 0:
     return extras, draft_probs, budget
   d_sessions = [sessions[seq.seq_id].d_sess for seq in need_draft]
-  padded, ctx_lens, anchors = pad_sessions(d_sessions, need_draft)
-  state = mix.draft.forward_draft(
-    padded, ctx_lens, anchors, embed_tokens, lm_head, temperature,
+  padded, ctx_lens, last_tokens = pad_sessions(d_sessions, need_draft)
+  drafts, conf_probs, probs = mix.draft.draft(
+    padded, ctx_lens, last_tokens, embed_tokens, lm_head, temperature,
   )
-  device = anchors.device
-  for row, seq in enumerate(need_draft):
-    max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
-    if max_len <= 0:
+  max_lens = [
+    max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in need_draft
+  ]
+  sched   = ConfidenceScheduler(mx.verify_cost_ratio, mx.replay_cost, None)
+  lengths = sched.schedule(conf_probs, max_lens)
+  for row, (seq, draft, length) in enumerate(zip(need_draft, drafts, lengths)):
+    if budget <= 0:
       break
-    branch = branch_map[seq.seq_id]
-    if branch is not None:
-      p_copy, top = branch
-      draft, is_copy = _pick_multi_branch(
-        mix, state, row, seq, sessions[seq.seq_id], p_copy, top, max_len,
-        device, temperature,
-      )
-    else:
-      draft, _ = state.best_draft(
-        row, max_len, mx.verify_cost_ratio, mx.replay_cost,
-      )
-      is_copy = False
-    extra, budget = reserve(seq, draft, budget, block_manager)
+    extra, budget = reserve(seq, list(draft[: length]), budget, block_manager)
     if extra:
       extras[seq.seq_id] = extra
-      if not is_copy and state.probs is not None:
-        draft_probs[seq.seq_id] = state.probs[row, : len(extra)]
+      if probs is not None:
+        draft_probs[seq.seq_id] = probs[row, : len(extra)]
   return extras, draft_probs, budget

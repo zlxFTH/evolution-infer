@@ -1,9 +1,12 @@
+import math
+
 from ..engine.sampling import verify_draft
 
 class ConfidenceScheduler:
-  def __init__(self, verify_cost_ratio, latency_table):
+  def __init__(self, verify_cost_ratio, replay_cost, latency_table):
     self.verify_cost_ratio = verify_cost_ratio
-    self.latency_table = latency_table
+    self.replay_cost       = replay_cost
+    self.latency_table     = latency_table
 
   def _cost(self, total_tokens):
     if self.latency_table is not None:
@@ -21,9 +24,12 @@ class ConfidenceScheduler:
     num_reqs = len(max_lens)
     best_k, best_tps = 0, num_reqs / self._cost(num_reqs)
     expected = float(num_reqs)
-    for k, (score, _) in enumerate(candidates, start=1):
+    cur_surv = [1.0] * num_reqs
+    for k, (score, b) in enumerate(candidates, start=1):
       expected += score
-      tps = expected / self._cost(num_reqs + k)
+      cur_surv[b] = score
+      replay = self.replay_cost * (1.0 - math.prod(cur_surv))
+      tps = expected / (self._cost(num_reqs + k) + replay)
       if tps > best_tps:
         best_k, best_tps = k, tps
     lengths = [0] * num_reqs

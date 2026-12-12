@@ -194,15 +194,16 @@ class DSparkDrafter(_StateDrafter):
     self.model          = model
     self.embed_tokens   = embed_tokens
     self.lm_head        = lm_head
+    ds = model.params.dspark
     self.conf_scheduler = ConfidenceScheduler(
-      model.params.dspark.verify_cost_ratio, None,
+      ds.verify_cost_ratio, ds.replay_cost, None,
     )
     self.states         = {}
 
   def commit(self, seqs, hidden, selected, spans):
     if not seqs:
       return
-    sessions, starts = [], []
+    sessions = []
     for seq in seqs:
       sid = seq.seq_id
       if sid not in self.states:
@@ -210,9 +211,8 @@ class DSparkDrafter(_StateDrafter):
           self.model, seq.num_prompt_tokens, seq.max_gen_tokens,
         )
       sessions.append(self.states[sid])
-      starts.append(seq.num_cached_tokens)
     packed, out_spans, _ = _pack_selected(selected, spans)
-    commit_dspark_batch(self.model, sessions, starts, packed, out_spans)
+    commit_dspark_batch(self.model, sessions, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
     d_sessions = [self.states[seq.seq_id] for seq in seqs]
@@ -246,7 +246,7 @@ class MixDrafter(_StateDrafter):
   def commit(self, seqs, hidden, selected, spans):
     if not seqs:
       return
-    l_s, r_s, d_s, ids_list, starts = [], [], [], [], []
+    l_s, r_s, d_s, ids_list = [], [], [], []
     for seq, (start, end) in zip(seqs, spans):
       sid = seq.seq_id
       if sid not in self.states:
@@ -258,14 +258,13 @@ class MixDrafter(_StateDrafter):
       r_s.append(sess.r_sess)
       d_s.append(sess.d_sess)
       ids_list.append(seq.token_ids[cached:cached + end - start])
-      starts.append(cached)
       sess.t = cached + end - start
     packed, out_spans, last_idx = _pack_selected(selected, spans)
     commit_l_batch(
       self.model.start, l_s, ids_list, packed, out_spans, last_idx,
     )
     commit_r_batch(self.model.end, r_s, packed, out_spans, last_idx)
-    commit_dspark_batch(self.model.draft, d_s, starts, packed, out_spans)
+    commit_dspark_batch(self.model.draft, d_s, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
     return propose_mix(

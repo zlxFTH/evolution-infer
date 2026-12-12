@@ -11,13 +11,13 @@ class LLMEngine:
   def __init__(self, model, params):
     self.params             = params
     self.model              = model
+    self.mode               = params.spec.mode
+    self.drafter            = build_drafter(model, params)
+    self.need_selected      = self.mode not in ('none', 'ngram', 'copygen')
     self.num_kvcache_blocks = auto_num_blocks(params)
     self.cache              = PagedCache(self.num_kvcache_blocks, params)
     self.block_manager      = BlockManager(self.num_kvcache_blocks, params)
     self.scheduler          = Scheduler(params, self.block_manager)
-    self.mode               = params.spec.mode
-    self.drafter            = build_drafter(model, params)
-    self.need_selected      = self.mode not in ('none', 'ngram', 'copygen')
 
   def add_request(self, prompt_ids, max_gen_tokens):
     if torch.is_tensor(prompt_ids):

@@ -90,7 +90,10 @@ class EngineTemperatureTest(unittest.TestCase):
       cache=Cache(block_size=4),
       model=tiny_model_cfg(),
       spec=Spec(mode=mode, locator_dim=16, min_copy=3, hidden_layers=(1, 3)),
-      dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
+      dspark=DSpark(
+        block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+        num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
+      ),
     )
 
   def test_all_spec_modes_run_with_positive_temperature(self):

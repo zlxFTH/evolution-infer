@@ -120,6 +120,9 @@ class LLocatorTest(unittest.TestCase):
       top = locator.locate(k, v, cands, q, 2)
       self.assertAlmostEqual(top[0][1], 2.5)
       self.assertEqual([pos for pos, _ in top], [2, 8])
+      # Once triggered (max > thresh), top_k > 1 returns unfiltered Top-k.
+      top4 = locator.locate(k, v, cands, q, 4)
+      self.assertEqual([pos for pos, _ in top4], [2, 8, 5, 0])
       locator.params.l_locator.start_threshold = 0.99
       self.assertEqual(locator.locate(k, v, cands, q, 4), [])
       self.assertEqual(locator.locate(k, v, cands, q, 1), [])

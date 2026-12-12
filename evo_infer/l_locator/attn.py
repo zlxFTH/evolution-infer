@@ -223,12 +223,12 @@ class LLocator(nn.Module):
     t_t     = pos.new_full(pos.shape, len(k))
     scores  = self.forward_scores(k, v, pos, ov, t_t, q)
     thresh  = _threshold_logit(self.params.l_locator.start_threshold)
-    keep    = (scores > thresh).nonzero().squeeze(-1)
-    if not keep.numel():
+    if float(scores.max().item()) <= thresh:
       return []
-    vals, idx = scores[keep].topk(min(top_k, keep.numel()))
-    picked    = keep[idx].tolist()
-    return [(candidates[i][0], val) for i, val in zip(picked, vals.tolist())]
+    vals, idx = scores.topk(min(top_k, scores.numel()))
+    return [
+      (candidates[i][0], val) for i, val in zip(idx.tolist(), vals.tolist())
+    ]
 
   @torch.no_grad()
   def locate_batch(self, sessions, next_ids, top_k):
@@ -267,13 +267,14 @@ class LLocator(nn.Module):
     ).tolist()
     thresh = _threshold_logit(self.params.l_locator.start_threshold)
     for (idx, cands), (a, b) in zip(cands_list, spans):
-      kept = [
-        (cands[j][0], sc)
-        for j, sc in enumerate(scores[a : b]) if sc > thresh
-      ]
-      if kept:
-        kept.sort(key=lambda item: item[1], reverse=True)
-        out[idx] = kept[: top_k]
+      sub = scores[a : b]
+      if max(sub) <= thresh:
+        continue
+      ranked = sorted(
+        ((cands[j][0], sc) for j, sc in enumerate(sub)),
+        key=lambda item: item[1], reverse=True,
+      )
+      out[idx] = ranked[: top_k]
     return out
 
 @torch.no_grad()

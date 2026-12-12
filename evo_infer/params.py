@@ -70,22 +70,26 @@ class RLocator:
 @dataclass
 class DSpark:
   block_size       : int   = 8
-  num_layers       : int   = 2
-  draft_dim        : int   = 512
-  num_heads        : int   = 8
-  markov_rank      : int   = 256
-  markov_type      : str   = 'vanilla'
+  prefix_window    : int   = 64
+  num_layers       : int   = 4
+  num_heads        : int   = 16
+  num_kv_heads     : int   = 4
+  head_dim         : int   = 128
+  head_hidden      : int   = 512
+  markov_rank      : int   = 128
   loss_decay_gamma : float = 4.0
   tv_weight        : float = 1.0
   conf_weight      : float = 1.0
+  prefix_weight    : float = 1.0
+  verify_weight    : float = 1.0
   verify_cost_ratio: float = 0.05
+  replay_cost      : float = 1.0
 
 @dataclass
 class Mix:
-  top_r            : int   = 4
+  top_r            : int   = 8
   scan_chunk       : int   = 64
   early_stop_eps   : float = 1e-3
-  trusted_survival : float = 0.9
   branch_threshold : float = 0.8
   verify_cost_ratio: float = 0.05
   end_cost_ratio   : float = 0.0023

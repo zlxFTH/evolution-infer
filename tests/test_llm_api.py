@@ -52,7 +52,10 @@ class LLMTest(unittest.TestCase):
     dspark_params = Params(
       model=self.model_cfg,
       spec=Spec(hidden_layers=LAYERS, locator_dim=16),
-      dspark=DSpark(block_size=4, draft_dim=16, num_heads=4, markov_rank=8),
+      dspark=DSpark(
+        block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+        num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
+      ),
     )
     self.dspark_model = DSparkModel(dspark_params).eval()
     self.mix_model = Mix(dspark_params).eval()
