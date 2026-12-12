@@ -111,3 +111,13 @@ class RLocator(nn.Module):
           return l + start + skip + hits[0].item()
       start = end
     return t
+
+@torch.no_grad()
+def commit_r_batch(model, sessions, hidden, spans, last_idx):
+  x_all = model.encode_src(hidden)
+  q_all = model.encode_query([h[last_idx] for h in hidden])
+  for i, (sess, (s, e)) in enumerate(zip(sessions, spans)):
+    start, end = sess.t, sess.t + e - s
+    sess.x[start : end] = x_all[s : e]
+    sess.t              = end
+    sess.last_q         = q_all[i : i + 1]

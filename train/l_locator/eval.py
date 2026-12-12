@@ -12,7 +12,7 @@ from evo_infer.params import LLocator as LParams, Model, Params
 from evo_infer.utils.index import build_candidates
 from ..utils.common import CACHE_DIR, DATASET_DIR, ROOT, SEED, load_jsonl
 from ..utils.features import (
-  attach_cache, encode_inputs, gpu_autocast, locator_device,
+  attach_cache, encode_inputs, gpu_autocast, locator_device, prefetch_items,
 )
 from .train import l_labels, prompt_length
 
@@ -92,7 +92,7 @@ def sweep_thresholds(
   logits       = [math.log(p / (1.0 - p)) for p in thresholds]
   totals       = [Counter() for _ in thresholds]
 
-  for row, source in items:
+  for row, source in prefetch_items(items):
     tokens, labels = l_labels(row, rng, min_copy)
     if not labels:
       continue
@@ -147,7 +147,7 @@ def evaluate(locator, items, cost_ratio, replay_cost):
   rng          = random.Random(SEED)
   by_dom       = defaultdict(Counter)
 
-  for row, source in items:
+  for row, source in prefetch_items(items):
     tokens, labels = l_labels(row, rng, min_copy)
     if not labels:
       continue

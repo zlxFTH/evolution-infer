@@ -64,8 +64,8 @@ class CopyGenRefactorTest(unittest.TestCase):
     params.spec.mode = mode
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=64),
-      patch("evo_infer.engine.engine.LLocator", return_value=l_locator),
-      patch("evo_infer.engine.engine.RLocator", return_value=r_locator),
+      patch("evo_infer.engine.drafter.LLocator", return_value=l_locator),
+      patch("evo_infer.engine.drafter.RLocator", return_value=r_locator),
     ):
       return LLMEngine(self.model, params)
 
@@ -85,7 +85,7 @@ class CopyGenRefactorTest(unittest.TestCase):
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=64),
       patch(
-        "evo_infer.engine.engine.CopyGenHeads",
+        "evo_infer.engine.drafter.CopyGenHeads",
         return_value=FixedHeads(params),
       ),
     ):

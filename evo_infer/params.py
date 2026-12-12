@@ -69,15 +69,16 @@ class RLocator:
 
 @dataclass
 class DSpark:
-  block_size      : int   = 8
-  num_layers      : int   = 2
-  draft_dim       : int   = 512
-  num_heads       : int   = 8
-  markov_rank     : int   = 256
-  markov_type     : str   = 'vanilla'
-  loss_decay_gamma: float = 4.0
-  tv_weight       : float = 1.0
-  conf_weight     : float = 1.0
+  block_size       : int   = 8
+  num_layers       : int   = 2
+  draft_dim        : int   = 512
+  num_heads        : int   = 8
+  markov_rank      : int   = 256
+  markov_type      : str   = 'vanilla'
+  loss_decay_gamma : float = 4.0
+  tv_weight        : float = 1.0
+  conf_weight      : float = 1.0
+  verify_cost_ratio: float = 0.05
 
 @dataclass
 class Mix:

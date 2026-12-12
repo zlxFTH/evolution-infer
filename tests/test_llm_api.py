@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from evo_infer import LLM, Params
 from evo_infer.dspark import DSparkModel
-from evo_infer.engine.drafter import _reserve
+from evo_infer.engine.drafter import ChainDrafter, MixDrafter, _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.l_locator import LLocator
 from evo_infer.mix import Mix
@@ -76,18 +76,18 @@ class LLMTest(unittest.TestCase):
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
       patch(
-        "evo_infer.engine.engine.LLocator",
+        "evo_infer.engine.drafter.LLocator",
         return_value=self.l_locator,
       ),
       patch(
-        "evo_infer.engine.engine.RLocator",
+        "evo_infer.engine.drafter.RLocator",
         return_value=self.r_locator,
       ),
       patch(
-        "evo_infer.engine.engine.DSparkModel",
+        "evo_infer.engine.drafter.DSparkModel",
         return_value=self.dspark_model,
       ),
-      patch("evo_infer.engine.engine.Mix", return_value=self.mix_model),
+      patch("evo_infer.engine.drafter.Mix", return_value=self.mix_model),
       patch("evo_infer.llm._load_tokenizer", return_value=Tokenizer()),
       patch("evo_infer.llm.load_qwen", return_value=self.model),
     ):
@@ -111,7 +111,12 @@ class LLMTest(unittest.TestCase):
         engine = self.llm(mode).engine
         self.assertIsInstance(engine, LLMEngine)
         self.assertEqual(engine.mode, mode)
-        self.assertEqual(engine.mix_drafter is not None, mode == "mix")
+        self.assertEqual(engine.drafter is None, mode == "none")
+        self.assertEqual(isinstance(engine.drafter, MixDrafter), mode == "mix")
+        self.assertEqual(isinstance(engine.drafter, ChainDrafter), "+" in mode)
+        self.assertEqual(
+          engine.need_selected, mode not in ("none", "ngram", "copygen"),
+        )
 
   def test_invalid_modes_are_rejected(self):
     for bad in ("missing", "ngram+dspark", None, 123):
@@ -155,7 +160,7 @@ class LLMTest(unittest.TestCase):
           self.assertEqual(llm.generate(prompts), expected)
           self.assertEqual(llm.generate(prompts[:1]), expected[:1])
 
-  def fake_propose(self, drafts, with_probs=False):
+  def fake_propose(self, drafts):
     def propose(seqs, budget, block_manager, *_):
       extras = {}
       for seq in seqs:
@@ -165,23 +170,20 @@ class LLMTest(unittest.TestCase):
         )
         if reserved:
           extras[seq.seq_id] = reserved
-      if with_probs:
-        return extras, {}, budget
-      return extras, budget
+      return extras, {}, budget
 
     return propose
 
   def assert_states_released(self, engine):
-    drafter = engine.copy_drafter
-    if hasattr(drafter, "states"):
+    def check(drafter):
+      if isinstance(drafter, ChainDrafter):
+        check(drafter.first)
+        check(drafter.second)
+        return
       self.assertFalse(drafter.states)
-    if hasattr(drafter, "l_states"):
-      self.assertFalse(drafter.l_states)
-      self.assertFalse(drafter.r_states)
-    if engine.dspark_drafter is not None:
-      self.assertFalse(engine.dspark_drafter.ctx_kvs)
-    if engine.mix_drafter is not None:
-      self.assertFalse(engine.mix_drafter.states)
+
+    if engine.drafter is not None:
+      check(engine.drafter)
 
   def test_multi_sequence_copy_rollback(self):
     for mode in ("copygen", "copy_locator", "ngram"):
@@ -209,11 +211,14 @@ class LLMTest(unittest.TestCase):
     with (
       patch.object(engine.cache, "restore_gdn",
                    wraps=engine.cache.restore_gdn) as restore,
-      patch.object(engine.copy_drafter, "propose",
+      patch.object(engine.model.lm_head, "forward",
+                   wraps=engine.model.lm_head.forward) as lm_head,
+      patch.object(engine.drafter, "propose",
                    side_effect=self.fake_propose(drafts)),
     ):
       engine.step()
       restore.assert_called_once()
+      lm_head.assert_called_once()
       self.assertEqual(restore.call_args.args[0], [running[1].gdn_id])
     while not engine.scheduler.is_finished():
       engine.step()
@@ -252,7 +257,7 @@ class LLMTest(unittest.TestCase):
         return_value=(ds_drafts, confidence, None),
       ))
       stack.enter_context(patch.object(
-        engine.copy_drafter, "propose",
+        engine.drafter.first, "propose",
         side_effect=self.fake_propose(copy_drafts),
       ))
       engine.step()
@@ -286,11 +291,14 @@ class LLMTest(unittest.TestCase):
     with (
       patch.object(engine.cache, "restore_gdn",
                    wraps=engine.cache.restore_gdn) as restore,
-      patch.object(engine.mix_drafter, "propose",
-                   side_effect=self.fake_propose(drafts, with_probs=True)),
+      patch.object(engine.model.lm_head, "forward",
+                   wraps=engine.model.lm_head.forward) as lm_head,
+      patch.object(engine.drafter, "propose",
+                   side_effect=self.fake_propose(drafts)),
     ):
       engine.step()
       restore.assert_called_once()
+      lm_head.assert_called_once()
       self.assertEqual(restore.call_args.args[0], [running[1].gdn_id])
     while not engine.scheduler.is_finished():
       engine.step()

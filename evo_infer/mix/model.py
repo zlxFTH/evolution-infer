@@ -6,9 +6,7 @@ from torch import nn
 
 from ..dspark import DraftState, DSparkModel
 from ..l_locator import LLocator
-from ..utils.encoder import FeatureEncoder
-from ..utils.gdn import GDN
-from ..utils.mlp import GatedMLP
+from ..r_locator import RLocator
 
 MixDraft = DSparkModel
 MixStart = LLocator
@@ -19,28 +17,10 @@ def chunk_survival(scores, start, min_copy):
     return 0.0
   return F.logsigmoid(-scores[skip :].float()).sum().item()
 
-class MixEnd(nn.Module):
-  def __init__(self, params):
-    super().__init__()
-    d       = params.spec.locator_dim
-    n_heads = params.r_locator.n_heads
-    assert d % n_heads == 0
-    self.src_encoder   = FeatureEncoder(params, d)
-    self.query_encoder = FeatureEncoder(params, d)
-    self.gdn           = GDN(d, n_heads)
-    self.stop_head     = GatedMLP(2 * d, d, 1)
-
-  def encode_src(self, hidden):
-    return self.src_encoder(hidden)
-
-  def encode_query(self, hidden):
-    return self.query_encoder(hidden)
-
+class MixEnd(RLocator):
   @torch.inference_mode()
-  def locate_utility(
-    self, x, l, *, q, p_copy, agree, params, max_draft_len,
-  ):
-    s, mx    = params.spec, params.mix
+  def locate_utility(self, x, l, q, p_copy, agree, max_draft_len):
+    s, mx    = self.params.spec, self.params.mix
     t        = len(x)
     span_cap = min(t - l, max_draft_len + 1)
     if span_cap < s.min_copy:
@@ -51,9 +31,7 @@ class MixEnd(nn.Module):
     while start < len(src):
       end = min(start + mx.scan_chunk, len(src))
       feat, conv, recur = self.gdn.forward_seq(src[start : end], conv, recur)
-      scores = self.stop_head(
-        torch.cat((feat, q.expand_as(feat)), dim=-1),
-      ).squeeze(-1)
+      scores = self._score(feat, q)
       logits.append(scores)
       log_surv += chunk_survival(scores, start, s.min_copy)
       start   = end

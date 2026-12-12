@@ -1,7 +1,5 @@
 from ..engine.sampling import verify_draft
 
-DEFAULT_VERIFY_COST_RATIO = 0.05
-
 class ConfidenceScheduler:
   def __init__(self, verify_cost_ratio, latency_table):
     self.verify_cost_ratio = verify_cost_ratio
@@ -33,4 +31,4 @@ class ConfidenceScheduler:
       lengths[b] += 1
     return lengths
 
-__all__ = ["ConfidenceScheduler", "DEFAULT_VERIFY_COST_RATIO", "verify_draft"]
+__all__ = ["ConfidenceScheduler", "verify_draft"]

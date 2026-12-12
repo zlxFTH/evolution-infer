@@ -1,111 +1,23 @@
 import torch
 
-from ..cache.cache import BatchContext, PagedCache
 from ..cache.block_manager import BlockManager, auto_num_blocks
-from ..copygen import CopyGenHeads
-from ..dspark import DSparkModel
-from ..l_locator import LLocator
-from ..mix import Mix
-from ..params import SPEC_MODES
-from ..r_locator import RLocator
-from .drafter import (
-  CopyGenDrafter, CopyLocatorDrafter, DSparkDrafter, MixDrafter, NGramDrafter,
-)
-from .sampling import sample_token, verify_draft
+from ..cache.cache import BatchContext, PagedCache
+from .drafter import build_drafter
+from .sampling import sample_token, verify_draft, verify_greedy
 from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
 
-def _load_state(module, path, device, dtype):
-  state = torch.load(path, map_location="cpu", weights_only=True)
-  module.load_state_dict(state)
-  return module.to(device=device, dtype=dtype).eval()
-
-def _load_optional(path):
-  if path is None:
-    return None
-  return torch.load(path, map_location="cpu", weights_only=True)
-
 class LLMEngine:
   def __init__(self, model, params):
-    self.params = params
-    self.model = model
-    self.num_kvcache_blocks = auto_num_blocks(self.params)
-    self.cache = PagedCache(self.num_kvcache_blocks, self.params)
-    self.block_manager = BlockManager(
-      self.num_kvcache_blocks, self.params,
-    )
-    self.scheduler = Scheduler(self.params, self.block_manager)
-    spec = self.params.spec
-    device = self.params.runtime.device
-    dtype = self.params.runtime.dtype
-    self.mode = spec.mode
-    assert isinstance(self.mode, str) and self.mode in SPEC_MODES
-    serial_copy = (
-      'copygen', 'copy_locator', 'ngram', 'copygen+dspark',
-      'copy_locator+dspark',
-    )
-    self.copy_mode = (
-      self.mode.split('+')[0] if self.mode in serial_copy else None
-    )
-    self.copy_drafter = None
-    if self.copy_mode == 'copygen':
-      heads = CopyGenHeads(self.params)
-      if spec.copygen_ckpt is not None:
-        heads = _load_state(heads, spec.copygen_ckpt, device, dtype)
-      else:
-        heads = heads.to(device=device, dtype=dtype).eval()
-      self.copy_drafter = CopyGenDrafter(heads)
-    elif self.copy_mode == 'copy_locator':
-      l_locator = LLocator(self.params)
-      r_locator = RLocator(self.params)
-      if spec.l_ckpt is not None:
-        l_locator = _load_state(l_locator, spec.l_ckpt, device, dtype)
-      else:
-        l_locator = l_locator.to(device=device, dtype=dtype).eval()
-      if spec.r_ckpt is not None:
-        r_locator = _load_state(r_locator, spec.r_ckpt, device, dtype)
-      else:
-        r_locator = r_locator.to(device=device, dtype=dtype).eval()
-      self.copy_drafter = CopyLocatorDrafter(l_locator, r_locator)
-    elif self.copy_mode == 'ngram':
-      self.copy_drafter = NGramDrafter(
-        spec.ngram_size, spec.ngram_draft,
-      )
-    self.dspark_drafter = None
-    use_dspark = self.mode in (
-      'dspark', 'copygen+dspark', 'copy_locator+dspark',
-    )
-    if use_dspark:
-      drafter = DSparkModel(self.params)
-      if spec.dspark_ckpt is not None:
-        drafter = _load_state(drafter, spec.dspark_ckpt, device, dtype)
-      else:
-        drafter = drafter.to(device=device, dtype=dtype).eval()
-      self.dspark_drafter = DSparkDrafter(
-        drafter, model.model.embed_tokens, model.lm_head, device,
-      )
-    self.mix_drafter = None
-    if self.mode == 'mix':
-      mix_mod = Mix(self.params)
-      if spec.mix_ckpt is not None:
-        mix_mod = _load_state(mix_mod, spec.mix_ckpt, device, dtype)
-      else:
-        mix_mod.load_components(
-          _load_optional(spec.dspark_ckpt),
-          _load_optional(spec.l_ckpt),
-          _load_optional(spec.r_ckpt),
-        )
-        mix_mod = mix_mod.to(device=device, dtype=dtype).eval()
-      self.mix_drafter = MixDrafter(
-        mix_mod, model.model.embed_tokens, model.lm_head, device,
-      )
-
-  @property
-  def has_drafter(self):
-    return (
-      self.copy_drafter is not None or self.dspark_drafter is not None
-      or self.mix_drafter is not None
-    )
+    self.params             = params
+    self.model              = model
+    self.num_kvcache_blocks = auto_num_blocks(params)
+    self.cache              = PagedCache(self.num_kvcache_blocks, params)
+    self.block_manager      = BlockManager(self.num_kvcache_blocks, params)
+    self.scheduler          = Scheduler(params, self.block_manager)
+    self.mode               = params.spec.mode
+    self.drafter            = build_drafter(model, params)
+    self.need_selected      = self.mode not in ('none', 'ngram', 'copygen')
 
   def add_request(self, prompt_ids, max_gen_tokens):
     if torch.is_tensor(prompt_ids):
@@ -125,12 +37,12 @@ class LLMEngine:
 
   def _pack(self, seqs, is_prefill):
     input_ids, positions, kv_slots = [], [], []
-    q_offsets, q_lens, kv_lens = [0], [], []
+    q_offsets, q_lens, kv_lens     = [0], [], []
     block_size = self.params.cache.block_size
     for seq in seqs:
-      start = seq.num_cached_tokens
+      start  = seq.num_cached_tokens
       length = seq.num_scheduled_tokens
-      end = start + length
+      end    = start + length
       if start == 0:
         self.cache.reset_gdn(seq.gdn_id)
       input_ids.extend(seq.token_ids[start:end])
@@ -156,99 +68,87 @@ class LLMEngine:
     )
     return tensor(positions, torch.long), tensor(input_ids, torch.long), ctx
 
-  def _commit_drafters(self, seq, final_hidden, selected, start, end):
-    if self.copy_mode == 'copygen':
-      self.copy_drafter.commit(seq, final_hidden[start:end])
-    elif self.copy_mode == 'copy_locator':
-      self.copy_drafter.commit(seq, selected, start, end)
-    elif self.copy_mode == 'ngram':
-      self.copy_drafter.commit(seq, start, end)
-    if self.dspark_drafter is not None:
-      self.dspark_drafter.commit(seq, selected, start, end)
-    if self.mix_drafter is not None:
-      self.mix_drafter.commit(seq, selected, start, end)
-
   def _forward(self, seqs, is_prefill, last_only):
     positions, ids, ctx = self._pack(seqs, is_prefill)
+    ctx.need_selected   = self.need_selected
     logits, hidden, selected = self.model(
       positions, ids, self.cache, last_only, ctx,
     )
     return logits, hidden, selected, ctx
 
+  def _replay_forward(self, seqs):
+    positions, ids, ctx = self._pack(seqs, False)
+    ctx.need_selected   = self.need_selected
+    hidden, selected    = self.model.model(positions, ids, self.cache, ctx)
+    return hidden, selected, ctx
+
   def _prefill(self, seqs):
     logits, hidden, selected, ctx = self._forward(seqs, True, True)
-    temp = self.params.runtime.temperature
+    if self.drafter is not None:
+      spans = list(zip(ctx.q_offsets, ctx.q_offsets[1:]))
+      self.drafter.commit(seqs, hidden, selected, spans)
+    temp   = self.params.runtime.temperature
+    picks  = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
     tokens = []
     for i, seq in enumerate(seqs):
-      start, end = ctx.q_offsets[i:i + 2]
-      self._commit_drafters(seq, hidden, selected, start, end)
-      done = ctx.kv_lens[i]
-      tokens.append(
-        sample_token(logits[i], temp) if done == seq.num_tokens else None,
-      )
+      if ctx.kv_lens[i] < seq.num_tokens:
+        tokens.append(None)
+      elif picks is not None:
+        tokens.append(picks[i])
+      else:
+        tokens.append(sample_token(logits[i], temp))
     self.scheduler.postprocess(seqs, tokens, True)
 
   def _decode(self, seqs):
     temp = self.params.runtime.temperature
     extras, draft_probs = self._propose(seqs)
-    gdn_ids = [seq.gdn_id for seq in seqs if seq.num_scheduled_tokens > 1]
-    snap = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
+    gdn_ids   = [seq.gdn_id for seq in seqs if seq.num_scheduled_tokens > 1]
+    snap      = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
     logits, hidden, selected, ctx = self._forward(
-      seqs, False, not self.has_drafter,
+      seqs, False, self.drafter is None,
     )
-    emitted, replay = [], []
+    picks = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
+    emitted, replay, ok_seqs, ok_spans = [], [], [], []
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
-      extra = extras.get(seq.seq_id, ())
-      output, accepted = verify_draft(
-        logits[start:end], extra, draft_probs.get(seq.seq_id), temp,
-      )
+      extra      = extras.get(seq.seq_id, ())
+      if picks is not None:
+        output, accepted = verify_greedy(picks[start:end], extra)
+      else:
+        output, accepted = verify_draft(
+          logits[start:end], extra, draft_probs.get(seq.seq_id), temp,
+        )
       emitted.append(output)
       seq.num_scheduled_tokens = accepted + 1
       if accepted == len(extra):
-        self._commit_drafters(
-          seq, hidden, selected, start, start + accepted + 1,
-        )
+        ok_seqs.append(seq)
+        ok_spans.append((start, end))
       else:
         del seq.token_ids[seq.num_cached_tokens + accepted + 1:]
         replay.append(seq)
+    if self.drafter is not None and ok_seqs:
+      self.drafter.commit(ok_seqs, hidden, selected, ok_spans)
     # Release verification logits before projecting the replay batch.
     del logits, hidden, selected, draft_probs
     if replay:
       replay_ids = [seq.gdn_id for seq in replay]
-      indices = [gdn_index[gdn_id] for gdn_id in replay_ids]
+      indices    = [gdn_index[gdn_id] for gdn_id in replay_ids]
       self.cache.restore_gdn(
         replay_ids, tuple(s[:, indices] for s in snap),
       )
-      _, hidden, selected, ctx = self._forward(replay, False, True)
-      for seq, end in zip(replay, ctx.q_offsets[1:]):
-        start = end - seq.num_scheduled_tokens
-        self._commit_drafters(seq, hidden, selected, start, end)
+      hidden, selected, ctx = self._replay_forward(replay)
+      spans = list(zip(ctx.q_offsets, ctx.q_offsets[1:]))
+      self.drafter.commit(replay, hidden, selected, spans)
     self._commit(seqs, emitted)
 
   def _propose(self, seqs):
-    extras, draft_probs = {}, {}
-    temp = self.params.runtime.temperature
+    if self.drafter is None:
+      return {}, {}
     budget = self.params.scheduler.max_num_batched_tokens - len(seqs)
-    if self.mix_drafter is not None:
-      extras, draft_probs, _ = self.mix_drafter.propose(
-        seqs, budget, self.block_manager, temp,
-      )
-      return extras, draft_probs
-    if self.copy_drafter is not None:
-      found, budget = self.copy_drafter.propose(
-        seqs, budget, self.block_manager,
-      )
-      extras.update(found)
-    if self.dspark_drafter is not None:
-      rest = [seq for seq in seqs if seq.seq_id not in extras]
-      if rest:
-        found, probs, budget = self.dspark_drafter.propose(
-          rest, budget, self.block_manager, temp,
-        )
-        extras.update(found)
-        draft_probs.update(probs)
+    extras, draft_probs, _ = self.drafter.propose(
+      seqs, budget, self.block_manager, self.params.runtime.temperature,
+    )
     return extras, draft_probs
 
   def _commit(self, seqs, emitted):
@@ -271,14 +171,8 @@ class LLMEngine:
   @torch.inference_mode()
   def step(self):
     seqs, is_prefill = self.scheduler.schedule()
-    if self.has_drafter:
-      running = {seq.seq_id for seq in self.scheduler.running}
-      if self.copy_drafter is not None:
-        self.copy_drafter.prune(running)
-      if self.dspark_drafter is not None:
-        self.dspark_drafter.prune(running)
-      if self.mix_drafter is not None:
-        self.mix_drafter.prune(running)
+    if self.drafter is not None:
+      self.drafter.prune({seq.seq_id for seq in self.scheduler.running})
     if not seqs:
       assert self.scheduler.is_finished()
       return []
@@ -287,13 +181,9 @@ class LLMEngine:
     else:
       self._decode(seqs)
     finished = [seq for seq in seqs if seq.status is SequenceStatus.FINISHED]
-    for seq in finished:
-      if self.copy_drafter is not None:
-        self.copy_drafter.drop(seq.seq_id)
-      if self.dspark_drafter is not None:
-        self.dspark_drafter.drop(seq.seq_id)
-      if self.mix_drafter is not None:
-        self.mix_drafter.drop(seq.seq_id)
+    if self.drafter is not None:
+      for seq in finished:
+        self.drafter.drop(seq.seq_id)
     return finished
 
   def generate(self, prompts, max_gen_tokens):

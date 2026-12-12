@@ -60,7 +60,7 @@ class MixTest(unittest.TestCase):
   def _commit_tokens(self, tokens):
     sess = MixSession(self.mix, tokens, 16)
     hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
-    sess.commit(tokens, hiddens, 0, torch.device("cpu"))
+    sess.commit(tokens, hiddens, 0)
     return sess
 
   def test_load_components_from_standalone_models(self):
@@ -134,10 +134,10 @@ class MixTest(unittest.TestCase):
     tokens = [9, 1, 2, 3, 4, 5, 6, 7, 9]
     sess = MixSession(mix, tokens, 16)
     hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
-    sess.commit(tokens, hiddens, 0, torch.device("cpu"))
+    sess.commit(tokens, hiddens, 0)
     self.assertEqual(sess.l_sess.k.shape[-1], 2)
-    self.assertEqual(sess.end_x.shape[-1], 16)
-    self.assertEqual(sess.ctx_kv[0][0].shape[-1], 6)
+    self.assertEqual(sess.r_sess.x.shape[-1], 16)
+    self.assertEqual(sess.d_sess.k[0].shape[-1], 6)
 
   def test_long_copy_over_64_proposed_in_one_shot(self):
     span = [10 + (i % 7) for i in range(90)]
@@ -229,7 +229,7 @@ class MixTest(unittest.TestCase):
     )
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
-      patch("evo_infer.engine.engine.Mix", return_value=self.mix),
+      patch("evo_infer.engine.drafter.Mix", return_value=self.mix),
     ):
       ar = LLMEngine(model, params=params)
       mix_eng = LLMEngine(model, params=mix_params)
@@ -270,7 +270,7 @@ class MixTest(unittest.TestCase):
       with patch("evo_infer.engine.engine.auto_num_blocks", return_value=16):
         eng = LLMEngine(model, mix_params)
     torch.testing.assert_close(
-      eng.mix_drafter.model.draft.embed_proj.weight, dspark.embed_proj.weight,
+      eng.drafter.model.draft.embed_proj.weight, dspark.embed_proj.weight,
     )
 
 if __name__ == "__main__":

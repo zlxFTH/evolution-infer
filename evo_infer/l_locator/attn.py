@@ -115,14 +115,17 @@ class LLocator(nn.Module):
   def encode_query(self, hidden):
     return self.query_encoder(hidden)
 
-  def project_kv(self, x, start_pos):
+  def _project_kv(self, x, pos):
     cfg = self.params.l_locator
     hd  = self.params.spec.locator_dim // cfg.n_heads
     h   = self.kv_norm(x)
     k   = self.k_proj(h).view(-1, cfg.n_heads, hd)
     v   = self.v_proj(h).view(-1, cfg.n_heads, hd)
-    pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
     return apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v
+
+  def project_kv(self, x, start_pos):
+    pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
+    return self._project_kv(x, pos)
 
   def _window(self, k, v, pos, t):
     w    = self.params.l_locator.right_window
@@ -136,16 +139,19 @@ class LLocator(nn.Module):
       ok[:, None, None, :],
     )
 
-  def forward_scores(self, k, v, pos, ov, t, q):
+  def _score_windows(self, k_win, v_win, mask, pos, ov, t, q):
     meta = torch.stack(
       (ov.to(q.dtype).log1p(), (t - pos).clamp_min(1).to(q.dtype).log()),
       dim=-1,
     )
     s = q + self.meta_proj(meta)
-    k_win, v_win, mask = self._window(k, v, pos, t)
     for block in self.blocks:
       s = block(s, pos, k_win, v_win, mask)
     return self.start_head(torch.cat((s, q.expand_as(s)), dim=-1)).squeeze(-1)
+
+  def forward_scores(self, k, v, pos, ov, t, q):
+    k_win, v_win, mask = self._window(k, v, pos, t)
+    return self._score_windows(k_win, v_win, mask, pos, ov, t, q)
 
   def loss(self, x, labels, q, candidates):
     min_copy = self.params.spec.min_copy
@@ -223,3 +229,73 @@ class LLocator(nn.Module):
     vals, idx = scores[keep].topk(min(top_k, keep.numel()))
     picked    = keep[idx].tolist()
     return [(candidates[i][0], val) for i, val in zip(picked, vals.tolist())]
+
+  @torch.no_grad()
+  def locate_batch(self, sessions, next_ids, top_k):
+    if not sessions:
+      return []
+    if len(sessions) == 1:
+      return [sessions[0].locate(next_ids[0], top_k)]
+    out = [[] for _ in sessions]
+    cands_list, spans = [], []
+    ks, vs, masks, poss, ovs, ts, qs = [], [], [], [], [], [], []
+    off = 0
+    for idx, (sess, next_id) in enumerate(zip(sessions, next_ids)):
+      cands = sess.index.candidates(next_id)
+      if not cands:
+        continue
+      n       = len(cands)
+      pos, ov = sess.k.new_tensor(cands, dtype=torch.long).T
+      t_t     = pos.new_full(pos.shape, sess.t)
+      kw, vw, mk = self._window(sess.k[: sess.t], sess.v[: sess.t], pos, t_t)
+      cands_list.append((idx, cands))
+      spans.append((off, off + n))
+      ks.append(kw)
+      vs.append(vw)
+      masks.append(mk)
+      poss.append(pos)
+      ovs.append(ov)
+      ts.append(t_t)
+      qs.append(sess.last_q.expand(n, -1))
+      off += n
+    if not spans:
+      return out
+    scores = self._score_windows(
+      torch.cat(ks, dim=0), torch.cat(vs, dim=0), torch.cat(masks, dim=0),
+      torch.cat(poss, dim=0), torch.cat(ovs, dim=0), torch.cat(ts, dim=0),
+      torch.cat(qs, dim=0),
+    ).tolist()
+    thresh = _threshold_logit(self.params.l_locator.start_threshold)
+    for (idx, cands), (a, b) in zip(cands_list, spans):
+      kept = [
+        (cands[j][0], sc)
+        for j, sc in enumerate(scores[a : b]) if sc > thresh
+      ]
+      if kept:
+        kept.sort(key=lambda item: item[1], reverse=True)
+        out[idx] = kept[: top_k]
+    return out
+
+@torch.no_grad()
+def commit_l_batch(model, sessions, ids_list, hidden, spans, last_idx):
+  x_all = model.encode_src(hidden)
+  q_all = model.encode_query([h[last_idx] for h in hidden])
+  pos   = torch.tensor(
+    [
+      p for sess, (s, e) in zip(sessions, spans)
+      for p in range(sess.t, sess.t + e - s)
+    ],
+    dtype=torch.long, device=x_all.device,
+  )
+  k_all, v_all = model._project_kv(x_all, pos)
+  for i, (sess, ids, (s, e)) in enumerate(zip(sessions, ids_list, spans)):
+    start, end = sess.t, sess.t + e - s
+    sess.k[start : end] = k_all[s : e]
+    sess.v[start : end] = v_all[s : e]
+    sess.t              = end
+    sess.last_q         = q_all[i : i + 1]
+    n_prompt  = max(0, min(len(ids), sess.prompt_len - start))
+    generated = ids[n_prompt :]
+    if torch.is_tensor(generated):
+      generated = generated.tolist()
+    sess.index.extend(generated)

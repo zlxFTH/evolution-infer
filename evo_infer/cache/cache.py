@@ -13,9 +13,10 @@ class BatchContext:
   gdn_ids     : list[int]
   q_offsets_t : torch.Tensor
   gdn_ids_t   : torch.Tensor
-  max_q_len   : int
-  attn_plan   : object = None
-  gdn_chunks  : object = None
+  max_q_len    : int
+  attn_plan    : object = None
+  gdn_chunks   : object = None
+  need_selected: bool   = True
 
 def single_ctx(length, block_size, device):
   pages = (length + block_size - 1) // block_size

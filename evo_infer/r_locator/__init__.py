@@ -1,1 +1,1 @@
-from .gdn import RLocator, RSession
+from .gdn import RLocator, RSession, commit_r_batch

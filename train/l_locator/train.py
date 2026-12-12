@@ -10,7 +10,7 @@ from evo_infer.utils.index import build_candidates
 from ..utils.common import ROOT, SEED
 from ..utils.data import LocatorDataset, prepare_splits
 from ..utils.features import (
-  encode_inputs, gpu_autocast, locator_device, row_turns,
+  encode_inputs, gpu_autocast, locator_device, prefetch_items, row_turns,
 )
 from ..utils.runner import (
   backward_chunks, build_parser, print_val_loss, run_training,
@@ -132,7 +132,7 @@ def eval_l(locator, validation):
   rng          = random.Random(SEED)
   totals       = defaultdict(Counter)
 
-  for row, source in validation:
+  for row, source in prefetch_items(validation):
     tokens, labels = l_labels(row, rng, min_copy)
     if not labels:
       continue

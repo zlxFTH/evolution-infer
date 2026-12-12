@@ -42,7 +42,7 @@ def main():
     overrun_brake_loss,
     ROOT / "checkpoints/r_locator_ft_v2.pt",
     ROOT / "results/finetune_r_locator_v2_report.json",
-    3,
+    2,
   )
 
 if __name__ == "__main__":

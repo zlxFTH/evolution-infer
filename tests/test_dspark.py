@@ -106,14 +106,14 @@ class EngineTest(unittest.TestCase):
     with (
       self.limits(**overrides),
       patch(
-        "evo_infer.engine.engine.DSparkModel", return_value=self.drafter,
+        "evo_infer.engine.drafter.DSparkModel", return_value=self.drafter,
       ),
     ):
       return LLMEngine(self.model, params=params)
 
   def assert_released(self, engine, num_blocks=16, num_seqs=3):
     self.assertTrue(engine.scheduler.is_finished())
-    self.assertFalse(engine.dspark_drafter.ctx_kvs)
+    self.assertFalse(engine.drafter.states)
     blocks = engine.block_manager
     self.assertCountEqual(blocks.free_block_ids, range(num_blocks))
     self.assertCountEqual(blocks.free_gdn_ids, range(num_seqs))
@@ -172,6 +172,9 @@ class EngineTest(unittest.TestCase):
       ),
       patch.object(self.model, "forward", wraps=self.model.forward) as forward,
       patch.object(
+        self.model.model, "forward", wraps=self.model.model.forward,
+      ) as backbone,
+      patch.object(
         engine.cache, "restore_gdn", wraps=engine.cache.restore_gdn,
       ) as restore,
     ):
@@ -179,7 +182,11 @@ class EngineTest(unittest.TestCase):
     self.assertEqual([
       (c.args[4].q_lens, c.args[3])
       for c in forward.call_args_list
-    ], [([3, 5, 1], False), ([2], True)])
+    ], [([3, 5, 1], False)])
+    self.assertEqual(
+      [c.args[3].q_lens for c in backbone.call_args_list],
+      [[3, 5, 1], [2]],
+    )
     restore.assert_called_once()
     self.assertEqual(restore.call_args.args[0], [seqs[1].gdn_id])
     self.assertEqual([s.num_gen_tokens for s in seqs], [4, 3, 2])
@@ -228,7 +235,7 @@ class EngineTest(unittest.TestCase):
       prompts, max_gen_tokens=count,
     )
     engine = self.engine(**overrides)
-    engine.dspark_drafter.conf_scheduler.min_survival = 0
+    engine.drafter.conf_scheduler.min_survival = 0
     scheduler = engine.scheduler
     with patch.object(scheduler, "preempt", wraps=scheduler.preempt) as evict:
       actual = engine.generate(prompts, max_gen_tokens=count)

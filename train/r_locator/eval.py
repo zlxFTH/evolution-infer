@@ -10,7 +10,7 @@ from evo_infer.params import Model, Params, RLocator as RParams
 from evo_infer.r_locator import RLocator
 from ..utils.common import CACHE_DIR, DATASET_DIR, ROOT, load_jsonl
 from ..utils.features import (
-  attach_cache, encode_inputs, gpu_autocast, locator_device,
+  attach_cache, encode_inputs, gpu_autocast, locator_device, prefetch_items,
 )
 from .train import r_labels
 
@@ -64,7 +64,7 @@ def sweep_thresholds(locator, items, cost_ratio, thresholds=THRESHOLDS):
   th_t     = torch.tensor(logits, device=dev)[:, None]
   totals   = [Counter() for _ in thresholds]
 
-  for row, source in items:
+  for row, source in prefetch_items(items):
     tokens, labels = r_labels(row, min_copy)
     if not labels:
       continue
@@ -101,7 +101,7 @@ def evaluate(locator, items, cost_ratio):
   dev      = locator_device(locator)
   by_dom   = defaultdict(Counter)
 
-  for row, source in items:
+  for row, source in prefetch_items(items):
     tokens, labels = r_labels(row, min_copy)
     if not labels:
       continue

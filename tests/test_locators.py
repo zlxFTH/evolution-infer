@@ -1,4 +1,5 @@
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,15 +13,16 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.engine.drafter import CopyLocatorDrafter
-from evo_infer.l_locator import LLocator, LSession
+from evo_infer.l_locator import LLocator, LSession, commit_l_batch
 from evo_infer.params import (
   LLocator as LParams, Model, Params, RLocator as RParams, Spec,
 )
-from evo_infer.r_locator import RLocator, RSession
+from evo_infer.r_locator import RLocator, RSession, commit_r_batch
 from evo_infer.utils.encoder import FeatureEncoder
 from evo_infer.utils.gdn import GDN
 from evo_infer.utils.index import build_candidates
 from train.r_locator import train as train_r
+from train.utils.features import prefetch_items
 
 HIDDEN_LAYERS = Spec().hidden_layers
 MIN_COPY = Spec().min_copy
@@ -144,6 +146,58 @@ class LLocatorTest(unittest.TestCase):
     expected = locator.locate(k, v, cands, q, 1)
     self.assertEqual(session.locate(tokens[-2], 1), expected)
     self.assertEqual(session.locate(99, 1), [])
+
+  def test_batch_commit_and_locate_match_single(self):
+    l_loc = make_l(start_threshold=0.01).eval()
+    r_loc = make_r().eval()
+    prompts = [PATTERN * 2 + [8], PATTERN * 3, PATTERN + [7, 8]]
+    extras = [[1, 2], [1, 2, 3], [9]]
+    h_p = [hidden_states(len(p)) for p in prompts]
+    h_e = [hidden_states(len(e)) for e in extras]
+
+    ls_ref, rs_ref = [], []
+    ls_bat, rs_bat = [], []
+    for p, e, hp, he in zip(prompts, extras, h_p, h_e):
+      ls_ref.append(LSession(l_loc, p, len(e) + 1))
+      rs_ref.append(RSession(r_loc, p, len(e) + 1))
+      ls_bat.append(LSession(l_loc, p, len(e) + 1))
+      rs_bat.append(RSession(r_loc, p, len(e) + 1))
+      ls_ref[-1].commit(p, hp)
+      ls_ref[-1].commit(e, he)
+      rs_ref[-1].commit(hp)
+      rs_ref[-1].commit(he)
+
+    for ids_list, hs in ((prompts, h_p), (extras, h_e)):
+      packed = tuple(
+        torch.cat([h[i] for h in hs], dim=0) for i in range(len(HIDDEN_LAYERS))
+      )
+      spans, last_idx, off = [], [], 0
+      for ids in ids_list:
+        spans.append((off, off + len(ids)))
+        last_idx.append(off + len(ids) - 1)
+        off += len(ids)
+      commit_l_batch(l_loc, ls_bat, ids_list, packed, spans, last_idx)
+      commit_r_batch(r_loc, rs_bat, packed, spans, last_idx)
+
+    for a, b in zip(ls_ref, ls_bat):
+      self.assertEqual(a.t, b.t)
+      torch.testing.assert_close(a.k[: a.t], b.k[: b.t])
+      torch.testing.assert_close(a.v[: a.t], b.v[: b.t])
+      torch.testing.assert_close(a.last_q, b.last_q)
+    for a, b in zip(rs_ref, rs_bat):
+      self.assertEqual(a.t, b.t)
+      torch.testing.assert_close(a.x[: a.t], b.x[: b.t])
+      torch.testing.assert_close(a.last_q, b.last_q)
+
+    next_ids = [1, 99, 2]
+    for top_k in (1, 2):
+      got = l_loc.locate_batch(ls_bat, next_ids, top_k)
+      exp = [s.locate(nid, top_k) for s, nid in zip(ls_ref, next_ids)]
+      self.assertEqual(len(got), len(exp))
+      for g_row, e_row in zip(got, exp):
+        self.assertEqual([p for p, _ in g_row], [p for p, _ in e_row])
+        for (_, gs), (_, es) in zip(g_row, e_row):
+          self.assertAlmostEqual(gs, es, places=5)
 
   def test_loss_backward_reaches_all_params(self):
     locator = make_l()
@@ -413,6 +467,42 @@ class DecoupledRBackendTest(unittest.TestCase):
     grad = self.locator.head.weight.grad
     self.assertIsNotNone(grad)
     self.assertGreater(grad.abs().sum().item(), 0.)
+
+class PrefetchItemsTest(unittest.TestCase):
+  def test_order_and_source_types(self):
+    with TemporaryDirectory() as tmp:
+      root  = Path(tmp)
+      items = []
+      for i in range(6):
+        path = root / f"{i}.pt"
+        torch.save((torch.full((2, 4), float(i)),), path)
+        items.append((i, path))
+      mem = (torch.full((2, 4), 99.0),)
+      fn  = lambda ids=None: mem
+      items.append((6, mem))
+      items.append((7, fn))
+
+      out = list(prefetch_items(items, workers=2))
+      self.assertEqual([k for k, _ in out], list(range(8)))
+      for i in range(6):
+        self.assertTrue(torch.equal(out[i][1][0], torch.full((2, 4), float(i))))
+      self.assertIs(out[6][1], mem)
+      self.assertIs(out[7][1], fn)
+
+  def test_early_break_closes_cleanly(self):
+    with TemporaryDirectory() as tmp:
+      root  = Path(tmp)
+      items = []
+      for i in range(6):
+        path = root / f"{i}.pt"
+        torch.save((torch.tensor([i]),), path)
+        items.append((i, path))
+      seen = []
+      for row, val in prefetch_items(items, workers=2):
+        seen.append((row, int(val[0].item())))
+        if len(seen) == 2:
+          break
+      self.assertEqual(seen, [(0, 0), (1, 1)])
 
 if __name__ == "__main__":
   torch.set_num_threads(1)

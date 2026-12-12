@@ -25,7 +25,9 @@ from train.r_locator.eval import (
 from train.r_locator.train import backward_r, make_r_item, r_labels
 from train.utils.common import CACHE_DIR, SEED, save_checkpoint
 from train.utils.data import LocatorDataset
-from train.utils.features import encode_inputs, gpu_autocast, locator_device
+from train.utils.features import (
+  encode_inputs, gpu_autocast, locator_device, prefetch_items,
+)
 from train.utils.runner import GRAD_CLIP
 
 LEN_BUCKETS = (
@@ -88,7 +90,7 @@ def eval_split(locator, items, cost_ratio, measure_latency=False):
       locator.locate(wx, 0, wq)
     torch.cuda.synchronize()
 
-  for row, source in items:
+  for row, source in prefetch_items(items):
     tokens, labels = r_labels(row, min_copy)
     if not labels:
       continue

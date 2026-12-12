@@ -1,9 +1,10 @@
 import math
 
 import torch
-import torch.nn.functional as F
 
+from ..dspark import DSparkSession, pad_sessions
 from ..l_locator import LSession
+from ..r_locator import RSession
 
 def _future_lcp(tokens, pos_a, pos_b, max_len):
   k = 0
@@ -26,70 +27,30 @@ def _build_agree(tokens, top, probs, best_i, max_extra, device):
 
 class MixSession:
   def __init__(self, mix, prompt_ids, max_new_tokens):
-    self.mix        = mix
-    self.params     = mix.params
-    self.prompt_len = len(prompt_ids)
-    self.t          = 0
+    self.mix    = mix
+    self.params = mix.params
+    self.t      = 0
     self.l_sess = LSession(mix.start, prompt_ids, max_new_tokens)
-
-    capacity   = self.prompt_len + max_new_tokens
-    d          = self.params.spec.locator_dim
-    w          = mix.end.src_encoder.out_norm.weight
-    self.end_x = w.new_empty((capacity, d))
-    self.end_q = None
-    self.ctx_kv = None
+    self.r_sess = RSession(mix.end, prompt_ids, max_new_tokens)
+    self.d_sess = DSparkSession(mix.draft, len(prompt_ids), max_new_tokens)
 
   @torch.no_grad()
-  def commit(self, ids, hiddens, cached, device):
+  def commit(self, ids, hiddens, cached):
     if not len(ids):
       return
-    start_pos = cached
-    end_pos   = start_pos + len(ids)
-
     self.l_sess.commit(ids, hiddens)
-    self.end_x[start_pos : end_pos] = self.mix.end.encode_src(hiddens)
-    self.end_q = self.mix.end.encode_query([h[-1 :] for h in hiddens])[-1 :]
-
-    positions = torch.arange(start_pos, end_pos, device=device)
-    new_kvs   = self.mix.draft.encode_context(hiddens, positions)
-    if self.ctx_kv is None:
-      self.ctx_kv = list(new_kvs)
-    else:
-      for i, (k_new, v_new) in enumerate(new_kvs):
-        k_old, v_old = self.ctx_kv[i]
-        self.ctx_kv[i] = (
-          torch.cat((k_old, k_new), dim=0),
-          torch.cat((v_old, v_new), dim=0),
-        )
-    self.t = end_pos
+    self.r_sess.commit(hiddens)
+    self.d_sess.commit(hiddens, cached)
+    self.t = cached + len(ids)
 
   def locate(self, next_id):
     return self.l_sess.locate(next_id, self.params.mix.top_r)
 
   def locate_utility(self, l, p_copy, agree, max_draft_len):
+    r = self.r_sess
     return self.mix.end.locate_utility(
-      self.end_x[: self.t], l, q=self.end_q, p_copy=p_copy,
-      agree=agree, params=self.params, max_draft_len=max_draft_len,
+      r.x[: r.t], l, r.last_q, p_copy, agree, max_draft_len,
     )
-
-def _pad_ctx_kvs(sessions, seqs):
-  kvs   = [sessions[seq.seq_id].ctx_kv for seq in seqs]
-  lens  = [kv[0][0].size(0) for kv in kvs]
-  c_max = max(lens)
-
-  def pad_kv(layer, idx):
-    return torch.stack([
-      F.pad(kv[layer][idx], (0, 0, 0, 0, 0, c_max - kv[layer][idx].size(0)))
-      for kv in kvs
-    ])
-
-  padded = tuple(
-    (pad_kv(layer, 0), pad_kv(layer, 1)) for layer in range(len(kvs[0]))
-  )
-  device   = padded[0][0].device
-  ctx_lens = torch.tensor(lens, dtype=torch.long, device=device)
-  anchors  = torch.tensor([seq.token_ids[-1] for seq in seqs], device=device)
-  return padded, ctx_lens, anchors
 
 def _pick_multi_branch(
   mix, state, row, seq, sess, p_copy, top, max_len, device, temperature,
@@ -143,17 +104,26 @@ def propose_mix(
   extras, draft_probs = {}, {}
   need_draft = []
   branch_map = {}
+
+  eligible, l_sessions, next_ids = [], [], []
+  for seq in seqs:
+    max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
+    sess    = sessions[seq.seq_id]
+    if max_len > 0 and max_len + 1 >= s.min_copy and sess.t >= s.min_copy:
+      eligible.append(seq.seq_id)
+      l_sessions.append(sess.l_sess)
+      next_ids.append(seq.token_ids[-1])
+  tops = dict(zip(
+    eligible, mix.start.locate_batch(l_sessions, next_ids, mx.top_r),
+  ))
+
   for seq in seqs:
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
     if max_len <= 0:
       continue
     sess   = sessions[seq.seq_id]
     branch = None
-    top    = (
-      sess.locate(seq.token_ids[-1])
-      if max_len + 1 >= s.min_copy and sess.t >= s.min_copy
-      else []
-    )
+    top    = tops.get(seq.seq_id, []) if max_len + 1 >= s.min_copy else []
     if top:
       p_copy = 1.0 / (1.0 + math.exp(-top[0][1]))
       if len(top) == 1:
@@ -173,7 +143,8 @@ def propose_mix(
     need_draft.append(seq)
   if not need_draft or budget <= 0:
     return extras, draft_probs, budget
-  padded, ctx_lens, anchors = _pad_ctx_kvs(sessions, need_draft)
+  d_sessions = [sessions[seq.seq_id].d_sess for seq in need_draft]
+  padded, ctx_lens, anchors = pad_sessions(d_sessions, need_draft)
   state = mix.draft.forward_draft(
     padded, ctx_lens, anchors, embed_tokens, lm_head, temperature,
   )

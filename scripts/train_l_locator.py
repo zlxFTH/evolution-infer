@@ -19,7 +19,7 @@ from evo_infer.params import LLocator as LParams, Model, Params
 from evo_infer.utils.index import build_candidates
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
-  load_split_rows,
+  load_split_rows, model_cache_key,
 )
 from train.l_locator.eval import (
   THRESHOLDS, TOP_K_RECALL, _format_row, _record, _summarize, _topk_hit,
@@ -30,7 +30,9 @@ from train.l_locator.train import (
 )
 from train.utils.common import CACHE_DIR, SEED, save_checkpoint
 from train.utils.data import LocatorDataset
-from train.utils.features import encode_inputs, gpu_autocast, locator_device
+from train.utils.features import (
+  HiddenExtractor, encode_inputs, gpu_autocast, locator_device, prefetch_items,
+)
 from train.utils.runner import GRAD_CLIP
 
 CAND_BUCKETS = (
@@ -106,7 +108,7 @@ def eval_split(
       locator.locate(wk, wv, [(0, 0)], wq, 1)
     torch.cuda.synchronize()
 
-  for row, source in items:
+  for row, source in prefetch_items(items):
     tokens, labels = l_labels(row, rng, min_copy)
     if not labels:
       continue
@@ -419,14 +421,23 @@ def main():
   _save_report(args.report, report)
 
   if tst_rows:
-    test_items, _ = build_cache(
-      tst_rows, args.model, args.cache, "test",
-      clean_dirs=("train_shard0", "train_shard1"),
-    )
+    keep = (args.cache / model_cache_key(args.model) / ".keep").exists()
+    if keep:
+      extractor  = HiddenExtractor(args.model)
+      test_items = [(r, extractor) for r in tst_rows]
+    else:
+      extractor = None
+      test_items, _ = build_cache(
+        tst_rows, args.model, args.cache, "test",
+        clean_dirs=("train_shard0", "train_shard1"),
+      )
     test_res = eval_split(
       bf16_loc, test_items, args.cost_ratio, args.replay_cost,
       measure_latency=True,
     )
+    if extractor is not None:
+      del extractor
+      torch.cuda.empty_cache()
     _print_eval(f"TEST (start_threshold={best_p:.2f})", test_res)
     report["test"] = test_res
     _save_report(args.report, report)

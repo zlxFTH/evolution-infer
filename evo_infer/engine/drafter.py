@@ -1,12 +1,15 @@
 import torch
-import torch.nn.functional as F
 
-from ..copygen import CopyGenSession
-from ..dspark.scheduler import DEFAULT_VERIFY_COST_RATIO, ConfidenceScheduler
-from ..l_locator import LSession
-from ..mix import MixSession, propose_mix
+from ..copygen import CopyGenHeads, CopyGenSession
+from ..dspark import (
+  ConfidenceScheduler, DSparkModel, DSparkSession, commit_dspark_batch,
+  pad_sessions,
+)
+from ..l_locator import LLocator, LSession, commit_l_batch
+from ..mix import Mix, MixSession, propose_mix
 from ..ngram import NGram
-from ..r_locator import RSession
+from ..params import SPEC_MODES
+from ..r_locator import RLocator, RSession, commit_r_batch
 
 def _reserve(seq, extra, budget, block_manager):
   extra = extra[:max(0, budget)]
@@ -19,23 +22,62 @@ def _reserve(seq, extra, budget, block_manager):
     budget -= len(extra)
   return extra, budget
 
-class CopyGenDrafter:
+def _pack_selected(selected, spans):
+  total  = selected[0].size(0)
+  contig = (
+    spans[0][0] == 0
+    and spans[-1][1] == total
+    and all(spans[i][1] == spans[i + 1][0] for i in range(len(spans) - 1))
+  )
+  if contig:
+    return selected, spans, [end - 1 for _, end in spans]
+  packed = tuple(
+    torch.cat([h[s:e] for s, e in spans], dim=0) for h in selected
+  )
+  out_spans, last_idx, off = [], [], 0
+  for s, e in spans:
+    size = e - s
+    out_spans.append((off, off + size))
+    last_idx.append(off + size - 1)
+    off += size
+  return packed, out_spans, last_idx
+
+def _load_module(module, path, device, dtype):
+  if path is not None:
+    state = torch.load(path, map_location='cpu', weights_only=True)
+    module.load_state_dict(state)
+  return module.to(device=device, dtype=dtype).eval()
+
+def _load_optional(path):
+  if path is None:
+    return None
+  return torch.load(path, map_location='cpu', weights_only=True)
+
+class _StateDrafter:
+  def prune(self, running):
+    for seq_id in self.states.keys() - running:
+      del self.states[seq_id]
+
+  def drop(self, seq_id):
+    self.states.pop(seq_id, None)
+
+class CopyGenDrafter(_StateDrafter):
   def __init__(self, heads):
     self.heads    = heads
     self.states   = {}
     self.min_copy = heads.params.spec.min_copy
 
-  def commit(self, seq, final_hidden):
-    sid    = seq.seq_id
-    cached = seq.num_cached_tokens
-    size   = len(final_hidden)
-    if sid not in self.states:
-      prompt = seq.token_ids[:seq.num_prompt_tokens]
-      self.states[sid] = CopyGenSession(self.heads, prompt)
-    ids = seq.token_ids[cached:cached + size]
-    self.states[sid].commit(ids, final_hidden[-1])
+  def commit(self, seqs, hidden, selected, spans):
+    for seq, (start, end) in zip(seqs, spans):
+      sid    = seq.seq_id
+      cached = seq.num_cached_tokens
+      if sid not in self.states:
+        prompt = seq.token_ids[:seq.num_prompt_tokens]
+        self.states[sid] = CopyGenSession(self.heads, prompt)
+      ids = seq.token_ids[cached:cached + end - start]
+      self.states[sid].commit(ids, hidden[end - 1])
 
-  def propose(self, seqs, budget, block_manager):
+  def propose(self, seqs, budget, block_manager, temperature):
     extras = {}
     for seq in seqs:
       max_draft_len = min(
@@ -52,60 +94,61 @@ class CopyGenDrafter:
         )
         if extra:
           extras[seq.seq_id] = extra
-    return extras, budget
+    return extras, {}, budget
 
-  def prune(self, running):
-    for seq_id in self.states.keys() - running:
-      del self.states[seq_id]
-
-  def drop(self, seq_id):
-    self.states.pop(seq_id, None)
-
-class CopyLocatorDrafter:
+class CopyLocatorDrafter(_StateDrafter):
   def __init__(self, l_locator, r_locator):
     self.l_locator = l_locator
     self.r_locator = r_locator
-    self.l_states = {}
-    self.r_states = {}
-    self.min_copy = l_locator.params.spec.min_copy
+    self.states    = {}
+    self.min_copy  = l_locator.params.spec.min_copy
 
-  def commit(self, seq, selected, start, end):
-    sid = seq.seq_id
-    cached = seq.num_cached_tokens
-    size = end - start
-    if sid not in self.l_states:
-      prompt = seq.token_ids[:seq.num_prompt_tokens]
-      self.l_states[sid] = LSession(
-        self.l_locator, prompt, seq.max_gen_tokens,
-      )
-    if sid not in self.r_states:
-      prompt = seq.token_ids[:seq.num_prompt_tokens]
-      self.r_states[sid] = RSession(
-        self.r_locator, prompt, seq.max_gen_tokens,
-      )
-    ids = seq.token_ids[cached:cached + size]
-    feat = tuple(h[start:end] for h in selected)
-    self.l_states[sid].commit(ids, feat)
-    self.r_states[sid].commit(feat)
-
-  def propose(self, seqs, budget, block_manager):
-    extras = {}
-    for seq in seqs:
+  def commit(self, seqs, hidden, selected, spans):
+    if not seqs:
+      return
+    l_s, r_s, ids_list = [], [], []
+    for seq, (start, end) in zip(seqs, spans):
       sid = seq.seq_id
+      if sid not in self.states:
+        prompt = seq.token_ids[:seq.num_prompt_tokens]
+        self.states[sid] = (
+          LSession(self.l_locator, prompt, seq.max_gen_tokens),
+          RSession(self.r_locator, prompt, seq.max_gen_tokens),
+        )
+      l_sess, r_sess = self.states[sid]
+      l_s.append(l_sess)
+      r_s.append(r_sess)
+      cached = seq.num_cached_tokens
+      ids_list.append(seq.token_ids[cached:cached + end - start])
+    packed, out_spans, last_idx = _pack_selected(selected, spans)
+    commit_l_batch(
+      self.l_locator, l_s, ids_list, packed, out_spans, last_idx,
+    )
+    commit_r_batch(self.r_locator, r_s, packed, out_spans, last_idx)
+
+  def propose(self, seqs, budget, block_manager, temperature):
+    eligible, l_sessions, next_ids = [], [], []
+    for seq in seqs:
+      max_draft_len = min(
+        seq.max_gen_tokens - seq.num_gen_tokens - 1, budget,
+      )
+      l_sess, _ = self.states[seq.seq_id]
+      if max_draft_len + 1 >= self.min_copy and l_sess.t >= self.min_copy:
+        eligible.append(seq)
+        l_sessions.append(l_sess)
+        next_ids.append(seq.token_ids[-1])
+    tops   = self.l_locator.locate_batch(l_sessions, next_ids, 1)
+    extras = {}
+    for seq, top in zip(eligible, tops):
+      if not top or budget <= 0:
+        continue
       max_draft_len = min(
         seq.max_gen_tokens - seq.num_gen_tokens - 1, budget,
       )
       if max_draft_len + 1 < self.min_copy:
         continue
-      l_state = self.l_states[sid]
-      if l_state.t < self.min_copy:
-        continue
-      last = seq.token_ids[-1]
-      top  = l_state.locate(last, 1)
-      if not top:
-        continue
       l = top[0][0]
-      r = self.r_states[sid].locate(l)
+      r = self.states[seq.seq_id][1].locate(l)
       if r - l < self.min_copy:
         continue
       end = min(r, l + 1 + max_draft_len)
@@ -113,34 +156,25 @@ class CopyLocatorDrafter:
         seq, seq.token_ids[l + 1:end], budget, block_manager,
       )
       if extra:
-        extras[sid] = extra
-    return extras, budget
+        extras[seq.seq_id] = extra
+    return extras, {}, budget
 
-  def prune(self, running):
-    for seq_id in self.l_states.keys() - running:
-      del self.l_states[seq_id]
-    for seq_id in self.r_states.keys() - running:
-      del self.r_states[seq_id]
-
-  def drop(self, seq_id):
-    self.l_states.pop(seq_id, None)
-    self.r_states.pop(seq_id, None)
-
-class NGramDrafter:
+class NGramDrafter(_StateDrafter):
   def __init__(self, ngram_size, draft_len):
     self.ngram_size = ngram_size
-    self.draft_len = draft_len
-    self.states = {}
+    self.draft_len  = draft_len
+    self.states     = {}
 
-  def commit(self, seq, start, end):
-    sid = seq.seq_id
-    cached = seq.num_cached_tokens
-    if sid not in self.states:
-      self.states[sid] = NGram(self.ngram_size, self.draft_len)
-    ids = seq.token_ids[cached:cached + end - start]
-    self.states[sid].commit(ids)
+  def commit(self, seqs, hidden, selected, spans):
+    for seq, (start, end) in zip(seqs, spans):
+      sid    = seq.seq_id
+      cached = seq.num_cached_tokens
+      if sid not in self.states:
+        self.states[sid] = NGram(self.ngram_size, self.draft_len)
+      ids = seq.token_ids[cached:cached + end - start]
+      self.states[sid].commit(ids)
 
-  def propose(self, seqs, budget, block_manager):
+  def propose(self, seqs, budget, block_manager, temperature):
     extras = {}
     for seq in seqs:
       state = self.states[seq.seq_id]
@@ -153,56 +187,36 @@ class NGramDrafter:
       extra, budget = _reserve(seq, draft, budget, block_manager)
       if extra:
         extras[seq.seq_id] = extra
-    return extras, budget
+    return extras, {}, budget
 
-  def prune(self, running):
-    for seq_id in self.states.keys() - running:
-      del self.states[seq_id]
+class DSparkDrafter(_StateDrafter):
+  def __init__(self, model, embed_tokens, lm_head):
+    self.model          = model
+    self.embed_tokens   = embed_tokens
+    self.lm_head        = lm_head
+    self.conf_scheduler = ConfidenceScheduler(
+      model.params.dspark.verify_cost_ratio, None,
+    )
+    self.states         = {}
 
-  def drop(self, seq_id):
-    self.states.pop(seq_id, None)
-
-class DSparkDrafter:
-  def __init__(self, model, embed_tokens, lm_head, device):
-    self.model = model
-    self.embed_tokens = embed_tokens
-    self.lm_head = lm_head
-    self.device = device
-    self.conf_scheduler = ConfidenceScheduler(DEFAULT_VERIFY_COST_RATIO, None)
-    self.ctx_kvs = {}
-
-  def commit(self, seq, selected, start, end):
-    cached = seq.num_cached_tokens
-    hiddens = tuple(h[start:end] for h in selected)
-    positions = torch.arange(cached, cached + end - start, device=self.device)
-    new_kvs = self.model.encode_context(hiddens, positions)
-    if seq.seq_id not in self.ctx_kvs:
-      self.ctx_kvs[seq.seq_id] = list(new_kvs)
+  def commit(self, seqs, hidden, selected, spans):
+    if not seqs:
       return
-    cur = self.ctx_kvs[seq.seq_id]
-    for i, (k_new, v_new) in enumerate(new_kvs):
-      k_old, v_old = cur[i]
-      cur[i] = (torch.cat((k_old, k_new), dim=0),
-                torch.cat((v_old, v_new), dim=0))
+    sessions, starts = [], []
+    for seq in seqs:
+      sid = seq.seq_id
+      if sid not in self.states:
+        self.states[sid] = DSparkSession(
+          self.model, seq.num_prompt_tokens, seq.max_gen_tokens,
+        )
+      sessions.append(self.states[sid])
+      starts.append(seq.num_cached_tokens)
+    packed, out_spans, _ = _pack_selected(selected, spans)
+    commit_dspark_batch(self.model, sessions, starts, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
-    ctx_kvs = [self.ctx_kvs[seq.seq_id] for seq in seqs]
-    lens = [kv[0][0].size(0) for kv in ctx_kvs]
-    c_max = max(lens)
-
-    def pad_kv(layer, idx):
-      return torch.stack([
-        F.pad(kv[layer][idx], (0, 0, 0, 0, 0, c_max - kv[layer][idx].size(0)))
-        for kv in ctx_kvs
-      ])
-
-    padded_kvs = tuple(
-      (pad_kv(layer, 0), pad_kv(layer, 1)) for layer in range(len(ctx_kvs[0]))
-    )
-    ctx_lens = torch.tensor(lens, dtype=torch.long, device=self.device)
-    tokens = torch.tensor(
-      [seq.token_ids[-1] for seq in seqs], device=self.device,
-    )
+    d_sessions = [self.states[seq.seq_id] for seq in seqs]
+    padded_kvs, ctx_lens, tokens = pad_sessions(d_sessions, seqs)
     drafts, conf_probs, probs = self.model.draft(
       padded_kvs, ctx_lens, tokens, self.embed_tokens, self.lm_head,
       temperature,
@@ -222,31 +236,36 @@ class DSparkDrafter:
           draft_probs[seq.seq_id] = probs[row, :len(extra)]
     return extras, draft_probs, budget
 
-  def prune(self, running):
-    for seq_id in self.ctx_kvs.keys() - running:
-      del self.ctx_kvs[seq_id]
-
-  def drop(self, seq_id):
-    self.ctx_kvs.pop(seq_id, None)
-
-class MixDrafter:
-  def __init__(self, model, embed_tokens, lm_head, device):
-    self.model = model
+class MixDrafter(_StateDrafter):
+  def __init__(self, model, embed_tokens, lm_head):
+    self.model        = model
     self.embed_tokens = embed_tokens
-    self.lm_head = lm_head
-    self.device = device
-    self.states = {}
+    self.lm_head      = lm_head
+    self.states       = {}
 
-  def commit(self, seq, selected, start, end):
-    sid = seq.seq_id
-    cached = seq.num_cached_tokens
-    size = end - start
-    if sid not in self.states:
-      prompt = seq.token_ids[:seq.num_prompt_tokens]
-      self.states[sid] = MixSession(self.model, prompt, seq.max_gen_tokens)
-    ids = seq.token_ids[cached:cached + size]
-    hiddens = tuple(h[start:end] for h in selected)
-    self.states[sid].commit(ids, hiddens, cached, self.device)
+  def commit(self, seqs, hidden, selected, spans):
+    if not seqs:
+      return
+    l_s, r_s, d_s, ids_list, starts = [], [], [], [], []
+    for seq, (start, end) in zip(seqs, spans):
+      sid = seq.seq_id
+      if sid not in self.states:
+        prompt = seq.token_ids[:seq.num_prompt_tokens]
+        self.states[sid] = MixSession(self.model, prompt, seq.max_gen_tokens)
+      sess   = self.states[sid]
+      cached = seq.num_cached_tokens
+      l_s.append(sess.l_sess)
+      r_s.append(sess.r_sess)
+      d_s.append(sess.d_sess)
+      ids_list.append(seq.token_ids[cached:cached + end - start])
+      starts.append(cached)
+      sess.t = cached + end - start
+    packed, out_spans, last_idx = _pack_selected(selected, spans)
+    commit_l_batch(
+      self.model.start, l_s, ids_list, packed, out_spans, last_idx,
+    )
+    commit_r_batch(self.model.end, r_s, packed, out_spans, last_idx)
+    commit_dspark_batch(self.model.draft, d_s, starts, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
     return propose_mix(
@@ -254,9 +273,75 @@ class MixDrafter:
       block_manager, _reserve, temperature,
     )
 
+class ChainDrafter:
+  def __init__(self, first, second):
+    self.first  = first
+    self.second = second
+
+  def commit(self, seqs, hidden, selected, spans):
+    self.first.commit(seqs, hidden, selected, spans)
+    self.second.commit(seqs, hidden, selected, spans)
+
+  def propose(self, seqs, budget, block_manager, temperature):
+    extras, draft_probs, budget = self.first.propose(
+      seqs, budget, block_manager, temperature,
+    )
+    rest = [seq for seq in seqs if seq.seq_id not in extras]
+    if rest and budget > 0:
+      more, probs, budget = self.second.propose(
+        rest, budget, block_manager, temperature,
+      )
+      extras.update(more)
+      draft_probs.update(probs)
+    return extras, draft_probs, budget
+
   def prune(self, running):
-    for seq_id in self.states.keys() - running:
-      del self.states[seq_id]
+    self.first.prune(running)
+    self.second.prune(running)
 
   def drop(self, seq_id):
-    self.states.pop(seq_id, None)
+    self.first.drop(seq_id)
+    self.second.drop(seq_id)
+
+def build_drafter(model, params):
+  spec   = params.spec
+  mode   = spec.mode
+  device = params.runtime.device
+  dtype  = params.runtime.dtype
+  assert isinstance(mode, str) and mode in SPEC_MODES
+
+  if mode == 'none':
+    return None
+
+  if mode == 'mix':
+    mix = Mix(params)
+    if spec.mix_ckpt is not None:
+      mix = _load_module(mix, spec.mix_ckpt, device, dtype)
+    else:
+      mix.load_components(
+        _load_optional(spec.dspark_ckpt),
+        _load_optional(spec.l_ckpt),
+        _load_optional(spec.r_ckpt),
+      )
+      mix = mix.to(device=device, dtype=dtype).eval()
+    return MixDrafter(mix, model.model.embed_tokens, model.lm_head)
+
+  drafters = []
+  for name in mode.split('+'):
+    if name == 'copygen':
+      heads = _load_module(
+        CopyGenHeads(params), spec.copygen_ckpt, device, dtype,
+      )
+      drafters.append(CopyGenDrafter(heads))
+    elif name == 'copy_locator':
+      l_loc = _load_module(LLocator(params), spec.l_ckpt, device, dtype)
+      r_loc = _load_module(RLocator(params), spec.r_ckpt, device, dtype)
+      drafters.append(CopyLocatorDrafter(l_loc, r_loc))
+    elif name == 'ngram':
+      drafters.append(NGramDrafter(spec.ngram_size, spec.ngram_draft))
+    elif name == 'dspark':
+      ds = _load_module(DSparkModel(params), spec.dspark_ckpt, device, dtype)
+      drafters.append(DSparkDrafter(
+        ds, model.model.embed_tokens, model.lm_head,
+      ))
+  return drafters[0] if len(drafters) == 1 else ChainDrafter(*drafters)

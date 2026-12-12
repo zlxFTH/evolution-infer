@@ -17,14 +17,17 @@ def sample_tokens(logits, temperature):
   probs = _softmax_temp(logits, temperature)
   return torch.multinomial(probs, 1).squeeze(-1), probs
 
+def verify_greedy(picks, draft_tokens):
+  for i, token in enumerate(draft_tokens):
+    if token != picks[i]:
+      return picks[:i + 1], i
+  return picks[:len(draft_tokens) + 1], len(draft_tokens)
+
 def verify_draft(target_logits, draft_tokens, draft_probs, temperature):
   length = len(draft_tokens)
   if temperature == 0.0:
     picks = target_logits[:length + 1].argmax(dim=-1).tolist()
-    for i, token in enumerate(draft_tokens):
-      if token != picks[i]:
-        return picks[:i + 1], i
-    return picks, length
+    return verify_greedy(picks, draft_tokens)
 
   p_all = _softmax_temp(target_logits[:length + 1], temperature)
   if length == 0:

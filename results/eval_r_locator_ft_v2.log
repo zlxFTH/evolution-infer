@@ -1,0 +1,57 @@
+[cache:test] total=1247 cached=1 missing=1246 free_disk=345.3GB
+[cache:test] 1/1246 (719 tok/s, elapsed=4s, eta=4834s)
+[cache:test] 50/1246 (4483 tok/s, elapsed=31s, eta=736s)
+[cache:test] 100/1246 (4754 tok/s, elapsed=67s, eta=772s)
+[cache:test] 150/1246 (4833 tok/s, elapsed=117s, eta=854s)
+[cache:test] 200/1246 (4856 tok/s, elapsed=170s, eta=888s)
+[cache:test] 250/1246 (4886 tok/s, elapsed=186s, eta=743s)
+[cache:test] 300/1246 (4892 tok/s, elapsed=208s, eta=657s)
+[cache:test] 350/1246 (4890 tok/s, elapsed=239s, eta=611s)
+[cache:test] 400/1246 (4895 tok/s, elapsed=262s, eta=554s)
+[cache:test] 450/1246 (4890 tok/s, elapsed=292s, eta=517s)
+[cache:test] 500/1246 (4877 tok/s, elapsed=319s, eta=477s)
+[cache:test] 550/1246 (4855 tok/s, elapsed=346s, eta=437s)
+[cache:test] 600/1246 (4835 tok/s, elapsed=373s, eta=401s)
+[cache:test] 650/1246 (4818 tok/s, elapsed=399s, eta=366s)
+[cache:test] 700/1246 (4806 tok/s, elapsed=437s, eta=341s)
+[cache:test] 750/1246 (4790 tok/s, elapsed=479s, eta=316s)
+[cache:test] 800/1246 (4777 tok/s, elapsed=519s, eta=290s)
+[cache:test] 850/1246 (4761 tok/s, elapsed=548s, eta=255s)
+[cache:test] 900/1246 (4757 tok/s, elapsed=562s, eta=216s)
+[cache:test] 950/1246 (4758 tok/s, elapsed=582s, eta=181s)
+[cache:test] 1000/1246 (4759 tok/s, elapsed=605s, eta=149s)
+[cache:test] 1050/1246 (4758 tok/s, elapsed=640s, eta=119s)
+[cache:test] 1100/1246 (4756 tok/s, elapsed=652s, eta=87s)
+[cache:test] 1150/1246 (4755 tok/s, elapsed=662s, eta=55s)
+[cache:test] 1200/1246 (4753 tok/s, elapsed=682s, eta=26s)
+[cache:test] 1246/1246 (4752 tok/s, elapsed=702s, eta=0s)
+=== r_locator_ft_v2 TEST (p=0.30, BF16) ===
+copygen/code n=6296 exact=0.722 long=0.104 acc= 27.8/36.7  waste= 4.2 miss= 8.9 speedup=10.89x loss=3.3291
+copygen/contract n=3878 exact=0.892 long=0.057 acc= 39.5/42.1  waste= 0.4 miss= 2.5 speedup=13.41x loss=0.8777
+copygen/literature n= 783 exact=0.764 long=0.102 acc= 55.0/58.0  waste= 3.8 miss= 2.9 speedup=14.15x loss=1.3485
+codex      n=11108 exact=0.681 long=0.127 acc= 10.6/11.9  waste= 1.4 miss= 1.3 speedup= 6.84x loss=1.2121
+claude     n=3317 exact=0.673 long=0.122 acc=  8.7/10.0  waste= 1.6 miss= 1.3 speedup= 5.95x loss=1.3084
+chatgpt    n=15550 exact=0.616 long=0.151 acc=  7.8/9.1   waste= 1.7 miss= 1.4 speedup= 5.44x loss=1.5199
+dspark     n=15711 exact=0.592 long=0.148 acc=  6.8/8.1   waste= 0.8 miss= 1.3 speedup= 5.12x loss=1.4853
+Overall    n=56643 exact=0.658 long=0.132 acc= 13.2/15.4  waste= 1.6 miss= 2.3 speedup= 7.79x loss=1.5923
+--- by copy length ---
+5-16       n=50289 exact=0.681 long=0.131 acc=  6.4/6.9   waste= 1.0 miss= 0.5 speedup= 4.84x
+17-64      n=4551 exact=0.441 long=0.144 acc= 23.6/29.3  waste= 6.4 miss= 5.7 speedup= 9.64x
+65-512     n=1674 exact=0.594 long=0.121 acc=148.4/179.6 waste= 5.3 miss=31.2 speedup=17.19x
+512+       n= 129 exact=0.380 long=0.039 acc=536.6/721.8 waste=31.2 miss=185.2 speedup=18.29x
+locate latency (ms): mean=1.160 p50=1.059 p95=1.699 p99=3.498
+=== DELTA vs BASELINE (test r_locator_ft_v2, c=0.05) ===
+5-16               oracle= 85.9%-> 90.9% ( +5.0%) sp= 4.57x-> 4.84x exact=0.657->0.681 short=0.288->0.188
+17-64              oracle= 68.7%-> 79.4% (+10.7%) sp= 8.34x-> 9.64x exact=0.333->0.441 short=0.586->0.416
+65-512             oracle= 93.2%-> 95.0% ( +1.9%) sp=16.85x->17.19x exact=0.559->0.594 short=0.316->0.285
+512+               oracle= 94.3%-> 93.9% ( -0.4%) sp=18.37x->18.29x exact=0.504->0.380 short=0.395->0.581
+copygen/code       oracle= 78.5%-> 82.6% ( +4.1%) sp=10.34x->10.89x exact=0.678->0.722 short=0.206->0.174
+copygen/contract   oracle= 94.6%-> 97.4% ( +2.7%) sp=13.04x->13.41x exact=0.870->0.892 short=0.080->0.051
+copygen/literature oracle= 86.3%-> 93.9% ( +7.6%) sp=13.00x->14.15x exact=0.747->0.764 short=0.158->0.134
+codex              oracle= 84.6%-> 88.9% ( +4.3%) sp= 6.51x-> 6.84x exact=0.641->0.681 short=0.313->0.191
+claude             oracle= 73.4%-> 86.1% (+12.7%) sp= 5.08x-> 5.95x exact=0.617->0.673 short=0.333->0.205
+chatgpt            oracle= 78.6%-> 83.9% ( +5.3%) sp= 5.10x-> 5.44x exact=0.593->0.616 short=0.343->0.233
+dspark             oracle= 79.8%-> 85.8% ( +5.9%) sp= 4.77x-> 5.12x exact=0.568->0.592 short=0.387->0.260
+Overall            oracle= 84.6%-> 87.0% ( +2.4%) sp= 7.58x-> 7.79x exact=0.627->0.658 short=0.313->0.210
+saved /root/autodl-tmp/evolution-infer/results/eval_r_locator_ft_v2_report.json
+EXIT_CODE=0

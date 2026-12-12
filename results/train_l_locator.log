@@ -1,728 +1,520 @@
-[cache:valid] total=1250 cached=1250 missing=0 free_disk=218.5GB
+[cache:valid] total=1250 cached=1250 missing=0 free_disk=35.0GB
 [init] LLocator params=26.79M steps=7752 train=2583+2581 valid=1250 test=1247
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/test
-[cache:train_shard0] total=2583 cached=4 missing=2579 free_disk=345.7GB
-[cache:train_shard0] 1/2579 (95 tok/s, elapsed=22s, eta=57583s)
-[cache:train_shard0] 50/2579 (2142 tok/s, elapsed=40s, eta=2041s)
-[cache:train_shard0] 100/2579 (3089 tok/s, elapsed=63s, eta=1550s)
-[cache:train_shard0] 150/2579 (3505 tok/s, elapsed=85s, eta=1383s)
-[cache:train_shard0] 200/2579 (3726 tok/s, elapsed=111s, eta=1321s)
-[cache:train_shard0] 250/2579 (3896 tok/s, elapsed=138s, eta=1282s)
-[cache:train_shard0] 300/2579 (4011 tok/s, elapsed=167s, eta=1270s)
-[cache:train_shard0] 350/2579 (4117 tok/s, elapsed=196s, eta=1251s)
-[cache:train_shard0] 400/2579 (4198 tok/s, elapsed=228s, eta=1244s)
-[cache:train_shard0] 450/2579 (4245 tok/s, elapsed=267s, eta=1264s)
-[cache:train_shard0] 500/2579 (4285 tok/s, elapsed=315s, eta=1311s)
-[cache:train_shard0] 550/2579 (4337 tok/s, elapsed=370s, eta=1363s)
-[cache:train_shard0] 600/2579 (4379 tok/s, elapsed=433s, eta=1429s)
-[cache:train_shard0] 650/2579 (4401 tok/s, elapsed=502s, eta=1491s)
-[cache:train_shard0] 700/2579 (4423 tok/s, elapsed=582s, eta=1563s)
-[cache:train_shard0] 750/2579 (4441 tok/s, elapsed=653s, eta=1592s)
-[cache:train_shard0] 800/2579 (4445 tok/s, elapsed=669s, eta=1487s)
-[cache:train_shard0] 850/2579 (4450 tok/s, elapsed=687s, eta=1397s)
-[cache:train_shard0] 900/2579 (4460 tok/s, elapsed=703s, eta=1312s)
-[cache:train_shard0] 950/2579 (4468 tok/s, elapsed=722s, eta=1239s)
-[cache:train_shard0] 1000/2579 (4477 tok/s, elapsed=742s, eta=1172s)
-[cache:train_shard0] 1050/2579 (4489 tok/s, elapsed=762s, eta=1110s)
-[cache:train_shard0] 1100/2579 (4498 tok/s, elapsed=786s, eta=1057s)
-[cache:train_shard0] 1150/2579 (4503 tok/s, elapsed=823s, eta=1022s)
-[cache:train_shard0] 1200/2579 (4509 tok/s, elapsed=857s, eta=985s)
-[cache:train_shard0] 1250/2579 (4511 tok/s, elapsed=892s, eta=949s)
-[cache:train_shard0] 1300/2579 (4514 tok/s, elapsed=921s, eta=906s)
-[cache:train_shard0] 1350/2579 (4511 tok/s, elapsed=946s, eta=861s)
-[cache:train_shard0] 1400/2579 (4515 tok/s, elapsed=973s, eta=820s)
-[cache:train_shard0] 1450/2579 (4514 tok/s, elapsed=997s, eta=776s)
-[cache:train_shard0] 1500/2579 (4516 tok/s, elapsed=1022s, eta=735s)
-[cache:train_shard0] 1550/2579 (4519 tok/s, elapsed=1061s, eta=704s)
-[cache:train_shard0] 1600/2579 (4519 tok/s, elapsed=1085s, eta=664s)
-[cache:train_shard0] 1650/2579 (4517 tok/s, elapsed=1115s, eta=628s)
-[cache:train_shard0] 1700/2579 (4518 tok/s, elapsed=1137s, eta=588s)
-[cache:train_shard0] 1750/2579 (4522 tok/s, elapsed=1176s, eta=557s)
-[cache:train_shard0] 1800/2579 (4520 tok/s, elapsed=1215s, eta=526s)
-[cache:train_shard0] 1850/2579 (4518 tok/s, elapsed=1248s, eta=492s)
-[cache:train_shard0] 1900/2579 (4520 tok/s, elapsed=1282s, eta=458s)
-[cache:train_shard0] 1950/2579 (4524 tok/s, elapsed=1323s, eta=427s)
-[cache:train_shard0] 2000/2579 (4523 tok/s, elapsed=1349s, eta=391s)
-[cache:train_shard0] 2050/2579 (4521 tok/s, elapsed=1367s, eta=353s)
-[cache:train_shard0] 2100/2579 (4523 tok/s, elapsed=1381s, eta=315s)
-[cache:train_shard0] 2150/2579 (4526 tok/s, elapsed=1402s, eta=280s)
-[cache:train_shard0] 2200/2579 (4529 tok/s, elapsed=1430s, eta=246s)
-[cache:train_shard0] 2250/2579 (4532 tok/s, elapsed=1456s, eta=213s)
-[cache:train_shard0] 2300/2579 (4532 tok/s, elapsed=1487s, eta=180s)
-[cache:train_shard0] 2350/2579 (4533 tok/s, elapsed=1498s, eta=146s)
-[cache:train_shard0] 2400/2579 (4532 tok/s, elapsed=1512s, eta=113s)
-[cache:train_shard0] 2450/2579 (4528 tok/s, elapsed=1521s, eta=80s)
-[cache:train_shard0] 2500/2579 (4482 tok/s, elapsed=1555s, eta=49s)
-[cache:train_shard0] 2550/2579 (4479 tok/s, elapsed=1569s, eta=18s)
-[cache:train_shard0] 2579/2579 (4477 tok/s, elapsed=1588s, eta=0s)
-[ep 1/12 s0] step 1/7752 loss=1.7691 val=0.9170 ptr=0.8521 lr=3.00e-04
-[ep 1/12 s0] step 10/7752 loss=1.6027 val=0.8428 ptr=0.7600 lr=3.00e-04
-[ep 1/12 s0] step 20/7752 loss=1.3034 val=0.7223 ptr=0.5811 lr=3.00e-04
-[ep 1/12 s0] step 30/7752 loss=1.7116 val=0.7476 ptr=0.9641 lr=3.00e-04
-[ep 1/12 s0] step 40/7752 loss=1.7215 val=0.8942 ptr=0.8273 lr=3.00e-04
-[ep 1/12 s0] step 50/7752 loss=0.9583 val=0.5879 ptr=0.3704 lr=3.00e-04
-[ep 1/12 s0] step 60/7752 loss=1.1198 val=0.6155 ptr=0.5043 lr=3.00e-04
-[ep 1/12 s0] step 70/7752 loss=1.1075 val=0.6357 ptr=0.4718 lr=3.00e-04
-[ep 1/12 s0] step 80/7752 loss=1.0437 val=0.6641 ptr=0.3796 lr=3.00e-04
-[ep 1/12 s0] step 90/7752 loss=0.4644 val=0.3136 ptr=0.1508 lr=3.00e-04
-[ep 1/12 s0] step 100/7752 loss=0.7744 val=0.4523 ptr=0.3221 lr=3.00e-04
-[ep 1/12 s0] step 110/7752 loss=1.2192 val=0.6818 ptr=0.5374 lr=3.00e-04
-[ep 1/12 s0] step 120/7752 loss=1.0465 val=0.5130 ptr=0.5334 lr=3.00e-04
-[ep 1/12 s0] step 130/7752 loss=0.8721 val=0.5070 ptr=0.3651 lr=3.00e-04
-[ep 1/12 s0] step 140/7752 loss=1.1355 val=0.5530 ptr=0.5825 lr=3.00e-04
-[ep 1/12 s0] step 150/7752 loss=0.9782 val=0.5795 ptr=0.3987 lr=3.00e-04
-[ep 1/12 s0] step 160/7752 loss=1.0744 val=0.5936 ptr=0.4808 lr=3.00e-04
-[ep 1/12 s0] step 170/7752 loss=1.1519 val=0.6275 ptr=0.5243 lr=3.00e-04
-[ep 1/12 s0] step 180/7752 loss=0.6980 val=0.3681 ptr=0.3298 lr=3.00e-04
-[ep 1/12 s0] step 190/7752 loss=0.8050 val=0.4662 ptr=0.3388 lr=3.00e-04
-[ep 1/12 s0] step 200/7752 loss=0.7884 val=0.4617 ptr=0.3267 lr=3.00e-04
-[ep 1/12 s0] step 210/7752 loss=0.5936 val=0.3732 ptr=0.2203 lr=2.99e-04
-[ep 1/12 s0] step 220/7752 loss=1.0660 val=0.6148 ptr=0.4512 lr=2.99e-04
-[ep 1/12 s0] step 230/7752 loss=0.9356 val=0.5381 ptr=0.3974 lr=2.99e-04
-[ep 1/12 s0] step 240/7752 loss=0.7661 val=0.4620 ptr=0.3041 lr=2.99e-04
-[ep 1/12 s0] step 250/7752 loss=1.1841 val=0.5997 ptr=0.5845 lr=2.99e-04
-[ep 1/12 s0] step 260/7752 loss=0.9004 val=0.4904 ptr=0.4099 lr=2.99e-04
-[ep 1/12 s0] step 270/7752 loss=0.8667 val=0.5060 ptr=0.3607 lr=2.99e-04
-[ep 1/12 s0] step 280/7752 loss=0.7755 val=0.4540 ptr=0.3215 lr=2.99e-04
-[ep 1/12 s0] step 290/7752 loss=0.6106 val=0.4087 ptr=0.2019 lr=2.99e-04
-[ep 1/12 s0] step 300/7752 loss=1.0560 val=0.5572 ptr=0.4987 lr=2.99e-04
-[ep 1/12 s0] step 310/7752 loss=0.9764 val=0.5111 ptr=0.4652 lr=2.99e-04
-[ep 1/12 s0] step 320/7752 loss=1.2330 val=0.6104 ptr=0.6225 lr=2.99e-04
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard0
-[cache:train_shard1] total=2581 cached=3 missing=2578 free_disk=345.7GB
-[cache:train_shard1] 1/2578 (4837 tok/s, elapsed=0s, eta=1273s)
-[cache:train_shard1] 50/2578 (5023 tok/s, elapsed=22s, eta=1131s)
-[cache:train_shard1] 100/2578 (5048 tok/s, elapsed=43s, eta=1054s)
-[cache:train_shard1] 150/2578 (5045 tok/s, elapsed=64s, eta=1032s)
-[cache:train_shard1] 200/2578 (4947 tok/s, elapsed=90s, eta=1072s)
-[cache:train_shard1] 250/2578 (4887 tok/s, elapsed=116s, eta=1082s)
-[cache:train_shard1] 300/2578 (4846 tok/s, elapsed=142s, eta=1078s)
-[cache:train_shard1] 350/2578 (4770 tok/s, elapsed=172s, eta=1098s)
-[cache:train_shard1] 400/2578 (4767 tok/s, elapsed=206s, eta=1120s)
-[cache:train_shard1] 450/2578 (4754 tok/s, elapsed=243s, eta=1147s)
-[cache:train_shard1] 500/2578 (4699 tok/s, elapsed=292s, eta=1213s)
-[cache:train_shard1] 550/2578 (4649 tok/s, elapsed=348s, eta=1282s)
-[cache:train_shard1] 600/2578 (4608 tok/s, elapsed=411s, eta=1356s)
-[cache:train_shard1] 650/2578 (4584 tok/s, elapsed=484s, eta=1436s)
-[cache:train_shard1] 700/2578 (4560 tok/s, elapsed=564s, eta=1513s)
-[cache:train_shard1] 750/2578 (4539 tok/s, elapsed=636s, eta=1551s)
-[cache:train_shard1] 800/2578 (4536 tok/s, elapsed=653s, eta=1452s)
-[cache:train_shard1] 850/2578 (4544 tok/s, elapsed=670s, eta=1362s)
-[cache:train_shard1] 900/2578 (4545 tok/s, elapsed=689s, eta=1285s)
-[cache:train_shard1] 950/2578 (4548 tok/s, elapsed=708s, eta=1214s)
-[cache:train_shard1] 1000/2578 (4548 tok/s, elapsed=729s, eta=1151s)
-[cache:train_shard1] 1050/2578 (4557 tok/s, elapsed=751s, eta=1093s)
-[cache:train_shard1] 1100/2578 (4561 tok/s, elapsed=776s, eta=1042s)
-[cache:train_shard1] 1150/2578 (4562 tok/s, elapsed=794s, eta=986s)
-[cache:train_shard1] 1200/2578 (4557 tok/s, elapsed=842s, eta=967s)
-[cache:train_shard1] 1250/2578 (4553 tok/s, elapsed=870s, eta=924s)
-[cache:train_shard1] 1300/2578 (4548 tok/s, elapsed=894s, eta=879s)
-[cache:train_shard1] 1350/2578 (4539 tok/s, elapsed=924s, eta=841s)
-[cache:train_shard1] 1400/2578 (4537 tok/s, elapsed=957s, eta=805s)
-[cache:train_shard1] 1450/2578 (4527 tok/s, elapsed=991s, eta=771s)
-[cache:train_shard1] 1500/2578 (4526 tok/s, elapsed=1016s, eta=730s)
-[cache:train_shard1] 1550/2578 (4520 tok/s, elapsed=1053s, eta=698s)
-[cache:train_shard1] 1600/2578 (4512 tok/s, elapsed=1085s, eta=663s)
-[cache:train_shard1] 1650/2578 (4509 tok/s, elapsed=1117s, eta=628s)
-[cache:train_shard1] 1700/2578 (4508 tok/s, elapsed=1139s, eta=588s)
-[cache:train_shard1] 1750/2578 (4506 tok/s, elapsed=1179s, eta=558s)
-[cache:train_shard1] 1800/2578 (4501 tok/s, elapsed=1219s, eta=527s)
-[cache:train_shard1] 1850/2578 (4499 tok/s, elapsed=1253s, eta=493s)
-[cache:train_shard1] 1900/2578 (4496 tok/s, elapsed=1287s, eta=459s)
-[cache:train_shard1] 1950/2578 (4494 tok/s, elapsed=1329s, eta=428s)
-[cache:train_shard1] 2000/2578 (4492 tok/s, elapsed=1356s, eta=392s)
-[cache:train_shard1] 2050/2578 (4491 tok/s, elapsed=1365s, eta=351s)
-[cache:train_shard1] 2100/2578 (4486 tok/s, elapsed=1380s, eta=314s)
-[cache:train_shard1] 2150/2578 (4487 tok/s, elapsed=1395s, eta=278s)
-[cache:train_shard1] 2200/2578 (4487 tok/s, elapsed=1424s, eta=245s)
-[cache:train_shard1] 2250/2578 (4487 tok/s, elapsed=1453s, eta=212s)
-[cache:train_shard1] 2300/2578 (4486 tok/s, elapsed=1485s, eta=179s)
-[cache:train_shard1] 2350/2578 (4485 tok/s, elapsed=1502s, eta=146s)
-[cache:train_shard1] 2400/2578 (4482 tok/s, elapsed=1526s, eta=113s)
-[cache:train_shard1] 2450/2578 (4481 tok/s, elapsed=1536s, eta=80s)
-[cache:train_shard1] 2500/2578 (4480 tok/s, elapsed=1560s, eta=49s)
-[cache:train_shard1] 2550/2578 (4480 tok/s, elapsed=1574s, eta=17s)
-[cache:train_shard1] 2578/2578 (4479 tok/s, elapsed=1594s, eta=0s)
-[ep 1/12 s1] step 330/7752 loss=0.8973 val=0.5083 ptr=0.3890 lr=2.99e-04
-[ep 1/12 s1] step 340/7752 loss=1.0609 val=0.5417 ptr=0.5191 lr=2.99e-04
-[ep 1/12 s1] step 350/7752 loss=0.8720 val=0.5248 ptr=0.3473 lr=2.99e-04
-[ep 1/12 s1] step 360/7752 loss=1.0258 val=0.5635 ptr=0.4623 lr=2.98e-04
-[ep 1/12 s1] step 370/7752 loss=0.9887 val=0.5616 ptr=0.4270 lr=2.98e-04
-[ep 1/12 s1] step 380/7752 loss=0.9307 val=0.4624 ptr=0.4682 lr=2.98e-04
-[ep 1/12 s1] step 390/7752 loss=0.8429 val=0.4709 ptr=0.3719 lr=2.98e-04
-[ep 1/12 s1] step 400/7752 loss=0.8271 val=0.4733 ptr=0.3538 lr=2.98e-04
-[ep 1/12 s1] step 410/7752 loss=0.5947 val=0.3460 ptr=0.2487 lr=2.98e-04
-[ep 1/12 s1] step 420/7752 loss=0.5785 val=0.3870 ptr=0.1915 lr=2.98e-04
-[ep 1/12 s1] step 430/7752 loss=0.6658 val=0.4316 ptr=0.2342 lr=2.98e-04
-[ep 1/12 s1] step 440/7752 loss=0.8448 val=0.5170 ptr=0.3278 lr=2.98e-04
-[ep 1/12 s1] step 450/7752 loss=0.9289 val=0.5601 ptr=0.3688 lr=2.98e-04
-[ep 1/12 s1] step 460/7752 loss=0.8265 val=0.4185 ptr=0.4080 lr=2.97e-04
-[ep 1/12 s1] step 470/7752 loss=0.7810 val=0.4311 ptr=0.3499 lr=2.97e-04
-[ep 1/12 s1] step 480/7752 loss=0.5460 val=0.3562 ptr=0.1898 lr=2.97e-04
-[ep 1/12 s1] step 490/7752 loss=0.9290 val=0.5020 ptr=0.4270 lr=2.97e-04
-[ep 1/12 s1] step 500/7752 loss=0.6796 val=0.4638 ptr=0.2157 lr=2.97e-04
-[ep 1/12 s1] step 510/7752 loss=1.1748 val=0.5775 ptr=0.5974 lr=2.97e-04
-[ep 1/12 s1] step 520/7752 loss=0.8814 val=0.4729 ptr=0.4084 lr=2.97e-04
-[ep 1/12 s1] step 530/7752 loss=0.6995 val=0.4040 ptr=0.2955 lr=2.97e-04
-[ep 1/12 s1] step 540/7752 loss=1.0131 val=0.5563 ptr=0.4568 lr=2.96e-04
-[ep 1/12 s1] step 550/7752 loss=0.7816 val=0.4703 ptr=0.3113 lr=2.96e-04
-[ep 1/12 s1] step 560/7752 loss=0.7681 val=0.4683 ptr=0.2998 lr=2.96e-04
-[ep 1/12 s1] step 570/7752 loss=0.9637 val=0.5806 ptr=0.3831 lr=2.96e-04
-[ep 1/12 s1] step 580/7752 loss=0.7868 val=0.5183 ptr=0.2685 lr=2.96e-04
-[ep 1/12 s1] step 590/7752 loss=1.0538 val=0.5409 ptr=0.5130 lr=2.96e-04
-[ep 1/12 s1] step 600/7752 loss=0.6797 val=0.4395 ptr=0.2403 lr=2.96e-04
-[ep 1/12 s1] step 610/7752 loss=0.4980 val=0.3353 ptr=0.1626 lr=2.95e-04
-[ep 1/12 s1] step 620/7752 loss=0.6657 val=0.3790 ptr=0.2867 lr=2.95e-04
-[ep 1/12 s1] step 630/7752 loss=1.1157 val=0.5320 ptr=0.5837 lr=2.95e-04
-[ep 1/12 s1] step 640/7752 loss=0.8756 val=0.5393 ptr=0.3363 lr=2.95e-04
-[epoch 1/12] time=4079.2s VAL        n=60101 tpr=0.850 fpr=0.189 prec=0.652 opt=0.644 top4=0.916 orc= 71.9% loss=0.8773
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
+[ep 1/12 s0] step 1/7752 loss=3.3918 pos=0.2484 neg=2.1034 rank=1.0400 lr=3.00e-04
+[ep 1/12 s0] step 10/7752 loss=2.5297 pos=1.4981 neg=0.1795 rank=0.8521 lr=3.00e-04
+[ep 1/12 s0] step 20/7752 loss=2.2494 pos=0.4661 neg=0.8880 rank=0.8953 lr=3.00e-04
+[ep 1/12 s0] step 30/7752 loss=2.6328 pos=0.8148 neg=0.7830 rank=1.0350 lr=3.00e-04
+[ep 1/12 s0] step 40/7752 loss=2.5752 pos=0.8773 neg=0.6786 rank=1.0194 lr=3.00e-04
+[ep 1/12 s0] step 50/7752 loss=1.2795 pos=0.4723 neg=0.4348 rank=0.3724 lr=3.00e-04
+[ep 1/12 s0] step 60/7752 loss=1.6127 pos=0.5062 neg=0.4361 rank=0.6704 lr=3.00e-04
+[ep 1/12 s0] step 70/7752 loss=1.4942 pos=0.4898 neg=0.5213 rank=0.4831 lr=3.00e-04
+[ep 1/12 s0] step 80/7752 loss=1.2173 pos=0.5313 neg=0.3063 rank=0.3797 lr=3.00e-04
+[ep 1/12 s0] step 90/7752 loss=0.6487 pos=0.2842 neg=0.1839 rank=0.1806 lr=3.00e-04
+[ep 1/12 s0] step 100/7752 loss=1.1167 pos=0.4329 neg=0.3034 rank=0.3805 lr=3.00e-04
+[ep 1/12 s0] step 110/7752 loss=2.0021 pos=0.5335 neg=0.7109 rank=0.7577 lr=3.00e-04
+[ep 1/12 s0] step 120/7752 loss=1.6119 pos=0.4910 neg=0.4523 rank=0.6685 lr=3.00e-04
+[ep 1/12 s0] step 130/7752 loss=1.2469 pos=0.4636 neg=0.3497 rank=0.4336 lr=3.00e-04
+[ep 1/12 s0] step 140/7752 loss=1.6266 pos=0.4676 neg=0.5154 rank=0.6437 lr=3.00e-04
+[ep 1/12 s0] step 150/7752 loss=1.3582 pos=0.5716 neg=0.3641 rank=0.4226 lr=3.00e-04
+[ep 1/12 s0] step 160/7752 loss=1.5058 pos=0.6273 neg=0.3202 rank=0.5583 lr=3.00e-04
+[ep 1/12 s0] step 170/7752 loss=1.5902 pos=0.6338 neg=0.3595 rank=0.5969 lr=3.00e-04
+[ep 1/12 s0] step 180/7752 loss=0.9792 pos=0.2988 neg=0.2649 rank=0.4156 lr=3.00e-04
+[ep 1/12 s0] step 190/7752 loss=1.2199 pos=0.4913 neg=0.2364 rank=0.4923 lr=3.00e-04
+[ep 1/12 s0] step 200/7752 loss=1.1926 pos=0.5740 neg=0.1947 rank=0.4239 lr=3.00e-04
+[ep 1/12 s0] step 210/7752 loss=0.7588 pos=0.3759 neg=0.1076 rank=0.2752 lr=2.99e-04
+[ep 1/12 s0] step 220/7752 loss=1.5028 pos=0.5883 neg=0.3546 rank=0.5598 lr=2.99e-04
+[ep 1/12 s0] step 230/7752 loss=1.2952 pos=0.5473 neg=0.2784 rank=0.4695 lr=2.99e-04
+[ep 1/12 s0] step 240/7752 loss=1.0284 pos=0.4508 neg=0.2154 rank=0.3622 lr=2.99e-04
+[ep 1/12 s0] step 250/7752 loss=1.8704 pos=0.5751 neg=0.4771 rank=0.8183 lr=2.99e-04
+[ep 1/12 s0] step 260/7752 loss=1.3817 pos=0.4661 neg=0.2807 rank=0.6349 lr=2.99e-04
+[ep 1/12 s0] step 270/7752 loss=1.2392 pos=0.4373 neg=0.3078 rank=0.4941 lr=2.99e-04
+[ep 1/12 s0] step 280/7752 loss=1.1211 pos=0.4079 neg=0.2927 rank=0.4205 lr=2.99e-04
+[ep 1/12 s0] step 290/7752 loss=0.8528 pos=0.3122 neg=0.1583 rank=0.3822 lr=2.99e-04
+[ep 1/12 s0] step 300/7752 loss=1.6750 pos=0.7714 neg=0.2619 rank=0.6417 lr=2.99e-04
+[ep 1/12 s0] step 310/7752 loss=1.4199 pos=0.5903 neg=0.2768 rank=0.5528 lr=2.99e-04
+[ep 1/12 s0] step 320/7752 loss=1.8685 pos=0.6877 neg=0.4008 rank=0.7800 lr=2.99e-04
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
+[ep 1/12 s1] step 330/7752 loss=1.2080 pos=0.4620 neg=0.2938 rank=0.4522 lr=2.99e-04
+[ep 1/12 s1] step 340/7752 loss=1.5701 pos=0.5190 neg=0.4116 rank=0.6395 lr=2.99e-04
+[ep 1/12 s1] step 350/7752 loss=1.2842 pos=0.4988 neg=0.3044 rank=0.4810 lr=2.99e-04
+[ep 1/12 s1] step 360/7752 loss=1.4783 pos=0.5312 neg=0.3153 rank=0.6318 lr=2.98e-04
+[ep 1/12 s1] step 370/7752 loss=1.3861 pos=0.5344 neg=0.2480 rank=0.6037 lr=2.98e-04
+[ep 1/12 s1] step 380/7752 loss=1.4339 pos=0.5770 neg=0.2729 rank=0.5841 lr=2.98e-04
+[ep 1/12 s1] step 390/7752 loss=1.1746 pos=0.4545 neg=0.3276 rank=0.3924 lr=2.98e-04
+[ep 1/12 s1] step 400/7752 loss=1.0843 pos=0.3907 neg=0.3075 rank=0.3861 lr=2.98e-04
+[ep 1/12 s1] step 410/7752 loss=0.8116 pos=0.2017 neg=0.3359 rank=0.2739 lr=2.98e-04
+[ep 1/12 s1] step 420/7752 loss=0.7484 pos=0.2994 neg=0.2106 rank=0.2385 lr=2.98e-04
+[ep 1/12 s1] step 430/7752 loss=1.0387 pos=0.4378 neg=0.2623 rank=0.3385 lr=2.98e-04
+[ep 1/12 s1] step 440/7752 loss=1.2718 pos=0.4897 neg=0.3453 rank=0.4368 lr=2.98e-04
+[ep 1/12 s1] step 450/7752 loss=1.3277 pos=0.4281 neg=0.4086 rank=0.4909 lr=2.98e-04
+[ep 1/12 s1] step 460/7752 loss=1.2171 pos=0.3217 neg=0.3999 rank=0.4954 lr=2.97e-04
+[ep 1/12 s1] step 470/7752 loss=1.1838 pos=0.3740 neg=0.3246 rank=0.4851 lr=2.97e-04
+[ep 1/12 s1] step 480/7752 loss=0.7243 pos=0.2281 neg=0.2489 rank=0.2473 lr=2.97e-04
+[ep 1/12 s1] step 490/7752 loss=1.3576 pos=0.4740 neg=0.3723 rank=0.5113 lr=2.97e-04
+[ep 1/12 s1] step 500/7752 loss=1.0300 pos=0.5555 neg=0.1794 rank=0.2952 lr=2.97e-04
+[ep 1/12 s1] step 510/7752 loss=1.8283 pos=0.7372 neg=0.3284 rank=0.7627 lr=2.97e-04
+[ep 1/12 s1] step 520/7752 loss=1.3024 pos=0.4346 neg=0.3715 rank=0.4962 lr=2.97e-04
+[ep 1/12 s1] step 530/7752 loss=1.0724 pos=0.3886 neg=0.2627 rank=0.4211 lr=2.97e-04
+[ep 1/12 s1] step 540/7752 loss=1.4489 pos=0.5006 neg=0.4125 rank=0.5359 lr=2.96e-04
+[ep 1/12 s1] step 550/7752 loss=1.1640 pos=0.4591 neg=0.2631 rank=0.4418 lr=2.96e-04
+[ep 1/12 s1] step 560/7752 loss=0.9958 pos=0.4081 neg=0.2650 rank=0.3227 lr=2.96e-04
+[ep 1/12 s1] step 570/7752 loss=1.3446 pos=0.4677 neg=0.3310 rank=0.5460 lr=2.96e-04
+[ep 1/12 s1] step 580/7752 loss=1.0762 pos=0.5403 neg=0.1781 rank=0.3578 lr=2.96e-04
+[ep 1/12 s1] step 590/7752 loss=1.6605 pos=0.5487 neg=0.4034 rank=0.7084 lr=2.96e-04
+[ep 1/12 s1] step 600/7752 loss=0.8806 pos=0.3562 neg=0.2269 rank=0.2974 lr=2.96e-04
+[ep 1/12 s1] step 610/7752 loss=0.7271 pos=0.3478 neg=0.1630 rank=0.2164 lr=2.95e-04
+[ep 1/12 s1] step 620/7752 loss=1.0474 pos=0.3741 neg=0.2568 rank=0.4166 lr=2.95e-04
+[ep 1/12 s1] step 630/7752 loss=1.8932 pos=0.6952 neg=0.2695 rank=0.9284 lr=2.95e-04
+[ep 1/12 s1] step 640/7752 loss=1.1320 pos=0.3579 neg=0.4304 rank=0.3437 lr=2.95e-04
+[epoch 1/12] time=5008.1s VAL        n=60101 tpr=0.599 fpr=0.064 prec=0.808 opt=0.497 top4=0.913 orc= 62.2% loss=1.2799
 saved /root/autodl-tmp/evolution-infer/checkpoints/l_locator.pt
-[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=73.3GB
-[ep 2/12 s1] step 650/7752 loss=0.7294 val=0.4495 ptr=0.2799 lr=2.95e-04
-[ep 2/12 s1] step 660/7752 loss=0.4922 val=0.3508 ptr=0.1413 lr=2.95e-04
-[ep 2/12 s1] step 670/7752 loss=0.9128 val=0.5445 ptr=0.3683 lr=2.95e-04
-[ep 2/12 s1] step 680/7752 loss=0.5140 val=0.3295 ptr=0.1846 lr=2.94e-04
-[ep 2/12 s1] step 690/7752 loss=0.4970 val=0.3202 ptr=0.1767 lr=2.94e-04
-[ep 2/12 s1] step 700/7752 loss=0.5800 val=0.3781 ptr=0.2019 lr=2.94e-04
-[ep 2/12 s1] step 710/7752 loss=0.7539 val=0.4121 ptr=0.3419 lr=2.94e-04
-[ep 2/12 s1] step 720/7752 loss=0.7853 val=0.4473 ptr=0.3379 lr=2.94e-04
-[ep 2/12 s1] step 730/7752 loss=0.7481 val=0.4875 ptr=0.2606 lr=2.94e-04
-[ep 2/12 s1] step 740/7752 loss=0.4685 val=0.3285 ptr=0.1400 lr=2.93e-04
-[ep 2/12 s1] step 750/7752 loss=0.5043 val=0.2932 ptr=0.2111 lr=2.93e-04
-[ep 2/12 s1] step 760/7752 loss=0.7423 val=0.4590 ptr=0.2832 lr=2.93e-04
-[ep 2/12 s1] step 770/7752 loss=0.5262 val=0.3782 ptr=0.1480 lr=2.93e-04
-[ep 2/12 s1] step 780/7752 loss=0.6616 val=0.3743 ptr=0.2872 lr=2.93e-04
-[ep 2/12 s1] step 790/7752 loss=0.4557 val=0.3118 ptr=0.1439 lr=2.92e-04
-[ep 2/12 s1] step 800/7752 loss=0.7103 val=0.4157 ptr=0.2946 lr=2.92e-04
-[ep 2/12 s1] step 810/7752 loss=0.4660 val=0.2843 ptr=0.1816 lr=2.92e-04
-[ep 2/12 s1] step 820/7752 loss=0.7150 val=0.4491 ptr=0.2658 lr=2.92e-04
-[ep 2/12 s1] step 830/7752 loss=0.8312 val=0.4716 ptr=0.3596 lr=2.92e-04
-[ep 2/12 s1] step 840/7752 loss=0.7331 val=0.3821 ptr=0.3510 lr=2.91e-04
-[ep 2/12 s1] step 850/7752 loss=0.7999 val=0.4493 ptr=0.3507 lr=2.91e-04
-[ep 2/12 s1] step 860/7752 loss=0.4980 val=0.3201 ptr=0.1779 lr=2.91e-04
-[ep 2/12 s1] step 870/7752 loss=0.6387 val=0.4385 ptr=0.2002 lr=2.91e-04
-[ep 2/12 s1] step 880/7752 loss=0.5251 val=0.3143 ptr=0.2107 lr=2.91e-04
-[ep 2/12 s1] step 890/7752 loss=0.4293 val=0.2836 ptr=0.1456 lr=2.90e-04
-[ep 2/12 s1] step 900/7752 loss=0.7330 val=0.4336 ptr=0.2993 lr=2.90e-04
-[ep 2/12 s1] step 910/7752 loss=0.9194 val=0.5643 ptr=0.3550 lr=2.90e-04
-[ep 2/12 s1] step 920/7752 loss=0.5671 val=0.3688 ptr=0.1983 lr=2.90e-04
-[ep 2/12 s1] step 930/7752 loss=0.6401 val=0.4022 ptr=0.2378 lr=2.89e-04
-[ep 2/12 s1] step 940/7752 loss=0.7651 val=0.4452 ptr=0.3200 lr=2.89e-04
-[ep 2/12 s1] step 950/7752 loss=0.4470 val=0.2713 ptr=0.1757 lr=2.89e-04
-[ep 2/12 s1] step 960/7752 loss=0.7224 val=0.4092 ptr=0.3132 lr=2.89e-04
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard1
-[cache:train_shard0] total=2583 cached=4 missing=2579 free_disk=345.6GB
-[cache:train_shard0] 1/2579 (4660 tok/s, elapsed=0s, eta=1176s)
-[cache:train_shard0] 50/2579 (5056 tok/s, elapsed=17s, eta=865s)
-[cache:train_shard0] 100/2579 (4947 tok/s, elapsed=39s, eta=968s)
-[cache:train_shard0] 150/2579 (4953 tok/s, elapsed=60s, eta=979s)
-[cache:train_shard0] 200/2579 (4857 tok/s, elapsed=85s, eta=1013s)
-[cache:train_shard0] 250/2579 (4805 tok/s, elapsed=112s, eta=1040s)
-[cache:train_shard0] 300/2579 (4792 tok/s, elapsed=140s, eta=1063s)
-[cache:train_shard0] 350/2579 (4765 tok/s, elapsed=170s, eta=1081s)
-[cache:train_shard0] 400/2579 (4748 tok/s, elapsed=202s, eta=1100s)
-[cache:train_shard0] 450/2579 (4739 tok/s, elapsed=239s, eta=1133s)
-[cache:train_shard0] 500/2579 (4695 tok/s, elapsed=288s, eta=1197s)
-[cache:train_shard0] 550/2579 (4646 tok/s, elapsed=345s, eta=1273s)
-[cache:train_shard0] 600/2579 (4608 tok/s, elapsed=412s, eta=1358s)
-[cache:train_shard0] 650/2579 (4573 tok/s, elapsed=483s, eta=1435s)
-[cache:train_shard0] 700/2579 (4546 tok/s, elapsed=567s, eta=1521s)
-[cache:train_shard0] 750/2579 (4527 tok/s, elapsed=640s, eta=1562s)
-[cache:train_shard0] 800/2579 (4530 tok/s, elapsed=656s, eta=1459s)
-[cache:train_shard0] 850/2579 (4536 tok/s, elapsed=674s, eta=1371s)
-[cache:train_shard0] 900/2579 (4542 tok/s, elapsed=691s, eta=1289s)
-[cache:train_shard0] 950/2579 (4547 tok/s, elapsed=710s, eta=1217s)
-[cache:train_shard0] 1000/2579 (4552 tok/s, elapsed=730s, eta=1153s)
-[cache:train_shard0] 1050/2579 (4557 tok/s, elapsed=751s, eta=1094s)
-[cache:train_shard0] 1100/2579 (4563 tok/s, elapsed=775s, eta=1042s)
-[cache:train_shard0] 1150/2579 (4554 tok/s, elapsed=813s, eta=1011s)
-[cache:train_shard0] 1200/2579 (4540 tok/s, elapsed=851s, eta=978s)
-[cache:train_shard0] 1250/2579 (4527 tok/s, elapsed=889s, eta=946s)
-[cache:train_shard0] 1300/2579 (4518 tok/s, elapsed=920s, eta=905s)
-[cache:train_shard0] 1350/2579 (4512 tok/s, elapsed=946s, eta=861s)
-[cache:train_shard0] 1400/2579 (4509 tok/s, elapsed=975s, eta=821s)
-[cache:train_shard0] 1450/2579 (4506 tok/s, elapsed=999s, eta=778s)
-[cache:train_shard0] 1500/2579 (4502 tok/s, elapsed=1026s, eta=738s)
-[cache:train_shard0] 1550/2579 (4497 tok/s, elapsed=1066s, eta=708s)
-[cache:train_shard0] 1600/2579 (4498 tok/s, elapsed=1090s, eta=667s)
-[cache:train_shard0] 1650/2579 (4496 tok/s, elapsed=1120s, eta=631s)
-[cache:train_shard0] 1700/2579 (4492 tok/s, elapsed=1144s, eta=591s)
-[cache:train_shard0] 1750/2579 (4485 tok/s, elapsed=1185s, eta=562s)
-[cache:train_shard0] 1800/2579 (4480 tok/s, elapsed=1226s, eta=530s)
-[cache:train_shard0] 1850/2579 (4477 tok/s, elapsed=1259s, eta=496s)
-[cache:train_shard0] 1900/2579 (4475 tok/s, elapsed=1295s, eta=463s)
-[cache:train_shard0] 1950/2579 (4473 tok/s, elapsed=1338s, eta=432s)
-[cache:train_shard0] 2000/2579 (4468 tok/s, elapsed=1366s, eta=395s)
-[cache:train_shard0] 2050/2579 (4463 tok/s, elapsed=1385s, eta=357s)
-[cache:train_shard0] 2100/2579 (4464 tok/s, elapsed=1399s, eta=319s)
-[cache:train_shard0] 2150/2579 (4465 tok/s, elapsed=1421s, eta=284s)
-[cache:train_shard0] 2200/2579 (4465 tok/s, elapsed=1450s, eta=250s)
-[cache:train_shard0] 2250/2579 (4468 tok/s, elapsed=1477s, eta=216s)
-[cache:train_shard0] 2300/2579 (4465 tok/s, elapsed=1510s, eta=183s)
-[cache:train_shard0] 2350/2579 (4460 tok/s, elapsed=1523s, eta=148s)
-[cache:train_shard0] 2400/2579 (4459 tok/s, elapsed=1537s, eta=115s)
-[cache:train_shard0] 2450/2579 (4455 tok/s, elapsed=1546s, eta=81s)
-[cache:train_shard0] 2500/2579 (4452 tok/s, elapsed=1566s, eta=49s)
-[cache:train_shard0] 2550/2579 (4452 tok/s, elapsed=1578s, eta=18s)
-[cache:train_shard0] 2579/2579 (4452 tok/s, elapsed=1597s, eta=0s)
-[ep 2/12 s0] step 970/7752 loss=0.5419 val=0.3749 ptr=0.1670 lr=2.89e-04
-[ep 2/12 s0] step 980/7752 loss=0.8959 val=0.5183 ptr=0.3777 lr=2.88e-04
-[ep 2/12 s0] step 990/7752 loss=0.7168 val=0.4198 ptr=0.2970 lr=2.88e-04
-[ep 2/12 s0] step 1000/7752 loss=0.6106 val=0.3939 ptr=0.2167 lr=2.88e-04
-[ep 2/12 s0] step 1010/7752 loss=0.6318 val=0.4103 ptr=0.2215 lr=2.88e-04
-[ep 2/12 s0] step 1020/7752 loss=0.6140 val=0.4322 ptr=0.1818 lr=2.87e-04
-[ep 2/12 s0] step 1030/7752 loss=1.1216 val=0.5681 ptr=0.5535 lr=2.87e-04
-[ep 2/12 s0] step 1040/7752 loss=0.6184 val=0.3585 ptr=0.2598 lr=2.87e-04
-[ep 2/12 s0] step 1050/7752 loss=0.6852 val=0.4317 ptr=0.2535 lr=2.87e-04
-[ep 2/12 s0] step 1060/7752 loss=0.7516 val=0.4259 ptr=0.3257 lr=2.86e-04
-[ep 2/12 s0] step 1070/7752 loss=0.7297 val=0.4088 ptr=0.3209 lr=2.86e-04
-[ep 2/12 s0] step 1080/7752 loss=0.4547 val=0.2715 ptr=0.1833 lr=2.86e-04
-[ep 2/12 s0] step 1090/7752 loss=0.5263 val=0.3196 ptr=0.2067 lr=2.86e-04
-[ep 2/12 s0] step 1100/7752 loss=0.5541 val=0.3476 ptr=0.2065 lr=2.85e-04
-[ep 2/12 s0] step 1110/7752 loss=0.5431 val=0.3328 ptr=0.2104 lr=2.85e-04
-[ep 2/12 s0] step 1120/7752 loss=0.8897 val=0.4717 ptr=0.4180 lr=2.85e-04
-[ep 2/12 s0] step 1130/7752 loss=0.6685 val=0.4680 ptr=0.2005 lr=2.85e-04
-[ep 2/12 s0] step 1140/7752 loss=0.5986 val=0.3936 ptr=0.2050 lr=2.84e-04
-[ep 2/12 s0] step 1150/7752 loss=0.3512 val=0.2722 ptr=0.0790 lr=2.84e-04
-[ep 2/12 s0] step 1160/7752 loss=0.5098 val=0.3656 ptr=0.1442 lr=2.84e-04
-[ep 2/12 s0] step 1170/7752 loss=0.4167 val=0.3079 ptr=0.1088 lr=2.83e-04
-[ep 2/12 s0] step 1180/7752 loss=1.0181 val=0.5770 ptr=0.4411 lr=2.83e-04
-[ep 2/12 s0] step 1190/7752 loss=0.4326 val=0.3067 ptr=0.1260 lr=2.83e-04
-[ep 2/12 s0] step 1200/7752 loss=0.7022 val=0.4284 ptr=0.2738 lr=2.83e-04
-[ep 2/12 s0] step 1210/7752 loss=0.8671 val=0.4492 ptr=0.4179 lr=2.82e-04
-[ep 2/12 s0] step 1220/7752 loss=0.6583 val=0.4337 ptr=0.2246 lr=2.82e-04
-[ep 2/12 s0] step 1230/7752 loss=0.8156 val=0.4482 ptr=0.3674 lr=2.82e-04
-[ep 2/12 s0] step 1240/7752 loss=0.7912 val=0.4714 ptr=0.3199 lr=2.81e-04
-[ep 2/12 s0] step 1250/7752 loss=0.5945 val=0.3852 ptr=0.2092 lr=2.81e-04
-[ep 2/12 s0] step 1260/7752 loss=0.5055 val=0.3151 ptr=0.1904 lr=2.81e-04
-[ep 2/12 s0] step 1270/7752 loss=0.7284 val=0.4197 ptr=0.3087 lr=2.81e-04
-[ep 2/12 s0] step 1280/7752 loss=0.4856 val=0.3196 ptr=0.1659 lr=2.80e-04
-[ep 2/12 s0] step 1290/7752 loss=0.2549 val=0.2056 ptr=0.0492 lr=2.80e-04
-[epoch 2/12] time=2397.3s VAL        n=60101 tpr=0.803 fpr=0.108 prec=0.742 opt=0.637 top4=0.933 orc= 73.1% loss=0.8059
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
+[ep 2/12 s1] step 650/7752 loss=1.0655 pos=0.4514 neg=0.2451 rank=0.3690 lr=2.95e-04
+[ep 2/12 s1] step 660/7752 loss=0.6375 pos=0.2576 neg=0.2273 rank=0.1526 lr=2.95e-04
+[ep 2/12 s1] step 670/7752 loss=1.4131 pos=0.4519 neg=0.3642 rank=0.5970 lr=2.95e-04
+[ep 2/12 s1] step 680/7752 loss=0.7243 pos=0.3318 neg=0.1625 rank=0.2300 lr=2.94e-04
+[ep 2/12 s1] step 690/7752 loss=0.7954 pos=0.2468 neg=0.2810 rank=0.2676 lr=2.94e-04
+[ep 2/12 s1] step 700/7752 loss=0.8296 pos=0.3129 neg=0.2101 rank=0.3066 lr=2.94e-04
+[ep 2/12 s1] step 710/7752 loss=1.1862 pos=0.4313 neg=0.2489 rank=0.5059 lr=2.94e-04
+[ep 2/12 s1] step 720/7752 loss=1.1787 pos=0.3421 neg=0.3661 rank=0.4706 lr=2.94e-04
+[ep 2/12 s1] step 730/7752 loss=1.1394 pos=0.3192 neg=0.3708 rank=0.4494 lr=2.94e-04
+[ep 2/12 s1] step 740/7752 loss=0.6728 pos=0.2630 neg=0.1839 rank=0.2259 lr=2.93e-04
+[ep 2/12 s1] step 750/7752 loss=0.6569 pos=0.2307 neg=0.2319 rank=0.1943 lr=2.93e-04
+[ep 2/12 s1] step 760/7752 loss=0.9708 pos=0.3881 neg=0.2173 rank=0.3654 lr=2.93e-04
+[ep 2/12 s1] step 770/7752 loss=0.6857 pos=0.2199 neg=0.2600 rank=0.2058 lr=2.93e-04
+[ep 2/12 s1] step 780/7752 loss=0.9175 pos=0.3242 neg=0.2509 rank=0.3424 lr=2.93e-04
+[ep 2/12 s1] step 790/7752 loss=0.5357 pos=0.1472 neg=0.2169 rank=0.1716 lr=2.92e-04
+[ep 2/12 s1] step 800/7752 loss=1.0165 pos=0.2770 neg=0.3166 rank=0.4228 lr=2.92e-04
+[ep 2/12 s1] step 810/7752 loss=0.6632 pos=0.2405 neg=0.2193 rank=0.2034 lr=2.92e-04
+[ep 2/12 s1] step 820/7752 loss=0.9972 pos=0.3931 neg=0.2697 rank=0.3344 lr=2.92e-04
+[ep 2/12 s1] step 830/7752 loss=1.1320 pos=0.4395 neg=0.2889 rank=0.4037 lr=2.92e-04
+[ep 2/12 s1] step 840/7752 loss=1.0412 pos=0.3051 neg=0.3273 rank=0.4089 lr=2.91e-04
+[ep 2/12 s1] step 850/7752 loss=1.1369 pos=0.3580 neg=0.3586 rank=0.4203 lr=2.91e-04
+[ep 2/12 s1] step 860/7752 loss=0.6645 pos=0.2292 neg=0.2261 rank=0.2092 lr=2.91e-04
+[ep 2/12 s1] step 870/7752 loss=1.0339 pos=0.4026 neg=0.3096 rank=0.3217 lr=2.91e-04
+[ep 2/12 s1] step 880/7752 loss=0.9094 pos=0.2178 neg=0.2691 rank=0.4225 lr=2.91e-04
+[ep 2/12 s1] step 890/7752 loss=0.6198 pos=0.1800 neg=0.2484 rank=0.1914 lr=2.90e-04
+[ep 2/12 s1] step 900/7752 loss=1.0314 pos=0.4150 neg=0.1832 rank=0.4332 lr=2.90e-04
+[ep 2/12 s1] step 910/7752 loss=1.2559 pos=0.5560 neg=0.2941 rank=0.4058 lr=2.90e-04
+[ep 2/12 s1] step 920/7752 loss=0.7600 pos=0.2957 neg=0.2031 rank=0.2612 lr=2.90e-04
+[ep 2/12 s1] step 930/7752 loss=0.9666 pos=0.3333 neg=0.2645 rank=0.3688 lr=2.89e-04
+[ep 2/12 s1] step 940/7752 loss=0.9645 pos=0.3373 neg=0.2536 rank=0.3736 lr=2.89e-04
+[ep 2/12 s1] step 950/7752 loss=0.5939 pos=0.1926 neg=0.1605 rank=0.2408 lr=2.89e-04
+[ep 2/12 s1] step 960/7752 loss=1.2346 pos=0.3833 neg=0.2955 rank=0.5558 lr=2.89e-04
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
+[ep 2/12 s0] step 970/7752 loss=0.7185 pos=0.2180 neg=0.2608 rank=0.2396 lr=2.89e-04
+[ep 2/12 s0] step 980/7752 loss=1.2270 pos=0.5818 neg=0.2099 rank=0.4353 lr=2.88e-04
+[ep 2/12 s0] step 990/7752 loss=1.0425 pos=0.4513 neg=0.1592 rank=0.4320 lr=2.88e-04
+[ep 2/12 s0] step 1000/7752 loss=0.7895 pos=0.3364 neg=0.1695 rank=0.2836 lr=2.88e-04
+[ep 2/12 s0] step 1010/7752 loss=0.9169 pos=0.3343 neg=0.2336 rank=0.3491 lr=2.88e-04
+[ep 2/12 s0] step 1020/7752 loss=0.8610 pos=0.3452 neg=0.2261 rank=0.2897 lr=2.87e-04
+[ep 2/12 s0] step 1030/7752 loss=1.5905 pos=0.5936 neg=0.3720 rank=0.6249 lr=2.87e-04
+[ep 2/12 s0] step 1040/7752 loss=0.8672 pos=0.2788 neg=0.2624 rank=0.3260 lr=2.87e-04
+[ep 2/12 s0] step 1050/7752 loss=1.0078 pos=0.3916 neg=0.2004 rank=0.4158 lr=2.87e-04
+[ep 2/12 s0] step 1060/7752 loss=1.1241 pos=0.4974 neg=0.2221 rank=0.4046 lr=2.86e-04
+[ep 2/12 s0] step 1070/7752 loss=1.0330 pos=0.3463 neg=0.2897 rank=0.3970 lr=2.86e-04
+[ep 2/12 s0] step 1080/7752 loss=0.5027 pos=0.1764 neg=0.1148 rank=0.2115 lr=2.86e-04
+[ep 2/12 s0] step 1090/7752 loss=0.7815 pos=0.2771 neg=0.2428 rank=0.2616 lr=2.86e-04
+[ep 2/12 s0] step 1100/7752 loss=0.7764 pos=0.2839 neg=0.2252 rank=0.2674 lr=2.85e-04
+[ep 2/12 s0] step 1110/7752 loss=0.8184 pos=0.3029 neg=0.2198 rank=0.2957 lr=2.85e-04
+[ep 2/12 s0] step 1120/7752 loss=1.2664 pos=0.4754 neg=0.2745 rank=0.5166 lr=2.85e-04
+[ep 2/12 s0] step 1130/7752 loss=0.7769 pos=0.3134 neg=0.2095 rank=0.2540 lr=2.85e-04
+[ep 2/12 s0] step 1140/7752 loss=0.8389 pos=0.3435 neg=0.1902 rank=0.3052 lr=2.84e-04
+[ep 2/12 s0] step 1150/7752 loss=0.4982 pos=0.1998 neg=0.1689 rank=0.1295 lr=2.84e-04
+[ep 2/12 s0] step 1160/7752 loss=0.6680 pos=0.2428 neg=0.2112 rank=0.2140 lr=2.84e-04
+[ep 2/12 s0] step 1170/7752 loss=0.6689 pos=0.2009 neg=0.2146 rank=0.2534 lr=2.83e-04
+[ep 2/12 s0] step 1180/7752 loss=1.5193 pos=0.5977 neg=0.3475 rank=0.5741 lr=2.83e-04
+[ep 2/12 s0] step 1190/7752 loss=0.5423 pos=0.2169 neg=0.1664 rank=0.1590 lr=2.83e-04
+[ep 2/12 s0] step 1200/7752 loss=0.9369 pos=0.2978 neg=0.2538 rank=0.3853 lr=2.83e-04
+[ep 2/12 s0] step 1210/7752 loss=1.2085 pos=0.4826 neg=0.2416 rank=0.4843 lr=2.82e-04
+[ep 2/12 s0] step 1220/7752 loss=0.8782 pos=0.3775 neg=0.1600 rank=0.3407 lr=2.82e-04
+[ep 2/12 s0] step 1230/7752 loss=1.2064 pos=0.3918 neg=0.3157 rank=0.4989 lr=2.82e-04
+[ep 2/12 s0] step 1240/7752 loss=1.0608 pos=0.4461 neg=0.2541 rank=0.3606 lr=2.81e-04
+[ep 2/12 s0] step 1250/7752 loss=0.8974 pos=0.3571 neg=0.1887 rank=0.3516 lr=2.81e-04
+[ep 2/12 s0] step 1260/7752 loss=0.8114 pos=0.2617 neg=0.2098 rank=0.3398 lr=2.81e-04
+[ep 2/12 s0] step 1270/7752 loss=1.0935 pos=0.3806 neg=0.3134 rank=0.3995 lr=2.81e-04
+[ep 2/12 s0] step 1280/7752 loss=0.6267 pos=0.2534 neg=0.1551 rank=0.2181 lr=2.80e-04
+[ep 2/12 s0] step 1290/7752 loss=0.3165 pos=0.1173 neg=0.0686 rank=0.1306 lr=2.80e-04
+[epoch 2/12] time=4943.1s VAL        n=60101 tpr=0.614 fpr=0.038 prec=0.861 opt=0.523 top4=0.930 orc= 64.8% loss=1.1330
 saved /root/autodl-tmp/evolution-infer/checkpoints/l_locator.pt
-[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=74.4GB
-[ep 3/12 s0] step 1300/7752 loss=0.7643 val=0.4245 ptr=0.3399 lr=2.80e-04
-[ep 3/12 s0] step 1310/7752 loss=0.5787 val=0.4057 ptr=0.1730 lr=2.79e-04
-[ep 3/12 s0] step 1320/7752 loss=0.3547 val=0.2776 ptr=0.0770 lr=2.79e-04
-[ep 3/12 s0] step 1330/7752 loss=0.2529 val=0.1667 ptr=0.0862 lr=2.79e-04
-[ep 3/12 s0] step 1340/7752 loss=0.3842 val=0.2721 ptr=0.1121 lr=2.78e-04
-[ep 3/12 s0] step 1350/7752 loss=0.3473 val=0.2475 ptr=0.0998 lr=2.78e-04
-[ep 3/12 s0] step 1360/7752 loss=0.7478 val=0.4125 ptr=0.3353 lr=2.78e-04
-[ep 3/12 s0] step 1370/7752 loss=0.3091 val=0.2471 ptr=0.0620 lr=2.78e-04
-[ep 3/12 s0] step 1380/7752 loss=0.4382 val=0.3092 ptr=0.1290 lr=2.77e-04
-[ep 3/12 s0] step 1390/7752 loss=0.5049 val=0.3669 ptr=0.1381 lr=2.77e-04
-[ep 3/12 s0] step 1400/7752 loss=0.3221 val=0.2433 ptr=0.0787 lr=2.77e-04
-[ep 3/12 s0] step 1410/7752 loss=0.4054 val=0.2721 ptr=0.1332 lr=2.76e-04
-[ep 3/12 s0] step 1420/7752 loss=0.5484 val=0.3357 ptr=0.2128 lr=2.76e-04
-[ep 3/12 s0] step 1430/7752 loss=0.3985 val=0.2981 ptr=0.1005 lr=2.76e-04
-[ep 3/12 s0] step 1440/7752 loss=0.4766 val=0.2806 ptr=0.1960 lr=2.75e-04
-[ep 3/12 s0] step 1450/7752 loss=0.5514 val=0.3621 ptr=0.1893 lr=2.75e-04
-[ep 3/12 s0] step 1460/7752 loss=0.4662 val=0.3454 ptr=0.1207 lr=2.75e-04
-[ep 3/12 s0] step 1470/7752 loss=0.4211 val=0.2809 ptr=0.1403 lr=2.74e-04
-[ep 3/12 s0] step 1480/7752 loss=0.6247 val=0.3881 ptr=0.2366 lr=2.74e-04
-[ep 3/12 s0] step 1490/7752 loss=0.3617 val=0.2300 ptr=0.1316 lr=2.74e-04
-[ep 3/12 s0] step 1500/7752 loss=0.2082 val=0.1594 ptr=0.0488 lr=2.73e-04
-[ep 3/12 s0] step 1510/7752 loss=0.5384 val=0.3266 ptr=0.2118 lr=2.73e-04
-[ep 3/12 s0] step 1520/7752 loss=0.2691 val=0.1811 ptr=0.0880 lr=2.72e-04
-[ep 3/12 s0] step 1530/7752 loss=0.4741 val=0.3169 ptr=0.1572 lr=2.72e-04
-[ep 3/12 s0] step 1540/7752 loss=0.7779 val=0.4556 ptr=0.3223 lr=2.72e-04
-[ep 3/12 s0] step 1550/7752 loss=0.3314 val=0.2452 ptr=0.0863 lr=2.71e-04
-[ep 3/12 s0] step 1560/7752 loss=0.7096 val=0.3676 ptr=0.3420 lr=2.71e-04
-[ep 3/12 s0] step 1570/7752 loss=0.6147 val=0.4252 ptr=0.1895 lr=2.71e-04
-[ep 3/12 s0] step 1580/7752 loss=0.5831 val=0.3846 ptr=0.1985 lr=2.70e-04
-[ep 3/12 s0] step 1590/7752 loss=0.6705 val=0.4023 ptr=0.2681 lr=2.70e-04
-[ep 3/12 s0] step 1600/7752 loss=0.4476 val=0.3200 ptr=0.1276 lr=2.70e-04
-[ep 3/12 s0] step 1610/7752 loss=0.6561 val=0.3752 ptr=0.2809 lr=2.69e-04
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard0
-[cache:train_shard1] total=2581 cached=3 missing=2578 free_disk=345.6GB
-[cache:train_shard1] 1/2578 (4617 tok/s, elapsed=1s, eta=1334s)
-[cache:train_shard1] 50/2578 (4835 tok/s, elapsed=23s, eta=1175s)
-[cache:train_shard1] 100/2578 (4830 tok/s, elapsed=44s, eta=1101s)
-[cache:train_shard1] 150/2578 (4864 tok/s, elapsed=66s, eta=1070s)
-[cache:train_shard1] 200/2578 (4800 tok/s, elapsed=93s, eta=1104s)
-[cache:train_shard1] 250/2578 (4752 tok/s, elapsed=119s, eta=1113s)
-[cache:train_shard1] 300/2578 (4737 tok/s, elapsed=145s, eta=1103s)
-[cache:train_shard1] 350/2578 (4734 tok/s, elapsed=174s, eta=1106s)
-[cache:train_shard1] 400/2578 (4725 tok/s, elapsed=208s, eta=1130s)
-[cache:train_shard1] 450/2578 (4710 tok/s, elapsed=245s, eta=1158s)
-[cache:train_shard1] 500/2578 (4667 tok/s, elapsed=294s, eta=1222s)
-[cache:train_shard1] 550/2578 (4618 tok/s, elapsed=350s, eta=1291s)
-[cache:train_shard1] 600/2578 (4572 tok/s, elapsed=414s, eta=1366s)
-[cache:train_shard1] 650/2578 (4543 tok/s, elapsed=488s, eta=1449s)
-[cache:train_shard1] 700/2578 (4507 tok/s, elapsed=571s, eta=1531s)
-[cache:train_shard1] 750/2578 (4500 tok/s, elapsed=642s, eta=1565s)
-[cache:train_shard1] 800/2578 (4485 tok/s, elapsed=661s, eta=1468s)
-[cache:train_shard1] 850/2578 (4490 tok/s, elapsed=678s, eta=1378s)
-[cache:train_shard1] 900/2578 (4492 tok/s, elapsed=697s, eta=1300s)
-[cache:train_shard1] 950/2578 (4495 tok/s, elapsed=717s, eta=1228s)
-[cache:train_shard1] 1000/2578 (4501 tok/s, elapsed=737s, eta=1162s)
-[cache:train_shard1] 1050/2578 (4507 tok/s, elapsed=759s, eta=1105s)
-[cache:train_shard1] 1100/2578 (4508 tok/s, elapsed=785s, eta=1054s)
-[cache:train_shard1] 1150/2578 (4506 tok/s, elapsed=804s, eta=998s)
-[cache:train_shard1] 1200/2578 (4496 tok/s, elapsed=853s, eta=980s)
-[cache:train_shard1] 1250/2578 (4484 tok/s, elapsed=883s, eta=938s)
-[cache:train_shard1] 1300/2578 (4480 tok/s, elapsed=908s, eta=893s)
-[cache:train_shard1] 1350/2578 (4474 tok/s, elapsed=938s, eta=853s)
-[cache:train_shard1] 1400/2578 (4472 tok/s, elapsed=971s, eta=817s)
-[cache:train_shard1] 1450/2578 (4473 tok/s, elapsed=1003s, eta=781s)
-[cache:train_shard1] 1500/2578 (4469 tok/s, elapsed=1029s, eta=740s)
-[cache:train_shard1] 1550/2578 (4465 tok/s, elapsed=1066s, eta=707s)
-[cache:train_shard1] 1600/2578 (4464 tok/s, elapsed=1097s, eta=671s)
-[cache:train_shard1] 1650/2578 (4461 tok/s, elapsed=1129s, eta=635s)
-[cache:train_shard1] 1700/2578 (4461 tok/s, elapsed=1151s, eta=595s)
-[cache:train_shard1] 1750/2578 (4456 tok/s, elapsed=1192s, eta=564s)
-[cache:train_shard1] 1800/2578 (4454 tok/s, elapsed=1232s, eta=533s)
-[cache:train_shard1] 1850/2578 (4453 tok/s, elapsed=1265s, eta=498s)
-[cache:train_shard1] 1900/2578 (4451 tok/s, elapsed=1300s, eta=464s)
-[cache:train_shard1] 1950/2578 (4449 tok/s, elapsed=1343s, eta=433s)
-[cache:train_shard1] 2000/2578 (4440 tok/s, elapsed=1372s, eta=397s)
-[cache:train_shard1] 2050/2578 (4435 tok/s, elapsed=1382s, eta=356s)
-[cache:train_shard1] 2100/2578 (4436 tok/s, elapsed=1396s, eta=318s)
-[cache:train_shard1] 2150/2578 (4431 tok/s, elapsed=1413s, eta=281s)
-[cache:train_shard1] 2200/2578 (4430 tok/s, elapsed=1443s, eta=248s)
-[cache:train_shard1] 2250/2578 (4433 tok/s, elapsed=1471s, eta=214s)
-[cache:train_shard1] 2300/2578 (4431 tok/s, elapsed=1503s, eta=182s)
-[cache:train_shard1] 2350/2578 (4429 tok/s, elapsed=1521s, eta=148s)
-[cache:train_shard1] 2400/2578 (4426 tok/s, elapsed=1545s, eta=115s)
-[cache:train_shard1] 2450/2578 (4425 tok/s, elapsed=1555s, eta=81s)
-[cache:train_shard1] 2500/2578 (4427 tok/s, elapsed=1579s, eta=49s)
-[cache:train_shard1] 2550/2578 (4426 tok/s, elapsed=1594s, eta=17s)
-[cache:train_shard1] 2578/2578 (4426 tok/s, elapsed=1613s, eta=0s)
-[ep 3/12 s1] step 1620/7752 loss=0.5313 val=0.3605 ptr=0.1708 lr=2.69e-04
-[ep 3/12 s1] step 1630/7752 loss=0.4795 val=0.2985 ptr=0.1810 lr=2.68e-04
-[ep 3/12 s1] step 1640/7752 loss=0.7812 val=0.4893 ptr=0.2919 lr=2.68e-04
-[ep 3/12 s1] step 1650/7752 loss=0.6234 val=0.3656 ptr=0.2578 lr=2.68e-04
-[ep 3/12 s1] step 1660/7752 loss=0.7565 val=0.4520 ptr=0.3045 lr=2.67e-04
-[ep 3/12 s1] step 1670/7752 loss=0.1877 val=0.1522 ptr=0.0356 lr=2.67e-04
-[ep 3/12 s1] step 1680/7752 loss=0.3972 val=0.2960 ptr=0.1012 lr=2.67e-04
-[ep 3/12 s1] step 1690/7752 loss=0.4164 val=0.2549 ptr=0.1615 lr=2.66e-04
-[ep 3/12 s1] step 1700/7752 loss=0.7004 val=0.3857 ptr=0.3147 lr=2.66e-04
-[ep 3/12 s1] step 1710/7752 loss=0.3723 val=0.2671 ptr=0.1052 lr=2.65e-04
-[ep 3/12 s1] step 1720/7752 loss=0.5788 val=0.3545 ptr=0.2243 lr=2.65e-04
-[ep 3/12 s1] step 1730/7752 loss=0.5268 val=0.3406 ptr=0.1862 lr=2.65e-04
-[ep 3/12 s1] step 1740/7752 loss=0.7858 val=0.4827 ptr=0.3031 lr=2.64e-04
-[ep 3/12 s1] step 1750/7752 loss=0.8682 val=0.4846 ptr=0.3836 lr=2.64e-04
-[ep 3/12 s1] step 1760/7752 loss=0.8752 val=0.4961 ptr=0.3791 lr=2.63e-04
-[ep 3/12 s1] step 1770/7752 loss=0.3179 val=0.2216 ptr=0.0964 lr=2.63e-04
-[ep 3/12 s1] step 1780/7752 loss=0.3854 val=0.2809 ptr=0.1045 lr=2.63e-04
-[ep 3/12 s1] step 1790/7752 loss=0.4219 val=0.2971 ptr=0.1248 lr=2.62e-04
-[ep 3/12 s1] step 1800/7752 loss=0.1992 val=0.1591 ptr=0.0401 lr=2.62e-04
-[ep 3/12 s1] step 1810/7752 loss=0.5469 val=0.3754 ptr=0.1715 lr=2.61e-04
-[ep 3/12 s1] step 1820/7752 loss=0.6398 val=0.4133 ptr=0.2264 lr=2.61e-04
-[ep 3/12 s1] step 1830/7752 loss=0.3887 val=0.2616 ptr=0.1271 lr=2.61e-04
-[ep 3/12 s1] step 1840/7752 loss=0.3540 val=0.2519 ptr=0.1021 lr=2.60e-04
-[ep 3/12 s1] step 1850/7752 loss=0.5865 val=0.3673 ptr=0.2193 lr=2.60e-04
-[ep 3/12 s1] step 1860/7752 loss=0.4741 val=0.2884 ptr=0.1857 lr=2.59e-04
-[ep 3/12 s1] step 1870/7752 loss=0.4618 val=0.3301 ptr=0.1316 lr=2.59e-04
-[ep 3/12 s1] step 1880/7752 loss=0.5492 val=0.3640 ptr=0.1851 lr=2.59e-04
-[ep 3/12 s1] step 1890/7752 loss=0.3770 val=0.2446 ptr=0.1324 lr=2.58e-04
-[ep 3/12 s1] step 1900/7752 loss=0.3086 val=0.2066 ptr=0.1020 lr=2.58e-04
-[ep 3/12 s1] step 1910/7752 loss=0.4738 val=0.3310 ptr=0.1429 lr=2.57e-04
-[ep 3/12 s1] step 1920/7752 loss=0.6355 val=0.3542 ptr=0.2814 lr=2.57e-04
-[ep 3/12 s1] step 1930/7752 loss=0.4432 val=0.3166 ptr=0.1267 lr=2.56e-04
-[epoch 3/12] time=2439.1s VAL        n=60101 tpr=0.805 fpr=0.109 prec=0.748 opt=0.650 top4=0.937 orc= 73.9% loss=0.8361
-[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=73.3GB
-[ep 4/12 s1] step 1940/7752 loss=0.4729 val=0.3155 ptr=0.1574 lr=2.56e-04
-[ep 4/12 s1] step 1950/7752 loss=0.7423 val=0.4339 ptr=0.3084 lr=2.56e-04
-[ep 4/12 s1] step 1960/7752 loss=0.5662 val=0.3460 ptr=0.2201 lr=2.55e-04
-[ep 4/12 s1] step 1970/7752 loss=0.4198 val=0.3160 ptr=0.1038 lr=2.55e-04
-[ep 4/12 s1] step 1980/7752 loss=0.1993 val=0.1505 ptr=0.0488 lr=2.54e-04
-[ep 4/12 s1] step 1990/7752 loss=0.2623 val=0.1898 ptr=0.0725 lr=2.54e-04
-[ep 4/12 s1] step 2000/7752 loss=0.5274 val=0.3276 ptr=0.1998 lr=2.53e-04
-[ep 4/12 s1] step 2010/7752 loss=0.4488 val=0.3008 ptr=0.1480 lr=2.53e-04
-[ep 4/12 s1] step 2020/7752 loss=0.4830 val=0.3549 ptr=0.1281 lr=2.53e-04
-[ep 4/12 s1] step 2030/7752 loss=0.1339 val=0.0987 ptr=0.0351 lr=2.52e-04
-[ep 4/12 s1] step 2040/7752 loss=0.5189 val=0.3499 ptr=0.1690 lr=2.52e-04
-[ep 4/12 s1] step 2050/7752 loss=0.3226 val=0.2314 ptr=0.0912 lr=2.51e-04
-[ep 4/12 s1] step 2060/7752 loss=0.6192 val=0.4141 ptr=0.2051 lr=2.51e-04
-[ep 4/12 s1] step 2070/7752 loss=0.2421 val=0.1933 ptr=0.0488 lr=2.50e-04
-[ep 4/12 s1] step 2080/7752 loss=0.3176 val=0.2338 ptr=0.0838 lr=2.50e-04
-[ep 4/12 s1] step 2090/7752 loss=0.3321 val=0.2421 ptr=0.0901 lr=2.49e-04
-[ep 4/12 s1] step 2100/7752 loss=0.7170 val=0.4184 ptr=0.2986 lr=2.49e-04
-[ep 4/12 s1] step 2110/7752 loss=0.2811 val=0.2318 ptr=0.0493 lr=2.48e-04
-[ep 4/12 s1] step 2120/7752 loss=0.2475 val=0.1920 ptr=0.0555 lr=2.48e-04
-[ep 4/12 s1] step 2130/7752 loss=0.5523 val=0.3627 ptr=0.1896 lr=2.48e-04
-[ep 4/12 s1] step 2140/7752 loss=0.4588 val=0.3044 ptr=0.1545 lr=2.47e-04
-[ep 4/12 s1] step 2150/7752 loss=0.2934 val=0.2137 ptr=0.0797 lr=2.47e-04
-[ep 4/12 s1] step 2160/7752 loss=0.2488 val=0.1871 ptr=0.0617 lr=2.46e-04
-[ep 4/12 s1] step 2170/7752 loss=0.2980 val=0.2186 ptr=0.0794 lr=2.46e-04
-[ep 4/12 s1] step 2180/7752 loss=0.3936 val=0.2639 ptr=0.1297 lr=2.45e-04
-[ep 4/12 s1] step 2190/7752 loss=0.3408 val=0.2245 ptr=0.1163 lr=2.45e-04
-[ep 4/12 s1] step 2200/7752 loss=0.8179 val=0.4805 ptr=0.3374 lr=2.44e-04
-[ep 4/12 s1] step 2210/7752 loss=0.5951 val=0.3461 ptr=0.2490 lr=2.44e-04
-[ep 4/12 s1] step 2220/7752 loss=0.3916 val=0.2524 ptr=0.1391 lr=2.43e-04
-[ep 4/12 s1] step 2230/7752 loss=0.3058 val=0.2304 ptr=0.0754 lr=2.43e-04
-[ep 4/12 s1] step 2240/7752 loss=0.4873 val=0.3063 ptr=0.1811 lr=2.42e-04
-[ep 4/12 s1] step 2250/7752 loss=0.5018 val=0.3295 ptr=0.1723 lr=2.42e-04
-[ep 4/12 s1] step 2260/7752 loss=0.2067 val=0.1622 ptr=0.0445 lr=2.41e-04
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard1
-[cache:train_shard0] total=2583 cached=4 missing=2579 free_disk=345.6GB
-[cache:train_shard0] 1/2579 (4518 tok/s, elapsed=0s, eta=1213s)
-[cache:train_shard0] 50/2579 (4833 tok/s, elapsed=18s, eta=905s)
-[cache:train_shard0] 100/2579 (4842 tok/s, elapsed=40s, eta=989s)
-[cache:train_shard0] 150/2579 (4873 tok/s, elapsed=61s, eta=995s)
-[cache:train_shard0] 200/2579 (4891 tok/s, elapsed=85s, eta=1006s)
-[cache:train_shard0] 250/2579 (4920 tok/s, elapsed=109s, eta=1015s)
-[cache:train_shard0] 300/2579 (4926 tok/s, elapsed=136s, eta=1034s)
-[cache:train_shard0] 350/2579 (4895 tok/s, elapsed=165s, eta=1052s)
-[cache:train_shard0] 400/2579 (4920 tok/s, elapsed=195s, eta=1061s)
-[cache:train_shard0] 450/2579 (4902 tok/s, elapsed=231s, eta=1095s)
-[cache:train_shard0] 500/2579 (4849 tok/s, elapsed=279s, eta=1159s)
-[cache:train_shard0] 550/2579 (4799 tok/s, elapsed=334s, eta=1232s)
-[cache:train_shard0] 600/2579 (4729 tok/s, elapsed=401s, eta=1323s)
-[cache:train_shard0] 650/2579 (4684 tok/s, elapsed=472s, eta=1401s)
-[cache:train_shard0] 700/2579 (4638 tok/s, elapsed=555s, eta=1491s)
-[cache:train_shard0] 750/2579 (4608 tok/s, elapsed=629s, eta=1534s)
-[cache:train_shard0] 800/2579 (4611 tok/s, elapsed=645s, eta=1434s)
-[cache:train_shard0] 850/2579 (4617 tok/s, elapsed=662s, eta=1346s)
-[cache:train_shard0] 900/2579 (4622 tok/s, elapsed=679s, eta=1266s)
-[cache:train_shard0] 950/2579 (4628 tok/s, elapsed=697s, eta=1196s)
-[cache:train_shard0] 1000/2579 (4633 tok/s, elapsed=717s, eta=1132s)
-[cache:train_shard0] 1050/2579 (4640 tok/s, elapsed=738s, eta=1074s)
-[cache:train_shard0] 1100/2579 (4643 tok/s, elapsed=762s, eta=1024s)
-[cache:train_shard0] 1150/2579 (4635 tok/s, elapsed=799s, eta=993s)
-[cache:train_shard0] 1200/2579 (4619 tok/s, elapsed=837s, eta=961s)
-[cache:train_shard0] 1250/2579 (4608 tok/s, elapsed=874s, eta=929s)
-[cache:train_shard0] 1300/2579 (4603 tok/s, elapsed=903s, eta=888s)
-[cache:train_shard0] 1350/2579 (4597 tok/s, elapsed=928s, eta=845s)
-[cache:train_shard0] 1400/2579 (4590 tok/s, elapsed=957s, eta=806s)
-[cache:train_shard0] 1450/2579 (4581 tok/s, elapsed=982s, eta=765s)
-[cache:train_shard0] 1500/2579 (4579 tok/s, elapsed=1008s, eta=725s)
-[cache:train_shard0] 1550/2579 (4573 tok/s, elapsed=1048s, eta=696s)
-[cache:train_shard0] 1600/2579 (4569 tok/s, elapsed=1073s, eta=657s)
-[cache:train_shard0] 1650/2579 (4567 tok/s, elapsed=1102s, eta=621s)
-[cache:train_shard0] 1700/2579 (4567 tok/s, elapsed=1125s, eta=582s)
-[cache:train_shard0] 1750/2579 (4562 tok/s, elapsed=1165s, eta=552s)
-[cache:train_shard0] 1800/2579 (4559 tok/s, elapsed=1205s, eta=521s)
-[cache:train_shard0] 1850/2579 (4554 tok/s, elapsed=1238s, eta=488s)
-[cache:train_shard0] 1900/2579 (4550 tok/s, elapsed=1274s, eta=455s)
-[cache:train_shard0] 1950/2579 (4548 tok/s, elapsed=1316s, eta=424s)
-[cache:train_shard0] 2000/2579 (4540 tok/s, elapsed=1344s, eta=389s)
-[cache:train_shard0] 2050/2579 (4539 tok/s, elapsed=1362s, eta=351s)
-[cache:train_shard0] 2100/2579 (4540 tok/s, elapsed=1376s, eta=314s)
-[cache:train_shard0] 2150/2579 (4539 tok/s, elapsed=1398s, eta=279s)
-[cache:train_shard0] 2200/2579 (4540 tok/s, elapsed=1426s, eta=246s)
-[cache:train_shard0] 2250/2579 (4540 tok/s, elapsed=1454s, eta=213s)
-[cache:train_shard0] 2300/2579 (4539 tok/s, elapsed=1485s, eta=180s)
-[cache:train_shard0] 2350/2579 (4539 tok/s, elapsed=1496s, eta=146s)
-[cache:train_shard0] 2400/2579 (4539 tok/s, elapsed=1510s, eta=113s)
-[cache:train_shard0] 2450/2579 (4539 tok/s, elapsed=1518s, eta=80s)
-[cache:train_shard0] 2500/2579 (4539 tok/s, elapsed=1536s, eta=49s)
-[cache:train_shard0] 2550/2579 (4539 tok/s, elapsed=1548s, eta=18s)
-[cache:train_shard0] 2579/2579 (4538 tok/s, elapsed=1567s, eta=0s)
-[ep 4/12 s0] step 2270/7752 loss=0.5596 val=0.3544 ptr=0.2052 lr=2.41e-04
-[ep 4/12 s0] step 2280/7752 loss=0.4906 val=0.3059 ptr=0.1847 lr=2.40e-04
-[ep 4/12 s0] step 2290/7752 loss=0.3935 val=0.2407 ptr=0.1528 lr=2.40e-04
-[ep 4/12 s0] step 2300/7752 loss=0.4567 val=0.2639 ptr=0.1928 lr=2.39e-04
-[ep 4/12 s0] step 2310/7752 loss=0.4186 val=0.2891 ptr=0.1295 lr=2.39e-04
-[ep 4/12 s0] step 2320/7752 loss=0.6224 val=0.4085 ptr=0.2139 lr=2.38e-04
-[ep 4/12 s0] step 2330/7752 loss=0.2691 val=0.1919 ptr=0.0772 lr=2.38e-04
-[ep 4/12 s0] step 2340/7752 loss=0.3504 val=0.2498 ptr=0.1005 lr=2.38e-04
-[ep 4/12 s0] step 2350/7752 loss=0.5683 val=0.3429 ptr=0.2255 lr=2.37e-04
-[ep 4/12 s0] step 2360/7752 loss=0.3811 val=0.2689 ptr=0.1122 lr=2.37e-04
-[ep 4/12 s0] step 2370/7752 loss=0.3842 val=0.2555 ptr=0.1287 lr=2.36e-04
-[ep 4/12 s0] step 2380/7752 loss=0.8270 val=0.4076 ptr=0.4194 lr=2.36e-04
-[ep 4/12 s0] step 2390/7752 loss=0.4881 val=0.3321 ptr=0.1560 lr=2.35e-04
-[ep 4/12 s0] step 2400/7752 loss=0.4084 val=0.2314 ptr=0.1770 lr=2.35e-04
-[ep 4/12 s0] step 2410/7752 loss=0.4019 val=0.3013 ptr=0.1006 lr=2.34e-04
-[ep 4/12 s0] step 2420/7752 loss=0.1621 val=0.1479 ptr=0.0142 lr=2.34e-04
-[ep 4/12 s0] step 2430/7752 loss=0.4472 val=0.2946 ptr=0.1526 lr=2.33e-04
-[ep 4/12 s0] step 2440/7752 loss=0.1677 val=0.1385 ptr=0.0292 lr=2.32e-04
-[ep 4/12 s0] step 2450/7752 loss=0.5749 val=0.3650 ptr=0.2099 lr=2.32e-04
-[ep 4/12 s0] step 2460/7752 loss=0.4870 val=0.2663 ptr=0.2207 lr=2.31e-04
-[ep 4/12 s0] step 2470/7752 loss=0.3063 val=0.2155 ptr=0.0908 lr=2.31e-04
-[ep 4/12 s0] step 2480/7752 loss=0.3289 val=0.2011 ptr=0.1278 lr=2.30e-04
-[ep 4/12 s0] step 2490/7752 loss=0.5191 val=0.3347 ptr=0.1845 lr=2.30e-04
-[ep 4/12 s0] step 2500/7752 loss=0.2983 val=0.2008 ptr=0.0975 lr=2.29e-04
-[ep 4/12 s0] step 2510/7752 loss=0.6457 val=0.3630 ptr=0.2827 lr=2.29e-04
-[ep 4/12 s0] step 2520/7752 loss=0.2213 val=0.1551 ptr=0.0662 lr=2.28e-04
-[ep 4/12 s0] step 2530/7752 loss=0.4708 val=0.3254 ptr=0.1454 lr=2.28e-04
-[ep 4/12 s0] step 2540/7752 loss=0.5281 val=0.3424 ptr=0.1857 lr=2.27e-04
-[ep 4/12 s0] step 2550/7752 loss=0.5012 val=0.3232 ptr=0.1780 lr=2.27e-04
-[ep 4/12 s0] step 2560/7752 loss=0.8641 val=0.4984 ptr=0.3657 lr=2.26e-04
-[ep 4/12 s0] step 2570/7752 loss=0.3174 val=0.2165 ptr=0.1008 lr=2.26e-04
-[ep 4/12 s0] step 2580/7752 loss=0.4254 val=0.2773 ptr=0.1480 lr=2.25e-04
-[epoch 4/12] time=2411.2s VAL        n=60101 tpr=0.823 fpr=0.108 prec=0.764 opt=0.675 top4=0.940 orc= 76.2% loss=0.8491
-[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=74.4GB
-[ep 5/12 s0] step 2590/7752 loss=0.1798 val=0.1560 ptr=0.0239 lr=2.25e-04
-[ep 5/12 s0] step 2600/7752 loss=0.4049 val=0.2679 ptr=0.1370 lr=2.24e-04
-[ep 5/12 s0] step 2610/7752 loss=0.3997 val=0.2728 ptr=0.1269 lr=2.24e-04
-[ep 5/12 s0] step 2620/7752 loss=0.4922 val=0.3031 ptr=0.1891 lr=2.23e-04
-[ep 5/12 s0] step 2630/7752 loss=0.4697 val=0.2919 ptr=0.1778 lr=2.23e-04
-[ep 5/12 s0] step 2640/7752 loss=0.0908 val=0.0712 ptr=0.0196 lr=2.22e-04
-[ep 5/12 s0] step 2650/7752 loss=0.3140 val=0.2265 ptr=0.0875 lr=2.22e-04
-[ep 5/12 s0] step 2660/7752 loss=0.2848 val=0.2003 ptr=0.0845 lr=2.21e-04
-[ep 5/12 s0] step 2670/7752 loss=0.3518 val=0.2562 ptr=0.0956 lr=2.20e-04
-[ep 5/12 s0] step 2680/7752 loss=0.5984 val=0.4030 ptr=0.1954 lr=2.20e-04
-[ep 5/12 s0] step 2690/7752 loss=0.7679 val=0.4174 ptr=0.3505 lr=2.19e-04
-[ep 5/12 s0] step 2700/7752 loss=0.1410 val=0.1294 ptr=0.0115 lr=2.19e-04
-[ep 5/12 s0] step 2710/7752 loss=0.3488 val=0.2254 ptr=0.1234 lr=2.18e-04
-[ep 5/12 s0] step 2720/7752 loss=0.2673 val=0.1799 ptr=0.0874 lr=2.18e-04
-[ep 5/12 s0] step 2730/7752 loss=0.3301 val=0.2109 ptr=0.1191 lr=2.17e-04
-[ep 5/12 s0] step 2740/7752 loss=0.1971 val=0.1520 ptr=0.0451 lr=2.17e-04
-[ep 5/12 s0] step 2750/7752 loss=1.0395 val=0.5218 ptr=0.5178 lr=2.16e-04
-[ep 5/12 s0] step 2760/7752 loss=0.2827 val=0.1958 ptr=0.0868 lr=2.16e-04
-[ep 5/12 s0] step 2770/7752 loss=0.3644 val=0.2385 ptr=0.1260 lr=2.15e-04
-[ep 5/12 s0] step 2780/7752 loss=0.4168 val=0.2476 ptr=0.1692 lr=2.15e-04
-[ep 5/12 s0] step 2790/7752 loss=0.2724 val=0.1812 ptr=0.0911 lr=2.14e-04
-[ep 5/12 s0] step 2800/7752 loss=0.2203 val=0.1790 ptr=0.0413 lr=2.13e-04
-[ep 5/12 s0] step 2810/7752 loss=0.3906 val=0.2775 ptr=0.1131 lr=2.13e-04
-[ep 5/12 s0] step 2820/7752 loss=0.2302 val=0.1537 ptr=0.0765 lr=2.12e-04
-[ep 5/12 s0] step 2830/7752 loss=0.1300 val=0.1068 ptr=0.0232 lr=2.12e-04
-[ep 5/12 s0] step 2840/7752 loss=0.2453 val=0.2058 ptr=0.0395 lr=2.11e-04
-[ep 5/12 s0] step 2850/7752 loss=0.3412 val=0.2536 ptr=0.0876 lr=2.11e-04
-[ep 5/12 s0] step 2860/7752 loss=0.3235 val=0.2362 ptr=0.0873 lr=2.10e-04
-[ep 5/12 s0] step 2870/7752 loss=0.2668 val=0.2174 ptr=0.0493 lr=2.10e-04
-[ep 5/12 s0] step 2880/7752 loss=0.3851 val=0.2641 ptr=0.1210 lr=2.09e-04
-[ep 5/12 s0] step 2890/7752 loss=0.2195 val=0.1774 ptr=0.0421 lr=2.08e-04
-[ep 5/12 s0] step 2900/7752 loss=0.2723 val=0.2105 ptr=0.0618 lr=2.08e-04
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard0
-[cache:train_shard1] total=2581 cached=3 missing=2578 free_disk=345.6GB
-[cache:train_shard1] 1/2578 (4986 tok/s, elapsed=0s, eta=1235s)
-[cache:train_shard1] 50/2578 (4953 tok/s, elapsed=23s, eta=1147s)
-[cache:train_shard1] 100/2578 (4968 tok/s, elapsed=43s, eta=1071s)
-[cache:train_shard1] 150/2578 (4939 tok/s, elapsed=65s, eta=1054s)
-[cache:train_shard1] 200/2578 (4957 tok/s, elapsed=90s, eta=1070s)
-[cache:train_shard1] 250/2578 (4892 tok/s, elapsed=116s, eta=1081s)
-[cache:train_shard1] 300/2578 (4873 tok/s, elapsed=141s, eta=1072s)
-[cache:train_shard1] 350/2578 (4894 tok/s, elapsed=168s, eta=1070s)
-[cache:train_shard1] 400/2578 (4906 tok/s, elapsed=200s, eta=1088s)
-[cache:train_shard1] 450/2578 (4877 tok/s, elapsed=236s, eta=1118s)
-[cache:train_shard1] 500/2578 (4795 tok/s, elapsed=286s, eta=1189s)
-[cache:train_shard1] 550/2578 (4731 tok/s, elapsed=342s, eta=1260s)
-[cache:train_shard1] 600/2578 (4686 tok/s, elapsed=404s, eta=1333s)
-[cache:train_shard1] 650/2578 (4637 tok/s, elapsed=478s, eta=1419s)
-[cache:train_shard1] 700/2578 (4607 tok/s, elapsed=558s, eta=1497s)
-[cache:train_shard1] 750/2578 (4606 tok/s, elapsed=627s, eta=1529s)
-[cache:train_shard1] 800/2578 (4614 tok/s, elapsed=642s, eta=1428s)
-[cache:train_shard1] 850/2578 (4622 tok/s, elapsed=659s, eta=1339s)
-[cache:train_shard1] 900/2578 (4631 tok/s, elapsed=676s, eta=1261s)
-[cache:train_shard1] 950/2578 (4639 tok/s, elapsed=694s, eta=1190s)
-[cache:train_shard1] 1000/2578 (4648 tok/s, elapsed=713s, eta=1126s)
-[cache:train_shard1] 1050/2578 (4657 tok/s, elapsed=735s, eta=1069s)
-[cache:train_shard1] 1100/2578 (4664 tok/s, elapsed=758s, eta=1019s)
-[cache:train_shard1] 1150/2578 (4666 tok/s, elapsed=776s, eta=964s)
-[cache:train_shard1] 1200/2578 (4667 tok/s, elapsed=822s, eta=944s)
-[cache:train_shard1] 1250/2578 (4667 tok/s, elapsed=849s, eta=901s)
-[cache:train_shard1] 1300/2578 (4667 tok/s, elapsed=872s, eta=857s)
-[cache:train_shard1] 1350/2578 (4665 tok/s, elapsed=899s, eta=818s)
-[cache:train_shard1] 1400/2578 (4667 tok/s, elapsed=930s, eta=783s)
-[cache:train_shard1] 1450/2578 (4666 tok/s, elapsed=962s, eta=748s)
-[cache:train_shard1] 1500/2578 (4665 tok/s, elapsed=986s, eta=709s)
-[cache:train_shard1] 1550/2578 (4667 tok/s, elapsed=1019s, eta=676s)
-[cache:train_shard1] 1600/2578 (4667 tok/s, elapsed=1049s, eta=641s)
-[cache:train_shard1] 1650/2578 (4667 tok/s, elapsed=1079s, eta=607s)
-[cache:train_shard1] 1700/2578 (4668 tok/s, elapsed=1100s, eta=568s)
-[cache:train_shard1] 1750/2578 (4668 tok/s, elapsed=1138s, eta=538s)
-[cache:train_shard1] 1800/2578 (4670 tok/s, elapsed=1175s, eta=508s)
-[cache:train_shard1] 1850/2578 (4672 tok/s, elapsed=1206s, eta=475s)
-[cache:train_shard1] 1900/2578 (4674 tok/s, elapsed=1238s, eta=442s)
-[cache:train_shard1] 1950/2578 (4673 tok/s, elapsed=1278s, eta=412s)
-[cache:train_shard1] 2000/2578 (4673 tok/s, elapsed=1304s, eta=377s)
-[cache:train_shard1] 2050/2578 (4672 tok/s, elapsed=1312s, eta=338s)
-[cache:train_shard1] 2100/2578 (4672 tok/s, elapsed=1325s, eta=302s)
-[cache:train_shard1] 2150/2578 (4673 tok/s, elapsed=1340s, eta=267s)
-[cache:train_shard1] 2200/2578 (4675 tok/s, elapsed=1367s, eta=235s)
-[cache:train_shard1] 2250/2578 (4677 tok/s, elapsed=1394s, eta=203s)
-[cache:train_shard1] 2300/2578 (4677 tok/s, elapsed=1424s, eta=172s)
-[cache:train_shard1] 2350/2578 (4676 tok/s, elapsed=1441s, eta=140s)
-[cache:train_shard1] 2400/2578 (4676 tok/s, elapsed=1463s, eta=108s)
-[cache:train_shard1] 2450/2578 (4675 tok/s, elapsed=1472s, eta=77s)
-[cache:train_shard1] 2500/2578 (4676 tok/s, elapsed=1495s, eta=47s)
-[cache:train_shard1] 2550/2578 (4676 tok/s, elapsed=1508s, eta=17s)
-[cache:train_shard1] 2578/2578 (4677 tok/s, elapsed=1526s, eta=0s)
-[ep 5/12 s1] step 2910/7752 loss=0.4120 val=0.2721 ptr=0.1399 lr=2.07e-04
-[ep 5/12 s1] step 2920/7752 loss=0.2869 val=0.2331 ptr=0.0538 lr=2.07e-04
-[ep 5/12 s1] step 2930/7752 loss=0.3422 val=0.2721 ptr=0.0702 lr=2.06e-04
-[ep 5/12 s1] step 2940/7752 loss=0.3087 val=0.2276 ptr=0.0812 lr=2.06e-04
-[ep 5/12 s1] step 2950/7752 loss=0.5237 val=0.3210 ptr=0.2027 lr=2.05e-04
-[ep 5/12 s1] step 2960/7752 loss=0.3380 val=0.2582 ptr=0.0798 lr=2.04e-04
-[ep 5/12 s1] step 2970/7752 loss=0.1427 val=0.1154 ptr=0.0273 lr=2.04e-04
-[ep 5/12 s1] step 2980/7752 loss=0.2044 val=0.1501 ptr=0.0543 lr=2.03e-04
-[ep 5/12 s1] step 2990/7752 loss=0.5642 val=0.3642 ptr=0.2000 lr=2.03e-04
-[ep 5/12 s1] step 3000/7752 loss=0.3912 val=0.2454 ptr=0.1458 lr=2.02e-04
-[ep 5/12 s1] step 3010/7752 loss=0.2616 val=0.1877 ptr=0.0739 lr=2.02e-04
-[ep 5/12 s1] step 3020/7752 loss=0.7649 val=0.4020 ptr=0.3628 lr=2.01e-04
-[ep 5/12 s1] step 3030/7752 loss=0.2217 val=0.1551 ptr=0.0667 lr=2.00e-04
-[ep 5/12 s1] step 3040/7752 loss=0.4179 val=0.2696 ptr=0.1484 lr=2.00e-04
-[ep 5/12 s1] step 3050/7752 loss=0.2882 val=0.2072 ptr=0.0810 lr=1.99e-04
-[ep 5/12 s1] step 3060/7752 loss=0.4284 val=0.2723 ptr=0.1561 lr=1.99e-04
-[ep 5/12 s1] step 3070/7752 loss=0.3249 val=0.2181 ptr=0.1068 lr=1.98e-04
-[ep 5/12 s1] step 3080/7752 loss=0.4025 val=0.2626 ptr=0.1399 lr=1.98e-04
-[ep 5/12 s1] step 3090/7752 loss=0.4745 val=0.3122 ptr=0.1624 lr=1.97e-04
-[ep 5/12 s1] step 3100/7752 loss=0.6582 val=0.4055 ptr=0.2526 lr=1.96e-04
-[ep 5/12 s1] step 3110/7752 loss=0.1287 val=0.0792 ptr=0.0495 lr=1.96e-04
-[ep 5/12 s1] step 3120/7752 loss=0.3546 val=0.2784 ptr=0.0762 lr=1.95e-04
-[ep 5/12 s1] step 3130/7752 loss=0.4361 val=0.2893 ptr=0.1468 lr=1.95e-04
-[ep 5/12 s1] step 3140/7752 loss=0.1093 val=0.1030 ptr=0.0062 lr=1.94e-04
-[ep 5/12 s1] step 3150/7752 loss=0.2804 val=0.2128 ptr=0.0676 lr=1.94e-04
-[ep 5/12 s1] step 3160/7752 loss=0.1066 val=0.0858 ptr=0.0208 lr=1.93e-04
-[ep 5/12 s1] step 3170/7752 loss=0.1443 val=0.1172 ptr=0.0272 lr=1.92e-04
-[ep 5/12 s1] step 3180/7752 loss=0.3771 val=0.2500 ptr=0.1272 lr=1.92e-04
-[ep 5/12 s1] step 3190/7752 loss=0.3003 val=0.2160 ptr=0.0844 lr=1.91e-04
-[ep 5/12 s1] step 3200/7752 loss=0.3938 val=0.2918 ptr=0.1021 lr=1.91e-04
-[ep 5/12 s1] step 3210/7752 loss=0.0860 val=0.0741 ptr=0.0119 lr=1.90e-04
-[ep 5/12 s1] step 3220/7752 loss=0.2469 val=0.1835 ptr=0.0635 lr=1.89e-04
-[ep 5/12 s1] step 3230/7752 loss=0.1464 val=0.1230 ptr=0.0233 lr=1.89e-04
-[epoch 5/12] time=2338.3s VAL        n=60101 tpr=0.806 fpr=0.098 prec=0.774 opt=0.664 top4=0.942 orc= 75.2% loss=0.8861
-[early stop] best epoch=2 val_loss=0.805854
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
+[ep 3/12 s0] step 1300/7752 loss=1.0868 pos=0.4175 neg=0.2518 rank=0.4175 lr=2.80e-04
+[ep 3/12 s0] step 1310/7752 loss=0.8480 pos=0.3997 neg=0.2110 rank=0.2374 lr=2.79e-04
+[ep 3/12 s0] step 1320/7752 loss=0.4539 pos=0.1900 neg=0.1756 rank=0.0883 lr=2.79e-04
+[ep 3/12 s0] step 1330/7752 loss=0.3548 pos=0.1302 neg=0.0999 rank=0.1247 lr=2.79e-04
+[ep 3/12 s0] step 1340/7752 loss=0.4685 pos=0.1464 neg=0.1373 rank=0.1848 lr=2.78e-04
+[ep 3/12 s0] step 1350/7752 loss=0.4938 pos=0.2189 neg=0.1240 rank=0.1509 lr=2.78e-04
+[ep 3/12 s0] step 1360/7752 loss=1.1554 pos=0.4644 neg=0.2167 rank=0.4743 lr=2.78e-04
+[ep 3/12 s0] step 1370/7752 loss=0.5163 pos=0.2384 neg=0.1107 rank=0.1673 lr=2.78e-04
+[ep 3/12 s0] step 1380/7752 loss=0.5680 pos=0.1440 neg=0.2792 rank=0.1448 lr=2.77e-04
+[ep 3/12 s0] step 1390/7752 loss=0.6159 pos=0.2798 neg=0.1539 rank=0.1823 lr=2.77e-04
+[ep 3/12 s0] step 1400/7752 loss=0.4379 pos=0.1476 neg=0.1474 rank=0.1430 lr=2.77e-04
+[ep 3/12 s0] step 1410/7752 loss=0.5953 pos=0.2227 neg=0.1876 rank=0.1850 lr=2.76e-04
+[ep 3/12 s0] step 1420/7752 loss=0.7333 pos=0.2716 neg=0.2265 rank=0.2352 lr=2.76e-04
+[ep 3/12 s0] step 1430/7752 loss=0.5776 pos=0.2378 neg=0.1670 rank=0.1728 lr=2.76e-04
+[ep 3/12 s0] step 1440/7752 loss=0.7499 pos=0.2851 neg=0.1727 rank=0.2922 lr=2.75e-04
+[ep 3/12 s0] step 1450/7752 loss=0.7135 pos=0.3068 neg=0.1897 rank=0.2171 lr=2.75e-04
+[ep 3/12 s0] step 1460/7752 loss=0.6438 pos=0.2650 neg=0.2079 rank=0.1709 lr=2.75e-04
+[ep 3/12 s0] step 1470/7752 loss=0.6445 pos=0.2935 neg=0.1626 rank=0.1884 lr=2.74e-04
+[ep 3/12 s0] step 1480/7752 loss=0.8959 pos=0.3277 neg=0.2400 rank=0.3282 lr=2.74e-04
+[ep 3/12 s0] step 1490/7752 loss=0.4939 pos=0.1631 neg=0.1548 rank=0.1759 lr=2.74e-04
+[ep 3/12 s0] step 1500/7752 loss=0.2669 pos=0.1132 neg=0.0946 rank=0.0592 lr=2.73e-04
+[ep 3/12 s0] step 1510/7752 loss=0.7275 pos=0.3122 neg=0.1853 rank=0.2301 lr=2.73e-04
+[ep 3/12 s0] step 1520/7752 loss=0.4677 pos=0.1553 neg=0.1062 rank=0.2062 lr=2.72e-04
+[ep 3/12 s0] step 1530/7752 loss=0.6385 pos=0.2458 neg=0.1841 rank=0.2086 lr=2.72e-04
+[ep 3/12 s0] step 1540/7752 loss=1.1482 pos=0.4179 neg=0.2689 rank=0.4614 lr=2.72e-04
+[ep 3/12 s0] step 1550/7752 loss=0.4214 pos=0.2057 neg=0.0948 rank=0.1210 lr=2.71e-04
+[ep 3/12 s0] step 1560/7752 loss=1.0918 pos=0.4481 neg=0.2123 rank=0.4314 lr=2.71e-04
+[ep 3/12 s0] step 1570/7752 loss=0.8187 pos=0.2390 neg=0.3220 rank=0.2577 lr=2.71e-04
+[ep 3/12 s0] step 1580/7752 loss=0.7933 pos=0.2553 neg=0.3120 rank=0.2260 lr=2.70e-04
+[ep 3/12 s0] step 1590/7752 loss=0.9034 pos=0.4101 neg=0.1481 rank=0.3452 lr=2.70e-04
+[ep 3/12 s0] step 1600/7752 loss=0.5407 pos=0.2352 neg=0.1537 rank=0.1518 lr=2.70e-04
+[ep 3/12 s0] step 1610/7752 loss=0.8739 pos=0.3287 neg=0.1948 rank=0.3504 lr=2.69e-04
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
+[ep 3/12 s1] step 1620/7752 loss=0.7599 pos=0.3321 neg=0.2039 rank=0.2239 lr=2.69e-04
+[ep 3/12 s1] step 1630/7752 loss=0.7162 pos=0.2064 neg=0.2085 rank=0.3013 lr=2.68e-04
+[ep 3/12 s1] step 1640/7752 loss=1.2238 pos=0.4473 neg=0.3018 rank=0.4748 lr=2.68e-04
+[ep 3/12 s1] step 1650/7752 loss=0.9555 pos=0.3713 neg=0.2175 rank=0.3667 lr=2.68e-04
+[ep 3/12 s1] step 1660/7752 loss=1.1287 pos=0.4086 neg=0.3117 rank=0.4084 lr=2.67e-04
+[ep 3/12 s1] step 1670/7752 loss=0.3059 pos=0.1199 neg=0.0990 rank=0.0870 lr=2.67e-04
+[ep 3/12 s1] step 1680/7752 loss=0.5605 pos=0.2293 neg=0.1881 rank=0.1431 lr=2.67e-04
+[ep 3/12 s1] step 1690/7752 loss=0.5767 pos=0.2020 neg=0.1699 rank=0.2048 lr=2.66e-04
+[ep 3/12 s1] step 1700/7752 loss=1.0743 pos=0.2745 neg=0.3384 rank=0.4613 lr=2.66e-04
+[ep 3/12 s1] step 1710/7752 loss=0.5731 pos=0.2342 neg=0.1363 rank=0.2025 lr=2.65e-04
+[ep 3/12 s1] step 1720/7752 loss=0.8748 pos=0.2540 neg=0.2687 rank=0.3521 lr=2.65e-04
+[ep 3/12 s1] step 1730/7752 loss=0.7444 pos=0.2724 neg=0.2295 rank=0.2426 lr=2.65e-04
+[ep 3/12 s1] step 1740/7752 loss=1.1445 pos=0.4245 neg=0.3161 rank=0.4040 lr=2.64e-04
+[ep 3/12 s1] step 1750/7752 loss=1.3809 pos=0.4526 neg=0.3417 rank=0.5865 lr=2.64e-04
+[ep 3/12 s1] step 1760/7752 loss=1.3641 pos=0.4159 neg=0.3678 rank=0.5804 lr=2.63e-04
+[ep 3/12 s1] step 1770/7752 loss=0.5307 pos=0.2137 neg=0.0778 rank=0.2391 lr=2.63e-04
+[ep 3/12 s1] step 1780/7752 loss=0.5290 pos=0.2041 neg=0.1782 rank=0.1467 lr=2.63e-04
+[ep 3/12 s1] step 1790/7752 loss=0.5414 pos=0.1697 neg=0.2318 rank=0.1399 lr=2.62e-04
+[ep 3/12 s1] step 1800/7752 loss=0.2606 pos=0.0711 neg=0.1157 rank=0.0738 lr=2.62e-04
+[ep 3/12 s1] step 1810/7752 loss=0.8365 pos=0.2915 neg=0.2891 rank=0.2559 lr=2.61e-04
+[ep 3/12 s1] step 1820/7752 loss=0.8212 pos=0.3269 neg=0.2300 rank=0.2643 lr=2.61e-04
+[ep 3/12 s1] step 1830/7752 loss=0.5403 pos=0.1396 neg=0.2293 rank=0.1714 lr=2.61e-04
+[ep 3/12 s1] step 1840/7752 loss=0.4242 pos=0.1889 neg=0.1212 rank=0.1141 lr=2.60e-04
+[ep 3/12 s1] step 1850/7752 loss=0.8248 pos=0.3637 neg=0.1981 rank=0.2631 lr=2.60e-04
+[ep 3/12 s1] step 1860/7752 loss=0.6401 pos=0.2499 neg=0.1529 rank=0.2373 lr=2.59e-04
+[ep 3/12 s1] step 1870/7752 loss=0.5992 pos=0.2675 neg=0.1596 rank=0.1721 lr=2.59e-04
+[ep 3/12 s1] step 1880/7752 loss=0.7803 pos=0.3085 neg=0.1680 rank=0.3038 lr=2.59e-04
+[ep 3/12 s1] step 1890/7752 loss=0.4558 pos=0.1975 neg=0.1236 rank=0.1347 lr=2.58e-04
+[ep 3/12 s1] step 1900/7752 loss=0.4819 pos=0.1446 neg=0.1317 rank=0.2056 lr=2.58e-04
+[ep 3/12 s1] step 1910/7752 loss=0.6542 pos=0.3213 neg=0.1232 rank=0.2097 lr=2.57e-04
+[ep 3/12 s1] step 1920/7752 loss=1.0941 pos=0.3020 neg=0.2234 rank=0.5687 lr=2.57e-04
+[ep 3/12 s1] step 1930/7752 loss=0.6229 pos=0.2450 neg=0.1578 rank=0.2201 lr=2.56e-04
+[epoch 3/12] time=4730.1s VAL        n=60101 tpr=0.675 fpr=0.054 prec=0.836 opt=0.572 top4=0.938 orc= 68.6% loss=1.1460
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
+[ep 4/12 s1] step 1940/7752 loss=0.5637 pos=0.2037 neg=0.2011 rank=0.1589 lr=2.56e-04
+[ep 4/12 s1] step 1950/7752 loss=1.0878 pos=0.2790 neg=0.3656 rank=0.4432 lr=2.56e-04
+[ep 4/12 s1] step 1960/7752 loss=0.8288 pos=0.3613 neg=0.2105 rank=0.2570 lr=2.55e-04
+[ep 4/12 s1] step 1970/7752 loss=0.5153 pos=0.1332 neg=0.2352 rank=0.1468 lr=2.55e-04
+[ep 4/12 s1] step 1980/7752 loss=0.2703 pos=0.1048 neg=0.0901 rank=0.0754 lr=2.54e-04
+[ep 4/12 s1] step 1990/7752 loss=0.3518 pos=0.1059 neg=0.1194 rank=0.1266 lr=2.54e-04
+[ep 4/12 s1] step 2000/7752 loss=0.8297 pos=0.3027 neg=0.2310 rank=0.2960 lr=2.53e-04
+[ep 4/12 s1] step 2010/7752 loss=0.5530 pos=0.1986 neg=0.1874 rank=0.1671 lr=2.53e-04
+[ep 4/12 s1] step 2020/7752 loss=0.6702 pos=0.2197 neg=0.2146 rank=0.2359 lr=2.53e-04
+[ep 4/12 s1] step 2030/7752 loss=0.1871 pos=0.0557 neg=0.0720 rank=0.0593 lr=2.52e-04
+[ep 4/12 s1] step 2040/7752 loss=0.6710 pos=0.2656 neg=0.1403 rank=0.2652 lr=2.52e-04
+[ep 4/12 s1] step 2050/7752 loss=0.4495 pos=0.1988 neg=0.1231 rank=0.1275 lr=2.51e-04
+[ep 4/12 s1] step 2060/7752 loss=0.8657 pos=0.3351 neg=0.2556 rank=0.2750 lr=2.51e-04
+[ep 4/12 s1] step 2070/7752 loss=0.3027 pos=0.1464 neg=0.0765 rank=0.0797 lr=2.50e-04
+[ep 4/12 s1] step 2080/7752 loss=0.4819 pos=0.1540 neg=0.1886 rank=0.1394 lr=2.50e-04
+[ep 4/12 s1] step 2090/7752 loss=0.4430 pos=0.1683 neg=0.1516 rank=0.1232 lr=2.49e-04
+[ep 4/12 s1] step 2100/7752 loss=1.1963 pos=0.4637 neg=0.1907 rank=0.5419 lr=2.49e-04
+[ep 4/12 s1] step 2110/7752 loss=0.3302 pos=0.1688 neg=0.1155 rank=0.0459 lr=2.48e-04
+[ep 4/12 s1] step 2120/7752 loss=0.3728 pos=0.1308 neg=0.1488 rank=0.0931 lr=2.48e-04
+[ep 4/12 s1] step 2130/7752 loss=0.7180 pos=0.2160 neg=0.2281 rank=0.2738 lr=2.48e-04
+[ep 4/12 s1] step 2140/7752 loss=0.7005 pos=0.2616 neg=0.2293 rank=0.2096 lr=2.47e-04
+[ep 4/12 s1] step 2150/7752 loss=0.3782 pos=0.2102 neg=0.0749 rank=0.0931 lr=2.47e-04
+[ep 4/12 s1] step 2160/7752 loss=0.3518 pos=0.2096 neg=0.0657 rank=0.0765 lr=2.46e-04
+[ep 4/12 s1] step 2170/7752 loss=0.3990 pos=0.1265 neg=0.1764 rank=0.0961 lr=2.46e-04
+[ep 4/12 s1] step 2180/7752 loss=0.4726 pos=0.1927 neg=0.1294 rank=0.1505 lr=2.45e-04
+[ep 4/12 s1] step 2190/7752 loss=0.4910 pos=0.2075 neg=0.1409 rank=0.1426 lr=2.45e-04
+[ep 4/12 s1] step 2200/7752 loss=1.2313 pos=0.5453 neg=0.2352 rank=0.4508 lr=2.44e-04
+[ep 4/12 s1] step 2210/7752 loss=0.9093 pos=0.2889 neg=0.2812 rank=0.3392 lr=2.44e-04
+[ep 4/12 s1] step 2220/7752 loss=0.5519 pos=0.1855 neg=0.1970 rank=0.1694 lr=2.43e-04
+[ep 4/12 s1] step 2230/7752 loss=0.4139 pos=0.1335 neg=0.1550 rank=0.1254 lr=2.43e-04
+[ep 4/12 s1] step 2240/7752 loss=0.7154 pos=0.3129 neg=0.1528 rank=0.2498 lr=2.42e-04
+[ep 4/12 s1] step 2250/7752 loss=0.6649 pos=0.3506 neg=0.1091 rank=0.2053 lr=2.42e-04
+[ep 4/12 s1] step 2260/7752 loss=0.2754 pos=0.1050 neg=0.0917 rank=0.0787 lr=2.41e-04
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
+[ep 4/12 s0] step 2270/7752 loss=0.8560 pos=0.2774 neg=0.2169 rank=0.3616 lr=2.41e-04
+[ep 4/12 s0] step 2280/7752 loss=0.5251 pos=0.1603 neg=0.1315 rank=0.2333 lr=2.40e-04
+[ep 4/12 s0] step 2290/7752 loss=0.5297 pos=0.1916 neg=0.1596 rank=0.1785 lr=2.40e-04
+[ep 4/12 s0] step 2300/7752 loss=0.7642 pos=0.2639 neg=0.1704 rank=0.3299 lr=2.39e-04
+[ep 4/12 s0] step 2310/7752 loss=0.5436 pos=0.1893 neg=0.1836 rank=0.1707 lr=2.39e-04
+[ep 4/12 s0] step 2320/7752 loss=0.8914 pos=0.3821 neg=0.2155 rank=0.2937 lr=2.38e-04
+[ep 4/12 s0] step 2330/7752 loss=0.3510 pos=0.1192 neg=0.1382 rank=0.0935 lr=2.38e-04
+[ep 4/12 s0] step 2340/7752 loss=0.5133 pos=0.2249 neg=0.1536 rank=0.1348 lr=2.38e-04
+[ep 4/12 s0] step 2350/7752 loss=0.8500 pos=0.2852 neg=0.2486 rank=0.3162 lr=2.37e-04
+[ep 4/12 s0] step 2360/7752 loss=0.4935 pos=0.1944 neg=0.1457 rank=0.1535 lr=2.37e-04
+[ep 4/12 s0] step 2370/7752 loss=0.4998 pos=0.1892 neg=0.1277 rank=0.1829 lr=2.36e-04
+[ep 4/12 s0] step 2380/7752 loss=1.3357 pos=0.4030 neg=0.3044 rank=0.6283 lr=2.36e-04
+[ep 4/12 s0] step 2390/7752 loss=0.5886 pos=0.2547 neg=0.1479 rank=0.1860 lr=2.35e-04
+[ep 4/12 s0] step 2400/7752 loss=0.5808 pos=0.2331 neg=0.0900 rank=0.2578 lr=2.35e-04
+[ep 4/12 s0] step 2410/7752 loss=0.4696 pos=0.1934 neg=0.1366 rank=0.1395 lr=2.34e-04
+[ep 4/12 s0] step 2420/7752 loss=0.2135 pos=0.0962 neg=0.0964 rank=0.0210 lr=2.34e-04
+[ep 4/12 s0] step 2430/7752 loss=0.6368 pos=0.2735 neg=0.1833 rank=0.1799 lr=2.33e-04
+[ep 4/12 s0] step 2440/7752 loss=0.2516 pos=0.1455 neg=0.0473 rank=0.0588 lr=2.32e-04
+[ep 4/12 s0] step 2450/7752 loss=0.9472 pos=0.4150 neg=0.2240 rank=0.3081 lr=2.32e-04
+[ep 4/12 s0] step 2460/7752 loss=0.6721 pos=0.1330 neg=0.2728 rank=0.2663 lr=2.31e-04
+[ep 4/12 s0] step 2470/7752 loss=0.3140 pos=0.1609 neg=0.0740 rank=0.0790 lr=2.31e-04
+[ep 4/12 s0] step 2480/7752 loss=0.4995 pos=0.1517 neg=0.1577 rank=0.1901 lr=2.30e-04
+[ep 4/12 s0] step 2490/7752 loss=0.6836 pos=0.2247 neg=0.2408 rank=0.2181 lr=2.30e-04
+[ep 4/12 s0] step 2500/7752 loss=0.4417 pos=0.1482 neg=0.0906 rank=0.2030 lr=2.29e-04
+[ep 4/12 s0] step 2510/7752 loss=1.0517 pos=0.4062 neg=0.2027 rank=0.4428 lr=2.29e-04
+[ep 4/12 s0] step 2520/7752 loss=0.3788 pos=0.1255 neg=0.1095 rank=0.1438 lr=2.28e-04
+[ep 4/12 s0] step 2530/7752 loss=0.6781 pos=0.2771 neg=0.2148 rank=0.1861 lr=2.28e-04
+[ep 4/12 s0] step 2540/7752 loss=0.6681 pos=0.2985 neg=0.1518 rank=0.2178 lr=2.27e-04
+[ep 4/12 s0] step 2550/7752 loss=0.7502 pos=0.2498 neg=0.2730 rank=0.2275 lr=2.27e-04
+[ep 4/12 s0] step 2560/7752 loss=1.3037 pos=0.4206 neg=0.3117 rank=0.5714 lr=2.26e-04
+[ep 4/12 s0] step 2570/7752 loss=0.4430 pos=0.1901 neg=0.1441 rank=0.1088 lr=2.26e-04
+[ep 4/12 s0] step 2580/7752 loss=0.6025 pos=0.2262 neg=0.1528 rank=0.2234 lr=2.25e-04
+[epoch 4/12] time=4182.8s VAL        n=60101 tpr=0.740 fpr=0.078 prec=0.815 opt=0.631 top4=0.941 orc= 72.8% loss=1.1326
+saved /root/autodl-tmp/evolution-infer/checkpoints/l_locator.pt
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
+[ep 5/12 s0] step 2590/7752 loss=0.1962 pos=0.1030 neg=0.0608 rank=0.0324 lr=2.25e-04
+[ep 5/12 s0] step 2600/7752 loss=0.5795 pos=0.1946 neg=0.1726 rank=0.2123 lr=2.24e-04
+[ep 5/12 s0] step 2610/7752 loss=0.4968 pos=0.1880 neg=0.1978 rank=0.1111 lr=2.24e-04
+[ep 5/12 s0] step 2620/7752 loss=0.6946 pos=0.2525 neg=0.1697 rank=0.2725 lr=2.23e-04
+[ep 5/12 s0] step 2630/7752 loss=0.5414 pos=0.1940 neg=0.1810 rank=0.1664 lr=2.23e-04
+[ep 5/12 s0] step 2640/7752 loss=0.1307 pos=0.0341 neg=0.0791 rank=0.0175 lr=2.22e-04
+[ep 5/12 s0] step 2650/7752 loss=0.4541 pos=0.1601 neg=0.1585 rank=0.1354 lr=2.22e-04
+[ep 5/12 s0] step 2660/7752 loss=0.3409 pos=0.0899 neg=0.1796 rank=0.0714 lr=2.21e-04
+[ep 5/12 s0] step 2670/7752 loss=0.5530 pos=0.2026 neg=0.1517 rank=0.1986 lr=2.20e-04
+[ep 5/12 s0] step 2680/7752 loss=0.8220 pos=0.3436 neg=0.2377 rank=0.2406 lr=2.20e-04
+[ep 5/12 s0] step 2690/7752 loss=1.3509 pos=0.3697 neg=0.3590 rank=0.6222 lr=2.19e-04
+[ep 5/12 s0] step 2700/7752 loss=0.1890 pos=0.0909 neg=0.0752 rank=0.0228 lr=2.19e-04
+[ep 5/12 s0] step 2710/7752 loss=0.4800 pos=0.1562 neg=0.1415 rank=0.1824 lr=2.18e-04
+[ep 5/12 s0] step 2720/7752 loss=0.3413 pos=0.1476 neg=0.0663 rank=0.1274 lr=2.18e-04
+[ep 5/12 s0] step 2730/7752 loss=0.5079 pos=0.1643 neg=0.1646 rank=0.1790 lr=2.17e-04
+[ep 5/12 s0] step 2740/7752 loss=0.2930 pos=0.1365 neg=0.0989 rank=0.0576 lr=2.17e-04
+[ep 5/12 s0] step 2750/7752 loss=1.3408 pos=0.4576 neg=0.2538 rank=0.6295 lr=2.16e-04
+[ep 5/12 s0] step 2760/7752 loss=0.4584 pos=0.1659 neg=0.0995 rank=0.1930 lr=2.16e-04
+[ep 5/12 s0] step 2770/7752 loss=0.5253 pos=0.1732 neg=0.1789 rank=0.1732 lr=2.15e-04
+[ep 5/12 s0] step 2780/7752 loss=0.5273 pos=0.1921 neg=0.1393 rank=0.1958 lr=2.15e-04
+[ep 5/12 s0] step 2790/7752 loss=0.3522 pos=0.1138 neg=0.1269 rank=0.1116 lr=2.14e-04
+[ep 5/12 s0] step 2800/7752 loss=0.2875 pos=0.0750 neg=0.1498 rank=0.0627 lr=2.13e-04
+[ep 5/12 s0] step 2810/7752 loss=0.5444 pos=0.2208 neg=0.2000 rank=0.1235 lr=2.13e-04
+[ep 5/12 s0] step 2820/7752 loss=0.2794 pos=0.0619 neg=0.1033 rank=0.1141 lr=2.12e-04
+[ep 5/12 s0] step 2830/7752 loss=0.1437 pos=0.0625 neg=0.0530 rank=0.0282 lr=2.12e-04
+[ep 5/12 s0] step 2840/7752 loss=0.2956 pos=0.1216 neg=0.1303 rank=0.0437 lr=2.11e-04
+[ep 5/12 s0] step 2850/7752 loss=0.4570 pos=0.2346 neg=0.0907 rank=0.1318 lr=2.11e-04
+[ep 5/12 s0] step 2860/7752 loss=0.3517 pos=0.1406 neg=0.1066 rank=0.1045 lr=2.10e-04
+[ep 5/12 s0] step 2870/7752 loss=0.3389 pos=0.0584 neg=0.1946 rank=0.0859 lr=2.10e-04
+[ep 5/12 s0] step 2880/7752 loss=0.5236 pos=0.2449 neg=0.1494 rank=0.1293 lr=2.09e-04
+[ep 5/12 s0] step 2890/7752 loss=0.2641 pos=0.0984 neg=0.0890 rank=0.0767 lr=2.08e-04
+[ep 5/12 s0] step 2900/7752 loss=0.3788 pos=0.1896 neg=0.1288 rank=0.0603 lr=2.08e-04
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
+[ep 5/12 s1] step 2910/7752 loss=0.5486 pos=0.2190 neg=0.1528 rank=0.1769 lr=2.07e-04
+[ep 5/12 s1] step 2920/7752 loss=0.4167 pos=0.1588 neg=0.1888 rank=0.0691 lr=2.07e-04
+[ep 5/12 s1] step 2930/7752 loss=0.4504 pos=0.1763 neg=0.1603 rank=0.1138 lr=2.06e-04
+[ep 5/12 s1] step 2940/7752 loss=0.4635 pos=0.1998 neg=0.1425 rank=0.1213 lr=2.06e-04
+[ep 5/12 s1] step 2950/7752 loss=0.8623 pos=0.3214 neg=0.2404 rank=0.3004 lr=2.05e-04
+[ep 5/12 s1] step 2960/7752 loss=0.4657 pos=0.2161 neg=0.1502 rank=0.0994 lr=2.04e-04
+[ep 5/12 s1] step 2970/7752 loss=0.1693 pos=0.0498 neg=0.0811 rank=0.0383 lr=2.04e-04
+[ep 5/12 s1] step 2980/7752 loss=0.2465 pos=0.1069 neg=0.0789 rank=0.0606 lr=2.03e-04
+[ep 5/12 s1] step 2990/7752 loss=0.7856 pos=0.3665 neg=0.1986 rank=0.2205 lr=2.03e-04
+[ep 5/12 s1] step 3000/7752 loss=0.5889 pos=0.1431 neg=0.2200 rank=0.2258 lr=2.02e-04
+[ep 5/12 s1] step 3010/7752 loss=0.3449 pos=0.1455 neg=0.1109 rank=0.0885 lr=2.02e-04
+[ep 5/12 s1] step 3020/7752 loss=1.2091 pos=0.4629 neg=0.2545 rank=0.4917 lr=2.01e-04
+[ep 5/12 s1] step 3030/7752 loss=0.2787 pos=0.0769 neg=0.1163 rank=0.0856 lr=2.00e-04
+[ep 5/12 s1] step 3040/7752 loss=0.5727 pos=0.1842 neg=0.1890 rank=0.1995 lr=2.00e-04
+[ep 5/12 s1] step 3050/7752 loss=0.3835 pos=0.1647 neg=0.1075 rank=0.1113 lr=1.99e-04
+[ep 5/12 s1] step 3060/7752 loss=0.5516 pos=0.1886 neg=0.1605 rank=0.2025 lr=1.99e-04
+[ep 5/12 s1] step 3070/7752 loss=0.5624 pos=0.1704 neg=0.1722 rank=0.2198 lr=1.98e-04
+[ep 5/12 s1] step 3080/7752 loss=0.6239 pos=0.2698 neg=0.1403 rank=0.2137 lr=1.98e-04
+[ep 5/12 s1] step 3090/7752 loss=0.6915 pos=0.2874 neg=0.1546 rank=0.2496 lr=1.97e-04
+[ep 5/12 s1] step 3100/7752 loss=0.9378 pos=0.2538 neg=0.3272 rank=0.3569 lr=1.96e-04
+[ep 5/12 s1] step 3110/7752 loss=0.1779 pos=0.0481 neg=0.0629 rank=0.0668 lr=1.96e-04
+[ep 5/12 s1] step 3120/7752 loss=0.4768 pos=0.2205 neg=0.1556 rank=0.1007 lr=1.95e-04
+[ep 5/12 s1] step 3130/7752 loss=0.5990 pos=0.2637 neg=0.1478 rank=0.1875 lr=1.95e-04
+[ep 5/12 s1] step 3140/7752 loss=0.1427 pos=0.0581 neg=0.0636 rank=0.0209 lr=1.94e-04
+[ep 5/12 s1] step 3150/7752 loss=0.3691 pos=0.1798 neg=0.0890 rank=0.1003 lr=1.94e-04
+[ep 5/12 s1] step 3160/7752 loss=0.2152 pos=0.0366 neg=0.1014 rank=0.0771 lr=1.93e-04
+[ep 5/12 s1] step 3170/7752 loss=0.2410 pos=0.0847 neg=0.0807 rank=0.0756 lr=1.92e-04
+[ep 5/12 s1] step 3180/7752 loss=0.5377 pos=0.1794 neg=0.1429 rank=0.2154 lr=1.92e-04
+[ep 5/12 s1] step 3190/7752 loss=0.4096 pos=0.1453 neg=0.1437 rank=0.1205 lr=1.91e-04
+[ep 5/12 s1] step 3200/7752 loss=0.5853 pos=0.2422 neg=0.1560 rank=0.1871 lr=1.91e-04
+[ep 5/12 s1] step 3210/7752 loss=0.1600 pos=0.0802 neg=0.0345 rank=0.0453 lr=1.90e-04
+[ep 5/12 s1] step 3220/7752 loss=0.2809 pos=0.1119 neg=0.1168 rank=0.0522 lr=1.89e-04
+[ep 5/12 s1] step 3230/7752 loss=0.2124 pos=0.0780 neg=0.0729 rank=0.0616 lr=1.89e-04
+[epoch 5/12] time=2087.2s VAL        n=60101 tpr=0.666 fpr=0.049 prec=0.856 opt=0.579 top4=0.941 orc= 69.1% loss=1.2055
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
+[ep 6/12 s1] step 3240/7752 loss=0.1862 pos=0.0471 neg=0.1045 rank=0.0347 lr=1.88e-04
+[ep 6/12 s1] step 3250/7752 loss=0.5221 pos=0.2206 neg=0.1443 rank=0.1571 lr=1.88e-04
+[ep 6/12 s1] step 3260/7752 loss=0.7527 pos=0.3203 neg=0.1555 rank=0.2770 lr=1.87e-04
+[ep 6/12 s1] step 3270/7752 loss=0.4484 pos=0.1615 neg=0.1342 rank=0.1527 lr=1.87e-04
+[ep 6/12 s1] step 3280/7752 loss=0.1577 pos=0.0613 neg=0.0489 rank=0.0475 lr=1.86e-04
+[ep 6/12 s1] step 3290/7752 loss=0.2375 pos=0.0573 neg=0.1341 rank=0.0462 lr=1.85e-04
+[ep 6/12 s1] step 3300/7752 loss=0.2627 pos=0.1190 neg=0.0748 rank=0.0688 lr=1.85e-04
+[ep 6/12 s1] step 3310/7752 loss=0.2553 pos=0.1026 neg=0.0834 rank=0.0693 lr=1.84e-04
+[ep 6/12 s1] step 3320/7752 loss=0.3873 pos=0.1258 neg=0.1327 rank=0.1288 lr=1.84e-04
+[ep 6/12 s1] step 3330/7752 loss=0.1842 pos=0.1160 neg=0.0330 rank=0.0352 lr=1.83e-04
+[ep 6/12 s1] step 3340/7752 loss=0.5160 pos=0.2029 neg=0.1908 rank=0.1223 lr=1.82e-04
+[ep 6/12 s1] step 3350/7752 loss=0.4256 pos=0.1166 neg=0.1514 rank=0.1576 lr=1.82e-04
+[ep 6/12 s1] step 3360/7752 loss=0.0861 pos=0.0383 neg=0.0333 rank=0.0145 lr=1.81e-04
+[ep 6/12 s1] step 3370/7752 loss=0.2506 pos=0.0386 neg=0.1761 rank=0.0359 lr=1.81e-04
+[ep 6/12 s1] step 3380/7752 loss=0.1797 pos=0.1003 neg=0.0492 rank=0.0302 lr=1.80e-04
+[ep 6/12 s1] step 3390/7752 loss=0.6322 pos=0.2848 neg=0.1756 rank=0.1719 lr=1.79e-04
+[ep 6/12 s1] step 3400/7752 loss=0.6206 pos=0.2236 neg=0.1538 rank=0.2432 lr=1.79e-04
+[ep 6/12 s1] step 3410/7752 loss=0.1965 pos=0.0722 neg=0.0689 rank=0.0554 lr=1.78e-04
+[ep 6/12 s1] step 3420/7752 loss=0.0788 pos=0.0247 neg=0.0491 rank=0.0050 lr=1.78e-04
+[ep 6/12 s1] step 3430/7752 loss=0.4896 pos=0.2382 neg=0.1056 rank=0.1458 lr=1.77e-04
+[ep 6/12 s1] step 3440/7752 loss=0.3479 pos=0.1595 neg=0.0952 rank=0.0933 lr=1.76e-04
+[ep 6/12 s1] step 3450/7752 loss=0.7136 pos=0.3177 neg=0.1505 rank=0.2454 lr=1.76e-04
+[ep 6/12 s1] step 3460/7752 loss=0.2313 pos=0.0761 neg=0.1340 rank=0.0212 lr=1.75e-04
+[ep 6/12 s1] step 3470/7752 loss=0.6369 pos=0.1789 neg=0.2502 rank=0.2078 lr=1.75e-04
+[ep 6/12 s1] step 3480/7752 loss=0.4118 pos=0.1550 neg=0.1377 rank=0.1190 lr=1.74e-04
+[ep 6/12 s1] step 3490/7752 loss=0.3459 pos=0.1208 neg=0.1046 rank=0.1204 lr=1.73e-04
+[ep 6/12 s1] step 3500/7752 loss=0.7731 pos=0.3323 neg=0.1854 rank=0.2555 lr=1.73e-04
+[ep 6/12 s1] step 3510/7752 loss=0.4008 pos=0.2050 neg=0.0818 rank=0.1140 lr=1.72e-04
+[ep 6/12 s1] step 3520/7752 loss=0.2272 pos=0.1060 neg=0.0805 rank=0.0406 lr=1.72e-04
+[ep 6/12 s1] step 3530/7752 loss=0.1731 pos=0.0593 neg=0.0611 rank=0.0527 lr=1.71e-04
+[ep 6/12 s1] step 3540/7752 loss=0.3742 pos=0.1314 neg=0.1047 rank=0.1380 lr=1.70e-04
+[ep 6/12 s1] step 3550/7752 loss=0.3722 pos=0.1650 neg=0.1067 rank=0.1005 lr=1.70e-04
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
+[ep 6/12 s0] step 3560/7752 loss=0.2856 pos=0.1527 neg=0.0814 rank=0.0514 lr=1.69e-04
+[ep 6/12 s0] step 3570/7752 loss=0.3391 pos=0.1455 neg=0.0993 rank=0.0943 lr=1.69e-04
+[ep 6/12 s0] step 3580/7752 loss=0.4232 pos=0.1620 neg=0.1237 rank=0.1374 lr=1.68e-04
+[ep 6/12 s0] step 3590/7752 loss=0.3684 pos=0.1114 neg=0.1434 rank=0.1136 lr=1.67e-04
+[ep 6/12 s0] step 3600/7752 loss=0.7102 pos=0.2448 neg=0.1430 rank=0.3224 lr=1.67e-04
+[ep 6/12 s0] step 3610/7752 loss=0.1794 pos=0.0776 neg=0.0579 rank=0.0439 lr=1.66e-04
+[ep 6/12 s0] step 3620/7752 loss=0.7184 pos=0.2707 neg=0.1789 rank=0.2688 lr=1.66e-04
+[ep 6/12 s0] step 3630/7752 loss=0.1476 pos=0.0588 neg=0.0423 rank=0.0464 lr=1.65e-04
+[ep 6/12 s0] step 3640/7752 loss=0.3670 pos=0.0852 neg=0.0876 rank=0.1942 lr=1.64e-04
+[ep 6/12 s0] step 3650/7752 loss=0.2644 pos=0.1282 neg=0.0800 rank=0.0563 lr=1.64e-04
+[ep 6/12 s0] step 3660/7752 loss=0.4774 pos=0.1790 neg=0.1642 rank=0.1342 lr=1.63e-04
+[ep 6/12 s0] step 3670/7752 loss=0.2565 pos=0.1262 neg=0.0790 rank=0.0514 lr=1.63e-04
+[ep 6/12 s0] step 3680/7752 loss=0.1807 pos=0.0702 neg=0.0523 rank=0.0583 lr=1.62e-04
+[ep 6/12 s0] step 3690/7752 loss=0.3477 pos=0.1562 neg=0.0962 rank=0.0954 lr=1.61e-04
+[ep 6/12 s0] step 3700/7752 loss=0.6127 pos=0.0942 neg=0.1782 rank=0.3403 lr=1.61e-04
+[ep 6/12 s0] step 3710/7752 loss=0.4932 pos=0.1690 neg=0.1437 rank=0.1805 lr=1.60e-04
+[ep 6/12 s0] step 3720/7752 loss=0.2887 pos=0.0969 neg=0.1150 rank=0.0769 lr=1.60e-04
+[ep 6/12 s0] step 3730/7752 loss=0.3643 pos=0.0988 neg=0.1335 rank=0.1321 lr=1.59e-04
+[ep 6/12 s0] step 3740/7752 loss=0.3216 pos=0.1478 neg=0.0781 rank=0.0956 lr=1.58e-04
+[ep 6/12 s0] step 3750/7752 loss=0.2313 pos=0.0412 neg=0.1580 rank=0.0321 lr=1.58e-04
+[ep 6/12 s0] step 3760/7752 loss=0.3377 pos=0.1365 neg=0.1115 rank=0.0896 lr=1.57e-04
+[ep 6/12 s0] step 3770/7752 loss=0.3453 pos=0.1678 neg=0.1098 rank=0.0676 lr=1.57e-04
+[ep 6/12 s0] step 3780/7752 loss=0.3017 pos=0.0662 neg=0.1506 rank=0.0849 lr=1.56e-04
+[ep 6/12 s0] step 3790/7752 loss=0.2086 pos=0.0629 neg=0.0852 rank=0.0605 lr=1.55e-04
+[ep 6/12 s0] step 3800/7752 loss=0.3166 pos=0.0802 neg=0.1348 rank=0.1015 lr=1.55e-04
+[ep 6/12 s0] step 3810/7752 loss=0.2837 pos=0.0935 neg=0.0826 rank=0.1076 lr=1.54e-04
+[ep 6/12 s0] step 3820/7752 loss=0.2352 pos=0.0465 neg=0.1271 rank=0.0616 lr=1.53e-04
+[ep 6/12 s0] step 3830/7752 loss=0.4503 pos=0.1235 neg=0.2305 rank=0.0963 lr=1.53e-04
+[ep 6/12 s0] step 3840/7752 loss=0.4636 pos=0.1911 neg=0.1433 rank=0.1292 lr=1.52e-04
+[ep 6/12 s0] step 3850/7752 loss=0.2517 pos=0.1196 neg=0.0872 rank=0.0448 lr=1.52e-04
+[ep 6/12 s0] step 3860/7752 loss=0.2253 pos=0.0723 neg=0.0904 rank=0.0626 lr=1.51e-04
+[ep 6/12 s0] step 3870/7752 loss=0.1246 pos=0.0455 neg=0.0547 rank=0.0244 lr=1.50e-04
+[epoch 6/12] time=1495.4s VAL        n=60101 tpr=0.713 fpr=0.055 prec=0.845 opt=0.612 top4=0.943 orc= 71.8% loss=1.2792
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
+[ep 7/12 s0] step 3880/7752 loss=0.4784 pos=0.1825 neg=0.1176 rank=0.1782 lr=1.50e-04
+[ep 7/12 s0] step 3890/7752 loss=0.4186 pos=0.1588 neg=0.1289 rank=0.1309 lr=1.49e-04
+[ep 7/12 s0] step 3900/7752 loss=0.1090 pos=0.0506 neg=0.0470 rank=0.0114 lr=1.49e-04
+[ep 7/12 s0] step 3910/7752 loss=0.1268 pos=0.0539 neg=0.0430 rank=0.0299 lr=1.48e-04
+[ep 7/12 s0] step 3920/7752 loss=0.4744 pos=0.2005 neg=0.1059 rank=0.1680 lr=1.47e-04
+[ep 7/12 s0] step 3930/7752 loss=0.3032 pos=0.1401 neg=0.0920 rank=0.0710 lr=1.47e-04
+[ep 7/12 s0] step 3940/7752 loss=0.2109 pos=0.1095 neg=0.0447 rank=0.0568 lr=1.46e-04
+[ep 7/12 s0] step 3950/7752 loss=0.3465 pos=0.1289 neg=0.1351 rank=0.0825 lr=1.46e-04
+[ep 7/12 s0] step 3960/7752 loss=0.5285 pos=0.1818 neg=0.1330 rank=0.2138 lr=1.45e-04
+[ep 7/12 s0] step 3970/7752 loss=0.1659 pos=0.0893 neg=0.0339 rank=0.0427 lr=1.44e-04
+[ep 7/12 s0] step 3980/7752 loss=0.1856 pos=0.0620 neg=0.0741 rank=0.0495 lr=1.44e-04
+[ep 7/12 s0] step 3990/7752 loss=0.6085 pos=0.2313 neg=0.1324 rank=0.2448 lr=1.43e-04
+[ep 7/12 s0] step 4000/7752 loss=0.1938 pos=0.0807 neg=0.0546 rank=0.0584 lr=1.43e-04
+[ep 7/12 s0] step 4010/7752 loss=0.2656 pos=0.0585 neg=0.1293 rank=0.0778 lr=1.42e-04
+[ep 7/12 s0] step 4020/7752 loss=0.2136 pos=0.0991 neg=0.0634 rank=0.0511 lr=1.41e-04
+[ep 7/12 s0] step 4030/7752 loss=0.2051 pos=0.0807 neg=0.0538 rank=0.0706 lr=1.41e-04
+[ep 7/12 s0] step 4040/7752 loss=0.2239 pos=0.0676 neg=0.1212 rank=0.0351 lr=1.40e-04
+[ep 7/12 s0] step 4050/7752 loss=0.2002 pos=0.0738 neg=0.0813 rank=0.0451 lr=1.39e-04
+[ep 7/12 s0] step 4060/7752 loss=0.1604 pos=0.0795 neg=0.0311 rank=0.0498 lr=1.39e-04
+[ep 7/12 s0] step 4070/7752 loss=0.2510 pos=0.0594 neg=0.0852 rank=0.1063 lr=1.38e-04
+[ep 7/12 s0] step 4080/7752 loss=0.5035 pos=0.2008 neg=0.1523 rank=0.1504 lr=1.38e-04
+[ep 7/12 s0] step 4090/7752 loss=0.3256 pos=0.1383 neg=0.0881 rank=0.0992 lr=1.37e-04
+[ep 7/12 s0] step 4100/7752 loss=0.3917 pos=0.1265 neg=0.1302 rank=0.1350 lr=1.36e-04
+[ep 7/12 s0] step 4110/7752 loss=0.1179 pos=0.0263 neg=0.0424 rank=0.0491 lr=1.36e-04
+[ep 7/12 s0] step 4120/7752 loss=0.0654 pos=0.0523 neg=0.0107 rank=0.0024 lr=1.35e-04
+[ep 7/12 s0] step 4130/7752 loss=0.2170 pos=0.1062 neg=0.0569 rank=0.0538 lr=1.35e-04
+[ep 7/12 s0] step 4140/7752 loss=0.2167 pos=0.0910 neg=0.0944 rank=0.0313 lr=1.34e-04
+[ep 7/12 s0] step 4150/7752 loss=0.2996 pos=0.1328 neg=0.0771 rank=0.0897 lr=1.33e-04
+[ep 7/12 s0] step 4160/7752 loss=0.0846 pos=0.0371 neg=0.0385 rank=0.0089 lr=1.33e-04
+[ep 7/12 s0] step 4170/7752 loss=0.1916 pos=0.0649 neg=0.0815 rank=0.0452 lr=1.32e-04
+[ep 7/12 s0] step 4180/7752 loss=0.3665 pos=0.1458 neg=0.1392 rank=0.0815 lr=1.32e-04
+[ep 7/12 s0] step 4190/7752 loss=0.4336 pos=0.1663 neg=0.1350 rank=0.1324 lr=1.31e-04
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
+[ep 7/12 s1] step 4200/7752 loss=0.3059 pos=0.1419 neg=0.0951 rank=0.0689 lr=1.30e-04
+[ep 7/12 s1] step 4210/7752 loss=0.2362 pos=0.1296 neg=0.0709 rank=0.0356 lr=1.30e-04
+[ep 7/12 s1] step 4220/7752 loss=0.0671 pos=0.0352 neg=0.0274 rank=0.0045 lr=1.29e-04
+[ep 7/12 s1] step 4230/7752 loss=0.2196 pos=0.0896 neg=0.0879 rank=0.0421 lr=1.29e-04
+[ep 7/12 s1] step 4240/7752 loss=0.1906 pos=0.0766 neg=0.0465 rank=0.0675 lr=1.28e-04
+[ep 7/12 s1] step 4250/7752 loss=0.1971 pos=0.0739 neg=0.0769 rank=0.0464 lr=1.27e-04
+[ep 7/12 s1] step 4260/7752 loss=0.3826 pos=0.1644 neg=0.0777 rank=0.1405 lr=1.27e-04
+[ep 7/12 s1] step 4270/7752 loss=0.3317 pos=0.0928 neg=0.1227 rank=0.1163 lr=1.26e-04
+[ep 7/12 s1] step 4280/7752 loss=0.1763 pos=0.0768 neg=0.0700 rank=0.0296 lr=1.26e-04
+[ep 7/12 s1] step 4290/7752 loss=0.3604 pos=0.1698 neg=0.0887 rank=0.1019 lr=1.25e-04
+[ep 7/12 s1] step 4300/7752 loss=0.0734 pos=0.0227 neg=0.0389 rank=0.0119 lr=1.24e-04
+[ep 7/12 s1] step 4310/7752 loss=0.3102 pos=0.1489 neg=0.0627 rank=0.0986 lr=1.24e-04
+[ep 7/12 s1] step 4320/7752 loss=0.0612 pos=0.0308 neg=0.0280 rank=0.0024 lr=1.23e-04
+[ep 7/12 s1] step 4330/7752 loss=0.2035 pos=0.0423 neg=0.0915 rank=0.0697 lr=1.23e-04
+[ep 7/12 s1] step 4340/7752 loss=0.4011 pos=0.2229 neg=0.0753 rank=0.1030 lr=1.22e-04
+[ep 7/12 s1] step 4350/7752 loss=0.1499 pos=0.0297 neg=0.0698 rank=0.0503 lr=1.21e-04
+[ep 7/12 s1] step 4360/7752 loss=0.1239 pos=0.0413 neg=0.0321 rank=0.0505 lr=1.21e-04
+[ep 7/12 s1] step 4370/7752 loss=0.6652 pos=0.2686 neg=0.1494 rank=0.2473 lr=1.20e-04
+[ep 7/12 s1] step 4380/7752 loss=0.5979 pos=0.2457 neg=0.1478 rank=0.2044 lr=1.20e-04
+[ep 7/12 s1] step 4390/7752 loss=0.1165 pos=0.0657 neg=0.0199 rank=0.0309 lr=1.19e-04
+[ep 7/12 s1] step 4400/7752 loss=0.2700 pos=0.0916 neg=0.0813 rank=0.0970 lr=1.18e-04
+[ep 7/12 s1] step 4410/7752 loss=0.3406 pos=0.1393 neg=0.1026 rank=0.0987 lr=1.18e-04
+[ep 7/12 s1] step 4420/7752 loss=0.3992 pos=0.1705 neg=0.1083 rank=0.1204 lr=1.17e-04
+[ep 7/12 s1] step 4430/7752 loss=1.0325 pos=0.3832 neg=0.2138 rank=0.4356 lr=1.17e-04
+[ep 7/12 s1] step 4440/7752 loss=0.1427 pos=0.0414 neg=0.0585 rank=0.0428 lr=1.16e-04
+[ep 7/12 s1] step 4450/7752 loss=0.2808 pos=0.0575 neg=0.1607 rank=0.0626 lr=1.15e-04
+[ep 7/12 s1] step 4460/7752 loss=0.2077 pos=0.0673 neg=0.0712 rank=0.0692 lr=1.15e-04
+[ep 7/12 s1] step 4470/7752 loss=0.2603 pos=0.0720 neg=0.1414 rank=0.0470 lr=1.14e-04
+[ep 7/12 s1] step 4480/7752 loss=0.3936 pos=0.1499 neg=0.1223 rank=0.1214 lr=1.14e-04
+[ep 7/12 s1] step 4490/7752 loss=0.2350 pos=0.0905 neg=0.0709 rank=0.0737 lr=1.13e-04
+[ep 7/12 s1] step 4500/7752 loss=0.2583 pos=0.1050 neg=0.1094 rank=0.0439 lr=1.13e-04
+[ep 7/12 s1] step 4510/7752 loss=0.1741 pos=0.0670 neg=0.0524 rank=0.0547 lr=1.12e-04
+[ep 7/12 s1] step 4520/7752 loss=0.2011 pos=0.0889 neg=0.0788 rank=0.0333 lr=1.11e-04
+[epoch 7/12] time=1752.4s VAL        n=60101 tpr=0.718 fpr=0.055 prec=0.846 opt=0.618 top4=0.944 orc= 72.4% loss=1.3897
+[early stop] best epoch=4 val_loss=1.132583
 --- threshold sweep on valid ---
-p=0.02     n=60101 tpr=0.996 fpr=0.612 prec=0.478 opt=0.764 top4=0.933 orc= 78.0%
-p=0.05     n=60101 tpr=0.988 fpr=0.496 prec=0.519 opt=0.759 top4=0.933 orc= 78.4%
-p=0.10     n=60101 tpr=0.973 fpr=0.394 prec=0.560 opt=0.748 top4=0.933 orc= 78.3%
-p=0.20     n=60101 tpr=0.939 fpr=0.279 prec=0.617 opt=0.726 top4=0.933 orc= 77.6%
-p=0.30     n=60101 tpr=0.900 fpr=0.204 prec=0.662 opt=0.700 top4=0.933 orc= 76.4%
-p=0.40     n=60101 tpr=0.855 fpr=0.150 prec=0.703 opt=0.671 top4=0.933 orc= 75.0%
-p=0.50     n=60101 tpr=0.803 fpr=0.108 prec=0.742 opt=0.637 top4=0.933 orc= 73.1%
-p=0.60     n=60101 tpr=0.740 fpr=0.073 prec=0.784 opt=0.597 top4=0.933 orc= 70.4%
-p=0.70     n=60101 tpr=0.659 fpr=0.047 prec=0.827 opt=0.544 top4=0.933 orc= 67.0%
-p=0.80     n=60101 tpr=0.553 fpr=0.025 prec=0.878 opt=0.469 top4=0.933 orc= 61.8%
-p=0.90     n=60101 tpr=0.414 fpr=0.009 prec=0.933 opt=0.364 top4=0.933 orc= 53.6%
-p=0.95     n=60101 tpr=0.311 fpr=0.004 prec=0.965 opt=0.279 top4=0.933 orc= 45.5%
-p=0.98     n=60101 tpr=0.214 fpr=0.001 prec=0.985 opt=0.194 top4=0.933 orc= 36.3%
-best_threshold=0.05 (oracle_pct=78.4%)
-[cache] removed /root/autodl-tmp/evolution-infer/cache/4deef2b282d7c18c/train_shard1
-[cache:test] total=1247 cached=1 missing=1246 free_disk=345.6GB
-[cache:test] 1/1246 (4460 tok/s, elapsed=1s, eta=779s)
-[cache:test] 50/1246 (4995 tok/s, elapsed=28s, eta=661s)
-[cache:test] 100/1246 (4810 tok/s, elapsed=67s, eta=763s)
-[cache:test] 150/1246 (4763 tok/s, elapsed=119s, eta=867s)
-[cache:test] 200/1246 (4723 tok/s, elapsed=175s, eta=913s)
-[cache:test] 250/1246 (4748 tok/s, elapsed=192s, eta=765s)
-[cache:test] 300/1246 (4738 tok/s, elapsed=215s, eta=678s)
-[cache:test] 350/1246 (4720 tok/s, elapsed=247s, eta=633s)
-[cache:test] 400/1246 (4712 tok/s, elapsed=272s, eta=576s)
-[cache:test] 450/1246 (4696 tok/s, elapsed=305s, eta=539s)
-[cache:test] 500/1246 (4683 tok/s, elapsed=333s, eta=496s)
-[cache:test] 550/1246 (4680 tok/s, elapsed=359s, eta=454s)
-[cache:test] 600/1246 (4682 tok/s, elapsed=385s, eta=414s)
-[cache:test] 650/1246 (4680 tok/s, elapsed=411s, eta=377s)
-[cache:test] 700/1246 (4678 tok/s, elapsed=449s, eta=350s)
-[cache:test] 750/1246 (4677 tok/s, elapsed=490s, eta=324s)
-[cache:test] 800/1246 (4674 tok/s, elapsed=531s, eta=296s)
-[cache:test] 850/1246 (4673 tok/s, elapsed=558s, eta=260s)
-[cache:test] 900/1246 (4673 tok/s, elapsed=572s, eta=220s)
-[cache:test] 950/1246 (4676 tok/s, elapsed=592s, eta=184s)
-[cache:test] 1000/1246 (4678 tok/s, elapsed=615s, eta=151s)
-[cache:test] 1050/1246 (4681 tok/s, elapsed=650s, eta=121s)
-[cache:test] 1100/1246 (4679 tok/s, elapsed=663s, eta=88s)
-[cache:test] 1150/1246 (4677 tok/s, elapsed=673s, eta=56s)
-[cache:test] 1200/1246 (4674 tok/s, elapsed=693s, eta=27s)
-[cache:test] 1246/1246 (4675 tok/s, elapsed=713s, eta=0s)
-=== TEST (start_threshold=0.05) ===
-copygen/code n=6633 tpr=0.993 fpr=0.415 prec=0.563 opt=0.804 top4=0.946 orc= 78.9% loss=0.6854
-copygen/contract n=5506 tpr=0.993 fpr=0.127 prec=0.850 opt=0.935 top4=0.991 orc= 93.6% loss=0.2990
-copygen/literature n=1705 tpr=0.990 fpr=0.253 prec=0.739 opt=0.914 top4=0.989 orc= 92.3% loss=0.3418
-codex      n=15983 tpr=0.987 fpr=0.463 prec=0.541 opt=0.762 top4=0.936 orc= 78.1% loss=0.7392
-claude     n=6424 tpr=0.989 fpr=0.434 prec=0.525 opt=0.737 top4=0.920 orc= 71.0% loss=0.7084
-chatgpt    n=11640 tpr=0.984 fpr=0.649 prec=0.426 opt=0.676 top4=0.890 orc= 59.8% loss=1.0945
-dspark     n=12046 tpr=0.989 fpr=0.644 prec=0.447 opt=0.712 top4=0.908 orc= 63.4% loss=1.0420
-Overall    n=59937 tpr=0.988 fpr=0.490 prec=0.522 opt=0.758 top4=0.927 orc= 77.7% loss=0.8081
+p=0.02     n=60101 tpr=0.969 fpr=0.395 prec=0.575 opt=0.771 top4=0.941 orc= 80.5%
+p=0.05     n=60101 tpr=0.946 fpr=0.308 prec=0.620 opt=0.759 top4=0.941 orc= 80.2%
+p=0.10     n=60101 tpr=0.916 fpr=0.238 prec=0.663 opt=0.741 top4=0.941 orc= 79.4%
+p=0.20     n=60101 tpr=0.868 fpr=0.171 prec=0.715 opt=0.713 top4=0.941 orc= 78.0%
+p=0.30     n=60101 tpr=0.824 fpr=0.129 prec=0.754 opt=0.686 top4=0.941 orc= 76.4%
+p=0.40     n=60101 tpr=0.783 fpr=0.100 prec=0.785 opt=0.658 top4=0.941 orc= 74.6%
+p=0.50     n=60101 tpr=0.740 fpr=0.078 prec=0.815 opt=0.631 top4=0.941 orc= 72.8%
+p=0.60     n=60101 tpr=0.693 fpr=0.060 prec=0.842 opt=0.598 top4=0.941 orc= 70.7%
+p=0.70     n=60101 tpr=0.640 fpr=0.043 prec=0.870 opt=0.558 top4=0.941 orc= 68.1%
+p=0.80     n=60101 tpr=0.574 fpr=0.027 prec=0.902 opt=0.508 top4=0.941 orc= 64.5%
+p=0.90     n=60101 tpr=0.478 fpr=0.014 prec=0.936 opt=0.431 top4=0.941 orc= 58.8%
+p=0.95     n=60101 tpr=0.395 fpr=0.007 prec=0.960 opt=0.361 top4=0.941 orc= 53.2%
+p=0.98     n=60101 tpr=0.303 fpr=0.003 prec=0.978 opt=0.279 top4=0.941 orc= 46.1%
+best_threshold=0.02 (oracle_pct=80.5%)
+2026-12-12 10:26:02  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-12 10:26:03  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+2026-12-12 10:26:27  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-12 10:26:28  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+2026-12-12 10:26:35  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-12 10:26:36  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+2026-12-12 10:30:59  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-12 10:31:00  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+=== TEST (start_threshold=0.02) ===
+copygen/code n=6633 tpr=0.984 fpr=0.345 prec=0.618 opt=0.829 top4=0.955 orc= 82.7% loss=0.8732
+copygen/contract n=5506 tpr=0.992 fpr=0.094 prec=0.890 opt=0.950 top4=0.993 orc= 95.5% loss=0.2698
+copygen/literature n=1705 tpr=0.977 fpr=0.176 prec=0.799 opt=0.917 top4=0.995 orc= 92.5% loss=0.4906
+codex      n=15983 tpr=0.974 fpr=0.370 prec=0.593 opt=0.769 top4=0.945 orc= 80.0% loss=1.0677
+claude     n=6424 tpr=0.967 fpr=0.328 prec=0.594 opt=0.750 top4=0.932 orc= 74.5% loss=1.0514
+chatgpt    n=11640 tpr=0.952 fpr=0.521 prec=0.484 opt=0.693 top4=0.903 orc= 65.6% loss=1.6014
+dspark     n=12046 tpr=0.968 fpr=0.514 prec=0.506 opt=0.729 top4=0.917 orc= 67.0% loss=1.4811
+Overall    n=59937 tpr=0.971 fpr=0.390 prec=0.580 opt=0.772 top4=0.937 orc= 80.6% loss=1.1414
 --- by candidate count ---
-1          n=8494 tpr=0.971 fpr=0.253 prec=0.668 opt=0.971 top4=1.000 orc= 93.5%
-2-8        n=21938 tpr=0.983 fpr=0.427 prec=0.552 opt=0.835 top4=0.993 orc= 84.4%
-9-32       n=16399 tpr=0.993 fpr=0.629 prec=0.471 opt=0.716 top4=0.924 orc= 70.9%
-33+        n=13106 tpr=0.996 fpr=0.665 prec=0.489 opt=0.627 top4=0.823 orc= 71.3%
-locate latency (ms): mean=1.554 p50=1.535 p95=1.738 p99=2.188
+1          n=8494 tpr=0.975 fpr=0.259 prec=0.663 opt=0.975 top4=1.000 orc= 94.0%
+2-8        n=21938 tpr=0.968 fpr=0.359 prec=0.595 opt=0.842 top4=0.993 orc= 86.0%
+9-32       n=16399 tpr=0.970 fpr=0.464 prec=0.545 opt=0.729 top4=0.932 orc= 74.8%
+33+        n=13106 tpr=0.973 fpr=0.479 prec=0.566 opt=0.655 top4=0.849 orc= 75.5%
+locate latency (ms): mean=1.642 p50=1.635 p95=1.803 p99=2.045
 done! report saved to /root/autodl-tmp/evolution-infer/results/train_l_locator_report.json
 EXIT_CODE=0

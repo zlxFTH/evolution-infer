@@ -70,6 +70,8 @@ def cache_subdir_name(split, shard=None):
 
 def clean_cache_dirs(cache_dir, model, subdirs):
   root = cache_dir / model_cache_key(model)
+  if (root / ".keep").exists():
+    return
   for name in subdirs:
     target = root / name
     if target.exists():

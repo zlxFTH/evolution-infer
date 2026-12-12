@@ -1,5 +1,7 @@
 import argparse
 from array import array
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from hashlib import sha256
 from pathlib import Path
@@ -11,6 +13,9 @@ from evo_infer.params import Spec
 from .common import (
   CACHE_DIR, DATASET_DIR, ROOT, load_backbone, load_jsonl, prefill_hidden,
 )
+
+PREFETCH_WORKERS = 4
+PREFETCH_FACTOR  = 2
 
 class HiddenExtractor:
   def __init__(self, model):
@@ -82,12 +87,47 @@ def gpu_autocast(device):
     return torch.autocast("cuda", dtype=torch.bfloat16)
   return nullcontext()
 
-def load_hidden(source, ids=None):
+def load_hidden(source, ids=None, mmap=True):
   if callable(source):
     return source(ids)
   if isinstance(source, (tuple, list)):
     return source
-  return torch.load(source, map_location="cpu", weights_only=True, mmap=True)
+  return torch.load(source, map_location="cpu", weights_only=True, mmap=mmap)
+
+def prefetch_items(items, workers=PREFETCH_WORKERS):
+  if workers <= 1:
+    yield from items
+    return
+
+  it    = iter(items)
+  limit = workers * PREFETCH_FACTOR
+  queue = deque()
+
+  def enqueue(pool):
+    pair = next(it, None)
+    if pair is None:
+      return False
+    row, source = pair
+    if isinstance(source, (str, Path)):
+      fut = pool.submit(load_hidden, source, None, False)
+      queue.append((row, fut, True))
+    else:
+      queue.append((row, source, False))
+    return True
+
+  with ThreadPoolExecutor(max_workers=workers) as pool:
+    for _ in range(limit):
+      if not enqueue(pool):
+        break
+    try:
+      while queue:
+        row, value, is_fut = queue.popleft()
+        enqueue(pool)
+        yield row, (value.result() if is_fut else value)
+    finally:
+      for _, value, is_fut in queue:
+        if is_fut:
+          value.cancel()
 
 def encode_inputs(locator, source, tokens, labels):
   dev    = locator_device(locator)
