@@ -33,9 +33,11 @@ class Session:
   def __init__(self, model, len_prompt, max_new_tokens):
     self.model      = model
     self.t          = 0
+
     block_size      = model.params.cache.block_size
     size            = len_prompt + max_new_tokens
     num_blocks      = max(1, (size + block_size - 1) // block_size)
+    
     self.cache       = KVCache(num_blocks, model)
     self.block_table = list(range(num_blocks))
 
