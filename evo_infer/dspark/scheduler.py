@@ -12,9 +12,7 @@ class Scheduler:
     cands.sort(reverse=True)
     n = len(max_lens)
 
-    sp       = self.params.spec
-    cost_r   = sp.verify_cost
-    undo_c   = sp.undo_cost
+    s        = self.params.spec
     best_k   = 0
     best_tps = float(n)
     expected = float(n)
@@ -25,7 +23,7 @@ class Scheduler:
       expected   += p
       fail_sum   += cur_surv[b] - p
       cur_surv[b] = p
-      cost = 1.0 + cost_r * (k / n) + undo_c * (fail_sum / n)
+      cost = 1.0 + s.verify_cost * k + s.undo_cost * fail_sum
       tps  = expected / cost
       if tps > best_tps:
         best_k, best_tps = k, tps
