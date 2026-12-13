@@ -72,6 +72,27 @@ class InferEngineTest(unittest.TestCase):
     budget = int(total * 0.5) - (total - free) - gdn
     self.assertEqual(actual, max(1, budget // block))
 
+  def test_auto_num_blocks_deducts_spec_snapshot_and_sessions(self):
+    free, total = 3 << 30, 4 << 30
+    base = Params(
+      runtime=Runtime(device="cuda:0", max_tot_tokens=1024),
+      scheduler=Scheduler(max_seqs=2),
+      cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
+      model=self.model_cfg,
+      spec=Spec(mode="none"),
+    )
+    mix = Params(
+      runtime=Runtime(device="cuda:0", max_tot_tokens=1024),
+      scheduler=Scheduler(max_seqs=2),
+      cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
+      model=self.model_cfg,
+      spec=Spec(mode="mix"),
+    )
+    with patch.object(torch.cuda, "mem_get_info", return_value=(free, total)):
+      n_base = auto_num_blocks(base)
+      n_mix  = auto_num_blocks(mix)
+    self.assertLess(n_mix, n_base)
+
   def test_dealloc_trims_or_frees_all_blocks(self):
     params = self.params(max_seqs=2, block_size=4)
     manager = BlockManager(8, params)

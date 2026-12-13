@@ -50,11 +50,13 @@ class SchedulerTest(unittest.TestCase):
     )
     scheduler = mk(0.1, 0.0)
     self.assertEqual(scheduler.schedule(probs, [3, 3, 1]), [2, 3, 1])
-    self.assertEqual(mk(1.0, 0.0).schedule(probs, [3, 3, 1]), [1, 0, 1])
+    self.assertEqual(mk(0.8, 0.0).schedule(probs, [3, 3, 1]), [1, 0, 1])
+    self.assertEqual(mk(1.0, 0.0).schedule(probs, [3, 3, 1]), [0, 0, 0])
     self.assertEqual(scheduler.schedule(probs, [0, 0, 0]), [0, 0, 0])
-    # With GDN undo_cost=1.0, uncertain steps are pruned aggressively.
+    # High undo_cost prunes uncertain steps; lightweight replay unlocks them.
     risky = torch.tensor([[0.99, 0.99, 0.4]])
     self.assertEqual(mk(0.05, 1.0).schedule(risky, [3]), [2])
+    self.assertEqual(mk(0.05, 0.06).schedule(risky, [3]), [3])
 
 class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
@@ -177,18 +179,26 @@ class EngineTest(unittest.TestCase):
       patch.object(
         engine.cache, "restore_gdn", wraps=engine.cache.restore_gdn,
       ) as restore,
+      patch.object(
+        engine, "_replay_gdn", wraps=engine._replay_gdn,
+      ) as replay_gdn,
     ):
       self.assertEqual(engine.step(), [])
     self.assertEqual([
       (c.args[4].q_lens, c.args[3])
       for c in forward.call_args_list
     ], [([3, 5, 1], False)])
+    # GDN-only replay skips full-backbone re-forward completely.
     self.assertEqual(
       [c.args[3].q_lens for c in backbone.call_args_list],
-      [[3, 5, 1], [2]],
+      [[3, 5, 1]],
     )
     restore.assert_called_once()
     self.assertEqual(restore.call_args.args[0], [seqs[1].gdn_id])
+    replay_gdn.assert_called_once()
+    self.assertEqual(
+      [e - s for s, e in replay_gdn.call_args.args[1]], [2],
+    )
     self.assertEqual([s.num_gen_tokens for s in seqs], [4, 3, 2])
     for seq in seqs:
       self.assertEqual(seq.num_cached_tokens, seq.num_tokens - 1)

@@ -44,7 +44,7 @@ class MixSession:
       return
     self.l_sess.commit(ids, hiddens)
     self.r_sess.commit(hiddens)
-    self.d_sess.commit(hiddens)
+    dspark.commit([self.d_sess], hiddens, [(0, len(hiddens[0]))])
     self.t = self.d_sess.t
 
   def locate(self, next_id):

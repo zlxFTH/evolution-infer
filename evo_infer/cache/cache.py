@@ -17,6 +17,7 @@ class BatchContext:
   attn_plan    : object = None
   gdn_chunks   : object = None
   need_selected: bool   = True
+  gdn_trace    : object = None
 
 def single_ctx(length, block_size, device):
   pages = (length + block_size - 1) // block_size

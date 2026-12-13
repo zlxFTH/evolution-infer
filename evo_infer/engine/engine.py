@@ -68,22 +68,51 @@ class LLMEngine:
     )
     return tensor(positions, torch.long), tensor(input_ids, torch.long), ctx
 
-  def _forward(self, seqs, is_prefill, last_only):
+  def _forward(self, seqs, is_prefill, last_only, trace_gdn):
     positions, ids, ctx = self._pack(seqs, is_prefill)
     ctx.need_selected   = self.need_selected
+    if trace_gdn:
+      ctx.gdn_trace = [None] * self.params.model.num_layers
     logits, hidden, selected = self.model(
       positions, ids, self.cache, last_only, ctx,
     )
     return logits, hidden, selected, ctx
 
-  def _replay_forward(self, seqs):
-    positions, ids, ctx = self._pack(seqs, False)
-    ctx.need_selected   = self.need_selected
-    hidden, selected    = self.model.model(positions, ids, self.cache, ctx)
-    return hidden, selected, ctx
+  def _replay_gdn(self, replay, spans, gdn_trace):
+    dev       = self.params.runtime.device
+    q_offsets = [0]
+    q_lens    = []
+    for s, e in spans:
+      q_lens.append(e - s)
+      q_offsets.append(q_offsets[-1] + e - s)
+    gdn_ids = [seq.gdn_id for seq in replay]
+    empty   = torch.empty(0, dtype=torch.long, device=dev)
+    ctx     = BatchContext(
+      False, q_offsets, q_lens, q_lens, empty, [], gdn_ids,
+      torch.tensor(q_offsets, dtype=torch.int32, device=dev),
+      torch.tensor(gdn_ids, dtype=torch.int32, device=dev),
+      max(q_lens),
+    )
+    m     = self.params.model
+    total = q_offsets[-1]
+    z     = torch.zeros(
+      (total, m.v_dim), dtype=self.params.runtime.dtype, device=dev,
+    )
+    for layer_id, layer in enumerate(self.model.model.layers):
+      if layer.is_full:
+        continue
+      raw_qkv, raw_a, raw_b = gdn_trace[layer_id]
+      if len(spans) == 1:
+        s, e = spans[0]
+        qkv, a, b = raw_qkv[s : e], raw_a[s : e], raw_b[s : e]
+      else:
+        qkv = torch.cat([raw_qkv[s : e] for s, e in spans], dim=0)
+        a   = torch.cat([raw_a[s : e] for s, e in spans], dim=0)
+        b   = torch.cat([raw_b[s : e] for s, e in spans], dim=0)
+      layer.linear_attn.replay_gdn(qkv, z, a, b, self.cache, ctx)
 
   def _prefill(self, seqs):
-    logits, hidden, selected, ctx = self._forward(seqs, True, True)
+    logits, hidden, selected, ctx = self._forward(seqs, True, True, False)
     if self.drafter is not None:
       spans = list(zip(ctx.q_offsets, ctx.q_offsets[1:]))
       self.drafter.commit(seqs, hidden, selected, spans)
@@ -106,10 +135,10 @@ class LLMEngine:
     snap      = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
     logits, hidden, selected, ctx = self._forward(
-      seqs, False, self.drafter is None,
+      seqs, False, self.drafter is None, bool(gdn_ids),
     )
     picks = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
-    emitted, replay, ok_seqs, ok_spans = [], [], [], []
+    emitted, replay, replay_spans, commit_spans = [], [], [], []
     for i, seq in enumerate(seqs):
       start, end = ctx.q_offsets[i:i + 2]
       extra      = extras.get(seq.seq_id, ())
@@ -120,16 +149,15 @@ class LLMEngine:
           logits[start:end], extra, draft_probs.get(seq.seq_id), temp,
         )
       emitted.append(output)
-      seq.num_scheduled_tokens = accepted + 1
-      if accepted == len(extra):
-        ok_seqs.append(seq)
-        ok_spans.append((start, end))
-      else:
-        del seq.token_ids[seq.num_cached_tokens + accepted + 1:]
+      keep = accepted + 1
+      seq.num_scheduled_tokens = keep
+      commit_spans.append((start, start + keep))
+      if accepted < len(extra):
+        del seq.token_ids[seq.num_cached_tokens + keep:]
         replay.append(seq)
-    if self.drafter is not None and ok_seqs:
-      self.drafter.commit(ok_seqs, hidden, selected, ok_spans)
-    # Release verification logits before projecting the replay batch.
+        replay_spans.append((start, start + keep))
+    if self.drafter is not None:
+      self.drafter.commit(seqs, hidden, selected, commit_spans)
     del logits, hidden, selected, draft_probs
     if replay:
       replay_ids = [seq.gdn_id for seq in replay]
@@ -137,9 +165,7 @@ class LLMEngine:
       self.cache.restore_gdn(
         replay_ids, tuple(s[:, indices] for s in snap),
       )
-      hidden, selected, ctx = self._replay_forward(replay)
-      spans = list(zip(ctx.q_offsets, ctx.q_offsets[1:]))
-      self.drafter.commit(replay, hidden, selected, spans)
+      self._replay_gdn(replay, replay_spans, ctx.gdn_trace)
     self._commit(seqs, emitted)
 
   def _propose(self, seqs):

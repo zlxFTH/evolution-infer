@@ -3,6 +3,20 @@ from collections import deque
 
 import torch
 
+def _spec_reserve_bytes(params, gdn_bytes):
+  mode = params.spec.mode
+  if mode == "none":
+    return 0
+  # Snapshot buffer for GDN rollback plus per-sequence drafter session caches.
+  elems = 0
+  if mode in ("dspark", "copygen+dspark", "copy_locator+dspark", "mix"):
+    d = params.dspark
+    elems += 2 * d.num_layers * d.num_kv_heads * d.head_dim
+  if mode in ("copy_locator", "copy_locator+dspark", "mix"):
+    elems += 3 * params.spec.locator_dim
+  cap = params.scheduler.max_seqs * params.runtime.max_tot_tokens
+  return gdn_bytes + cap * elems * params.runtime.dtype.itemsize
+
 def auto_num_blocks(params):
   device     = params.runtime.device
   dtype      = params.runtime.dtype
@@ -22,9 +36,10 @@ def auto_num_blocks(params):
   block_bytes = (
     2 * num_full * block_size * math.prod(m.kv_shape) * dtype.itemsize
   )
-  budget = (
+  reserve = gdn_bytes + _spec_reserve_bytes(params, gdn_bytes)
+  budget  = (
     int(total * params.cache.gpu_memory_utilization)
-    - (total - free) - gdn_bytes
+    - (total - free) - reserve
   )
   return max(1, budget // block_bytes)
 

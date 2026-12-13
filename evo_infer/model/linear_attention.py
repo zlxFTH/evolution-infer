@@ -50,6 +50,8 @@ class LinearAttention(nn.Module):
     z = self.in_proj_z(x)
     a = self.in_proj_a(x)
     b = self.in_proj_b(x)
+    if batch_ctx.gdn_trace is not None:
+      batch_ctx.gdn_trace[self.layer_id] = (qkv, a, b)
 
     qkv = batch_causal_conv1d(
       qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch_ctx,
@@ -66,3 +68,19 @@ class LinearAttention(nn.Module):
       m.num_linear_kq_heads, m.num_linear_v_heads, m.rms_norm_eps,
     )
     return self.out_proj(out)
+
+  def replay_gdn(self, qkv, z, a, b, cache, batch_ctx):
+    m = self.params.model
+    qkv = batch_causal_conv1d(
+      qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch_ctx,
+    )
+    fn = (
+      fused_gdn_decode
+      if can_use_fused_gdn_decode(qkv, m.linear_head_dim, batch_ctx)
+      else fused_chunk_gdn
+    )
+    fn(
+      qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
+      cache.recur_state[self.layer_id], batch_ctx,
+      m.num_linear_kq_heads, m.num_linear_v_heads, m.rms_norm_eps,
+    )

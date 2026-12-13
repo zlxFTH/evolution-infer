@@ -30,7 +30,7 @@ class Spec:
   locator_dim   : int             = 512
   min_copy      : int             = 5
   verify_cost   : float           = 0.05
-  undo_cost     : float           = 1.0
+  undo_cost     : float           = 0.17
   hidden_layers : tuple[int, ...] = (3, 19, 47, 63)
   copygen_ckpt  : str | None      = None
   l_ckpt        : str | None      = None

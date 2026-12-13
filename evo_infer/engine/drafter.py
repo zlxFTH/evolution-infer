@@ -206,7 +206,7 @@ class DSparkDrafter(_StateDrafter):
         )
       sessions.append(self.states[sid])
     packed, out_spans, _ = _pack_selected(selected, spans)
-    dspark.commit_batch(self.model, sessions, packed, out_spans)
+    dspark.commit(sessions, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
     d_sessions = [self.states[seq.seq_id] for seq in seqs]
@@ -257,7 +257,7 @@ class MixDrafter(_StateDrafter):
       self.model.start, l_s, ids_list, packed, out_spans, last_idx,
     )
     commit_r_batch(self.model.end, r_s, packed, out_spans, last_idx)
-    dspark.commit_batch(self.model.draft, d_s, packed, out_spans)
+    dspark.commit(d_s, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
     return propose_mix(

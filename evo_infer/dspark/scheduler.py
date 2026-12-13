@@ -1,5 +1,3 @@
-import math
-
 class Scheduler:
   def __init__(self, params):
     self.params = params
@@ -18,15 +16,17 @@ class Scheduler:
     cost_r   = sp.verify_cost
     undo_c   = sp.undo_cost
     best_k   = 0
-    best_tps = n / (1.0 + cost_r * n)
+    best_tps = float(n)
     expected = float(n)
     cur_surv = [1.0] * n
+    fail_sum = 0.0
 
     for k, (p, b) in enumerate(cands, start=1):
-      expected += p
+      expected   += p
+      fail_sum   += cur_surv[b] - p
       cur_surv[b] = p
-      undo = undo_c * (1.0 - math.prod(cur_surv))
-      tps = expected / (1.0 + cost_r * (n + k) + undo)
+      cost = 1.0 + cost_r * (k / n) + undo_c * (fail_sum / n)
+      tps  = expected / cost
       if tps > best_tps:
         best_k, best_tps = k, tps
 
