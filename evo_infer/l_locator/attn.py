@@ -4,11 +4,13 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
+from ..ops.activation import silu_and_mul
+from ..ops.norm import fused_add_rms_norm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 from ..utils.encoder import FeatureEncoder
 from ..utils.index import StartIndex
 from ..utils.mlp import GatedMLP
-from ..utils.norm import RMSNorm
+from ..utils.norm import RMS_NORM_EPS, RMSNorm
 
 def _threshold_logit(threshold):
   return math.log(threshold / (1.0 - threshold))
@@ -79,11 +81,13 @@ class CrossAttn(nn.Module):
     m, d  = s.shape
     h, hd = self.num_heads, self.head_dim
 
-    q = self.q_proj(self.norm(s)).view(m, h, hd)
-    q = apply_interleaved_rope(q, pos[:, None], ROPE_BASE)[:, :, None, :]
+    q   = self.q_proj(self.norm(s)).view(m, h, hd)
+    q   = apply_interleaved_rope(q, pos[:, None], ROPE_BASE)[:, :, None, :]
     out = F.scaled_dot_product_attention(q, k_win, v_win, attn_mask=mask)
-    s = s + self.o_proj(out.reshape(m, d))
-    return s + self.ffn(s)
+    z, s = fused_add_rms_norm(
+      self.o_proj(out.reshape(m, d)), s, self.ffn.norm.weight, RMS_NORM_EPS,
+    )
+    return s + self.ffn.down(silu_and_mul(self.ffn.gate(z), self.ffn.up(z)))
 
 class LLocator(nn.Module):
   def __init__(self, params):
@@ -106,6 +110,20 @@ class LLocator(nn.Module):
       CrossAttn(d, l.num_heads) for _ in range(l.num_layers)
     )
     self.start_head = GatedMLP(2 * d, d, 1)
+    self._kv_key    = None
+    self._kv_w      = None
+
+  def _packed_kv(self):
+    k, v = self.k_proj.weight, self.v_proj.weight
+    key  = (
+      k.data_ptr(), v.data_ptr(),
+      -1 if k.is_inference() else k._version,
+      -1 if v.is_inference() else v._version,
+    )
+    if self._kv_key != key:
+      self._kv_w   = torch.cat((k, v), dim=0)
+      self._kv_key = key
+    return self._kv_w
 
   # hidden: 4 * list[(n, d_model)]
   def encode_src(self, hidden):
@@ -119,8 +137,12 @@ class LLocator(nn.Module):
     cfg = self.params.l_locator
     hd  = self.params.spec.locator_dim // cfg.num_heads
     h   = self.kv_norm(x)
-    k   = self.k_proj(h).view(-1, cfg.num_heads, hd)
-    v   = self.v_proj(h).view(-1, cfg.num_heads, hd)
+    if not torch.is_grad_enabled():
+      kv   = F.linear(h, self._packed_kv()).view(-1, 2, cfg.num_heads, hd)
+      k, v = kv[:, 0], kv[:, 1]
+      return apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v
+    k = self.k_proj(h).view(-1, cfg.num_heads, hd)
+    v = self.v_proj(h).view(-1, cfg.num_heads, hd)
     return apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v
 
   def project_kv(self, x, start_pos):
@@ -236,37 +258,54 @@ class LLocator(nn.Module):
       return []
     if len(sessions) == 1:
       return [sessions[0].locate(next_ids[0], top_k)]
-    out = [[] for _ in sessions]
-    cands_list, spans = [], []
-    ks, vs, masks, poss, ovs, ts, qs = [], [], [], [], [], [], []
+
+    out    = [[] for _ in sessions]
+    active = []
+    pos_l, ov_l, t_l = [], [], []
     off = 0
     for idx, (sess, next_id) in enumerate(zip(sessions, next_ids)):
       cands = sess.index.candidates(next_id)
       if not cands:
         continue
-      n       = len(cands)
-      pos, ov = sess.k.new_tensor(cands, dtype=torch.long).T
-      t_t     = pos.new_full(pos.shape, sess.t)
-      kw, vw, mk = self._window(sess.k[: sess.t], sess.v[: sess.t], pos, t_t)
-      cands_list.append((idx, cands))
-      spans.append((off, off + n))
-      ks.append(kw)
-      vs.append(vw)
-      masks.append(mk)
-      poss.append(pos)
-      ovs.append(ov)
-      ts.append(t_t)
-      qs.append(sess.last_q.expand(n, -1))
+      n = len(cands)
+      active.append((idx, cands, sess, off, off + n))
+      pos_l.extend(p for p, _ in cands)
+      ov_l.extend(o for _, o in cands)
+      t_l.extend([sess.t] * n)
       off += n
-    if not spans:
+    if not active:
       return out
+
+    ref  = active[0][2].k
+    dev  = ref.device
+    cfg  = self.params.l_locator
+    w    = cfg.right_window
+    nh   = cfg.num_heads
+    d    = self.params.spec.locator_dim
+    hd   = d // nh
+
+    meta = torch.tensor((pos_l, ov_l, t_l), dtype=torch.long, device=dev)
+    pos, ov, t_t = meta[0], meta[1], meta[2]
+    offs = torch.arange(w, device=dev)
+    win  = pos[:, None] + offs[None, :]
+    ok   = win < t_t[:, None]
+    safe = win.minimum(t_t[:, None] - 1)
+
+    k_win = ref.new_empty((off, w, nh, hd))
+    v_win = ref.new_empty((off, w, nh, hd))
+    q_all = ref.new_empty((off, d))
+    for _, _, sess, a, b in active:
+      flat = safe[a : b].reshape(-1)
+      torch.index_select(sess.k, 0, flat, out=k_win[a : b].view(-1, nh, hd))
+      torch.index_select(sess.v, 0, flat, out=v_win[a : b].view(-1, nh, hd))
+      q_all[a : b] = sess.last_q
+
     scores = self._score_windows(
-      torch.cat(ks, dim=0), torch.cat(vs, dim=0), torch.cat(masks, dim=0),
-      torch.cat(poss, dim=0), torch.cat(ovs, dim=0), torch.cat(ts, dim=0),
-      torch.cat(qs, dim=0),
+      k_win.transpose(1, 2), v_win.transpose(1, 2), ok[:, None, None, :],
+      pos, ov, t_t, q_all,
     ).tolist()
-    thresh = _threshold_logit(self.params.l_locator.start_threshold)
-    for (idx, cands), (a, b) in zip(cands_list, spans):
+    thresh = _threshold_logit(cfg.start_threshold)
+    for idx, cands, _, a, b in active:
       sub = scores[a : b]
       if max(sub) <= thresh:
         continue

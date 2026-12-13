@@ -5,13 +5,12 @@ from ..engine.sampling import sample_tokens
 from ..utils.encoder import FeatureEncoder
 from ..utils.norm import RMSNorm
 from .cache import build_paged_ctx
-from .heads import ConfHead, MarkovHead, VerifyHead
+from .heads import ConfHead, MarkovHead
 from .layer import Layer
 
 class Model(nn.Module):
   def __init__(self, params):
     super().__init__()
-
     self.params = params
     dim = params.model.hidden_size
     d   = params.dspark
@@ -19,12 +18,12 @@ class Model(nn.Module):
     self.normal_size = d.normal_size
     self.mask_emb    = nn.Parameter(torch.empty(dim))
     nn.init.normal_(self.mask_emb, std=dim ** -0.5)
+
     self.src_encoder = FeatureEncoder(params, dim)
     self.layers      = nn.ModuleList(Layer(params) for _ in range(d.num_layers))
     self.out_norm    = RMSNorm(dim)
     self.markov      = MarkovHead(params)
     self.conf_head   = ConfHead(params)
-    self.verify_head = VerifyHead(params)
 
   def encode(self, hiddens, pos):
     ctx = self.src_encoder(hiddens)
@@ -41,16 +40,11 @@ class Model(nn.Module):
       x = layer(x, pos, cache.k[i], cache.v[i], paged_ctx, intra_mask)
     return self.out_norm(x)
 
-  def verify_logits(self, h, cand_tokens, embed_tokens, lm_head):
-    dot = (h.float() * lm_head.weight[cand_tokens].float()).sum(
-      dim=-1, keepdim=True,
-    )
-    return self.verify_head(h, embed_tokens(cand_tokens), dot)
-
   def rollout(self, h, base_logits, last_tokens, embed_tokens, temperature):
     gates = self.markov.gate(h).sigmoid()
     prev  = last_tokens
     tokens, m_steps, p_steps = [], [], []
+
     for k in range(self.normal_size):
       m_k  = gates[:, k] * self.markov.in_proj(embed_tokens(prev))
       bias = self.markov.w2(m_k)
@@ -59,6 +53,7 @@ class Model(nn.Module):
       m_steps.append(m_k)
       if step_p is not None:
         p_steps.append(step_p)
+
     probs = torch.stack(p_steps, dim=1) if p_steps else None
     return torch.stack(tokens, dim=1), torch.stack(m_steps, dim=1), probs
 
@@ -68,28 +63,21 @@ class Model(nn.Module):
     embed_tokens, lm_head, temperature,
   ):
     dev      = cache.k[0].device
-    b, s     = len(ctx_lens), self.normal_size + 1
-    ctx_t    = torch.tensor(ctx_lens, dtype=torch.long, device=dev)
     last_tok = torch.tensor(last_ids, dtype=torch.long, device=dev)
-    x        = self.pack_blocks(embed_tokens(last_tok)).reshape(b * s, -1)
-    pos      = (ctx_t[:, None] + torch.arange(s, device=dev)).reshape(b * s)
-    pctx     = build_paged_ctx(block_tables, ctx_lens, [s] * b, dev)
-    h        = self(x, pos, cache, pctx, None).view(b, s, -1)[:, 1:]
+
+    # 1. Pack [last_tok, MASK * normal_size] per sequence with positions.
+    blocks  = self.pack_blocks(embed_tokens(last_tok))
+    b, s, _ = blocks.shape
+    starts  = torch.tensor(ctx_lens, dtype=torch.long, device=dev)
+    pos     = (starts[:, None] + torch.arange(s, device=dev)).flatten()
+    pctx    = build_paged_ctx(block_tables, ctx_lens, [s] * b, dev)
+
+    # 2. Run 4 paged layers and keep only the normal_size MASK positions.
+    h = self(blocks.flatten(0, 1), pos, cache, pctx, None)
+    h = h.view(b, s, -1)[:, 1:]
+
+    # 3. Parallel lm_head + lightweight 8-step Markov rollout + confidence.
     tokens, m, probs = self.rollout(
       h, lm_head(h), last_tok, embed_tokens, temperature,
     )
     return tokens.tolist(), self.conf_head(h, m), probs
-
-  @torch.inference_mode()
-  def verify_prefix(
-    self, cache, block_table, ctx_len, prefix_tokens, embed_tokens, lm_head,
-  ):
-    w = prefix_tokens.numel() - 1
-    assert w >= 1
-    dev  = prefix_tokens.device
-    pos  = torch.arange(ctx_len, ctx_len + w, device=dev)
-    pctx = build_paged_ctx([block_table], [ctx_len], [w], dev)
-    h    = self(embed_tokens(prefix_tokens[:-1]), pos, cache, pctx, "causal")
-    return self.verify_logits(
-      h, prefix_tokens[1:], embed_tokens, lm_head,
-    ).sigmoid()

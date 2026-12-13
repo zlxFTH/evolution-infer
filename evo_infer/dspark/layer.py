@@ -1,9 +1,13 @@
+import torch
+import torch.nn.functional as F
 from torch import nn
 
+from ..ops.activation import silu_and_mul
 from ..ops.attention.paged_attn import paged_cross_attention
-from ..ops.rope import apply_interleaved_rope
+from ..ops.norm import fused_add_rms_norm
+from ..ops.rope import apply_interleaved_rope, split_qkv_interleaved_rope
 from ..utils.mlp import GatedMLP
-from ..utils.norm import RMSNorm
+from ..utils.norm import RMS_NORM_EPS, RMSNorm
 
 class Layer(nn.Module):
   def __init__(self, params):
@@ -21,6 +25,21 @@ class Layer(nn.Module):
     self.v_proj    = nn.Linear(dim, kv_dim, bias=False)
     self.attn_out  = nn.Linear(q_dim, dim, bias=False)
     self.ffn       = GatedMLP(dim, dim, dim)
+    self._qkv_key  = None
+    self._qkv_w    = None
+
+  def _packed_qkv(self):
+    q, k, v = self.q_proj.weight, self.k_proj.weight, self.v_proj.weight
+    key = (
+      q.data_ptr(), k.data_ptr(), v.data_ptr(),
+      -1 if q.is_inference() else q._version,
+      -1 if k.is_inference() else k._version,
+      -1 if v.is_inference() else v._version,
+    )
+    if self._qkv_key != key:
+      self._qkv_w   = torch.cat((q, k, v), dim=0)
+      self._qkv_key = key
+    return self._qkv_w
 
   def project_kv(self, ctx, pos):
     m, d  = self.params.model, self.params.dspark
@@ -38,17 +57,15 @@ class Layer(nn.Module):
     nh, nkv = d.num_heads, d.num_kv_heads
     hd      = d.head_dim
 
-    h     = self.attn_norm(x)
-    q     = apply_interleaved_rope(
-      self.q_proj(h).view(n, nh, hd), pos[:, None], m.base,
-    )
-    k_blk = apply_interleaved_rope(
-      self.k_proj(h).view(n, nkv, hd), pos[:, None], m.base,
-    )
-    v_blk = self.v_proj(h).view(n, nkv, hd)
+    h   = self.attn_norm(x)
+    qkv = F.linear(h, self._packed_qkv()).view(n, nh + 2 * nkv, hd)
+    q, k_blk, v_blk = split_qkv_interleaved_rope(qkv, pos, nh, nkv, m.base)
 
-    out = paged_cross_attention(
+    out  = paged_cross_attention(
       q, k_blk, v_blk, k_cache, v_cache, paged_ctx, intra_mask,
     )
-    x = x + self.attn_out(out.reshape(n, nh * hd))
-    return x + self.ffn(x)
+    z, x = fused_add_rms_norm(
+      self.attn_out(out.reshape(n, nh * hd)), x,
+      self.ffn.norm.weight, RMS_NORM_EPS,
+    )
+    return x + self.ffn.down(silu_and_mul(self.ffn.gate(z), self.ffn.up(z)))

@@ -253,6 +253,38 @@ class AttnOpsTest(unittest.TestCase):
           tol = 2e-2 if dtype == torch.bfloat16 else 1e-5
           self.assertLess((got - ref).abs().max().item(), tol)
 
+  def test_fused_interleaved_rope_matches_ref(self):
+    if not torch.cuda.is_available():
+      self.skipTest("CUDA not available")
+    from evo_infer.ops.rope import (
+      apply_interleaved_rope, split_qkv_interleaved_rope,
+    )
+
+    torch.manual_seed(1120)
+    n, h_q, h_kv, d, base = 37, 16, 4, 128, 10000000.0
+    qkv = torch.randn(
+      (n, h_q + 2 * h_kv, d), device="cuda", dtype=torch.bfloat16,
+    )
+    pos = torch.randint(0, 16384, (n,), device="cuda", dtype=torch.long)
+
+    def ref_rope(x):
+      half = d // 2
+      freq = torch.arange(half, device=x.device, dtype=torch.float32) / half
+      ang  = pos[:, None, None].float() / (base ** freq)
+      c, s = ang.cos(), ang.sin()
+      x0, x1 = x[..., 0::2].float(), x[..., 1::2].float()
+      return torch.stack((x0 * c - x1 * s, x0 * s + x1 * c), dim=-1).flatten(-2)
+
+    with torch.inference_mode():
+      q_f, k_f, v_f = split_qkv_interleaved_rope(qkv, pos, h_q, h_kv, base)
+      q_raw, k_raw, v_raw = qkv.split((h_q, h_kv, h_kv), dim=1)
+      q_one = apply_interleaved_rope(q_raw, pos[:, None], base)
+
+    self.assertLess((q_f.float() - ref_rope(q_raw)).abs().max().item(), 2e-2)
+    self.assertLess((k_f.float() - ref_rope(k_raw)).abs().max().item(), 2e-2)
+    self.assertLess((q_one.float() - q_f.float()).abs().max().item(), 1e-5)
+    self.assertEqual((v_f - v_raw).abs().max().item(), 0.0)
+
 if __name__ == "__main__":
   torch.set_num_threads(1)
   unittest.main(verbosity=2)

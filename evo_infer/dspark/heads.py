@@ -30,24 +30,3 @@ class ConfHead(nn.Module):
   def forward(self, h, m):
     z = self.logits(h, m)
     return (z / self.temps[: z.size(1)]).sigmoid()
-
-class VerifyHead(nn.Module):
-  def __init__(self, params):
-    super().__init__()
-    m, d     = params.model, params.dspark
-    dim, hid = m.hidden_size, d.head_hidden
-
-    self.h_proj = nn.Linear(dim, hid, bias=False)
-    self.e_proj = nn.Linear(dim, hid, bias=False)
-    self.net    = nn.Sequential(
-      nn.Linear(hid * 2 + 1, hid),
-      nn.GELU(),
-      nn.Linear(hid, 1),
-    )
-
-  def forward(self, h, tok_emb, dot_logit):
-    feat = torch.cat(
-      (self.h_proj(h), self.e_proj(tok_emb), dot_logit.to(h.dtype)),
-      dim=-1,
-    )
-    return self.net(feat).squeeze(-1).float()

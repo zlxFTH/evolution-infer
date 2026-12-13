@@ -11,7 +11,8 @@ def _ext():
 
 def _can_bf16_vec(x):
   return (
-    x.is_cuda and x.dtype == torch.bfloat16 and x.is_contiguous()
+    not torch.is_grad_enabled()
+    and x.is_cuda and x.dtype == torch.bfloat16 and x.is_contiguous()
     and x.size(-1) % 8 == 0
   )
 

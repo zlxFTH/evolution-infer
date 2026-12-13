@@ -93,17 +93,22 @@ class RLocator(nn.Module):
     if t - l < min_copy:
       return l
     
-    src = x[l : t]
-    _, conv, recur = self.gdn.forward_seq(q, None, None)
-
-    cfg = self.params.r_locator
+    cfg    = self.params.r_locator
     # sigmoid 反函数
     thresh = math.log(cfg.stop_threshold / (1.0 - cfg.stop_threshold))
+    src    = x[l : t]
+    conv   = None
+    recur  = None
 
     start = 0
     while start < len(src):
-      end = min(start + cfg.scan_chunk, len(src))
-      feat, conv, recur = self.gdn.forward_seq(src[start : end], conv, recur)
+      end   = min(start + cfg.scan_chunk, len(src))
+      chunk = src[start : end]
+      if start == 0:
+        chunk = torch.cat((q, chunk), dim=0)
+      feat, conv, recur = self.gdn.forward_seq(chunk, conv, recur)
+      if start == 0:
+        feat = feat[1 :]
       skip = max(0, min_copy - start)
       if skip < feat.size(0):
         hits = (self._score(feat[skip :], q) > thresh).nonzero()

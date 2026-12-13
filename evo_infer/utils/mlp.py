@@ -1,6 +1,6 @@
-import torch.nn.functional as F
 from torch import nn
 
+from ..ops.activation import silu_and_mul
 from .norm import RMSNorm
 
 class GatedMLP(nn.Module):
@@ -13,4 +13,4 @@ class GatedMLP(nn.Module):
 
   def forward(self, x):
     z = self.norm(x)
-    return self.down(F.silu(self.gate(z)) * self.up(z))
+    return self.down(silu_and_mul(self.gate(z), self.up(z)))

@@ -15,6 +15,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from evo_infer import dspark
+from evo_infer.mix import MixDraft
 from evo_infer.params import DSpark, Model, Params
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
@@ -60,7 +61,7 @@ def _save_report(path, report):
   tmp.replace(path)
 
 def _to_bf16_eval(drafter):
-  bf16 = dspark.Model(drafter.params).cuda().bfloat16().eval()
+  bf16 = MixDraft(drafter.params).cuda().bfloat16().eval()
   bf16.load_state_dict(drafter.state_dict())
   return bf16
 
@@ -338,8 +339,8 @@ def main():
 
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   heads   = load_frozen_heads(args.model, device="cuda", dtype=torch.bfloat16)
-  params  = Params(model=Model(hidden_size=d_model), dspark=DSpark())
-  drafter    = dspark.Model(params).cuda()
+  params     = Params(model=Model(hidden_size=d_model), dspark=DSpark())
+  drafter    = MixDraft(params).cuda()
   num_params = sum(x.numel() for x in drafter.parameters())
 
   shards      = (train0, train1)

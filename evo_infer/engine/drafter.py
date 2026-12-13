@@ -63,6 +63,14 @@ def _load_module(module, path, device, dtype):
     module.load_state_dict(state)
   return module.to(device=device, dtype=dtype).eval()
 
+def _load_dspark(params, path, device, dtype):
+  module = dspark.Model(params)
+  if path is not None:
+    state = torch.load(path, map_location='cpu', weights_only=True)
+    state = {k: v for k, v in state.items() if not k.startswith('verify_head.')}
+    module.load_state_dict(state)
+  return module.to(device=device, dtype=dtype).eval()
+
 def _load_optional(path):
   if path is None:
     return None
@@ -369,7 +377,7 @@ def build_drafter(model, params):
     elif name == 'ngram':
       drafters.append(NGramDrafter(spec.ngram_size, spec.ngram_draft))
     elif name == 'dspark':
-      ds = _load_module(dspark.Model(params), spec.dspark_ckpt, device, dtype)
+      ds = _load_dspark(params, spec.dspark_ckpt, device, dtype)
       drafters.append(DSparkDrafter(
         ds, model.model.embed_tokens, model.lm_head,
       ))

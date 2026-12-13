@@ -5,15 +5,22 @@ import torch.nn.functional as F
 from torch import nn
 
 from ..cache.cache import BatchContext
+from ..ops.activation import silu_and_mul
 from ..ops.gdn import (
   batch_causal_conv1d, can_use_fused_gdn_decode, fused_chunk_gdn,
   fused_gdn_decode, gated_delta_recur,
 )
+from ..ops.norm import fused_add_rms_norm
 from .mlp import GatedMLP
 from .norm import RMS_NORM_EPS, RMSNorm, RMSNormGated
 
 CONV_KERNEL = 4
 CONV_WIDTH  = CONV_KERNEL - 1
+
+def _weight_key(tensors):
+  return tuple(
+    (t.data_ptr(), -1 if t.is_inference() else t._version) for t in tensors
+  )
 
 # 给底层 GDN 融合算子造一个「单条序列、长度为 s」的轻量 BatchContext 包装器
 @lru_cache(maxsize=64)
@@ -44,6 +51,29 @@ class GDN(nn.Module):
     self.norm_gated = RMSNormGated(self.head_dim)
     self.out_proj   = nn.Linear(d, d, bias=False)
     self.ffn        = GatedMLP(d, d * 2, d)
+    self._in_key    = None
+    self._in_w      = None
+    self._conv_key  = None
+    self._conv_w    = None
+
+  def _packed_in_proj(self):
+    ws  = (
+      self.in_proj_qkv.weight, self.in_proj_z.weight,
+      self.in_proj_a.weight, self.in_proj_b.weight,
+    )
+    key = _weight_key(ws)
+    if self._in_key != key:
+      self._in_w   = torch.cat(ws, dim=0)
+      self._in_key = key
+    return self._in_w
+
+  def _packed_conv_w(self):
+    w   = self.conv1d.weight
+    key = _weight_key((w,))
+    if self._conv_key != key:
+      self._conv_w   = w.squeeze(1).t().contiguous()
+      self._conv_key = key
+    return self._conv_w
 
   def _use_fused(self, x):
     return (
@@ -60,15 +90,14 @@ class GDN(nn.Module):
 
     conv = (
       qkv.new_zeros((1, CONV_WIDTH, 3 * d))
-      if conv_state is None else conv_state.clone()
+      if conv_state is None else conv_state
     )
     recur = (
       z.new_zeros((1, h, hd, hd), dtype=torch.float32)
-      if recur_state is None else recur_state.unsqueeze(0).clone()
+      if recur_state is None else recur_state.unsqueeze(0)
     )
 
-    conv_w = self.conv1d.weight.squeeze(1).t().contiguous()
-    qkv    = batch_causal_conv1d(qkv, conv_w, conv, ctx)
+    qkv = batch_causal_conv1d(qkv, self._packed_conv_w(), conv, ctx)
     fn = (
       fused_gdn_decode
       if can_use_fused_gdn_decode(qkv, hd, ctx) else fused_chunk_gdn
@@ -104,14 +133,26 @@ class GDN(nn.Module):
 
   # x: (s, d) -> (s, d), conv_state, recur_state
   def forward_seq(self, x, conv_state, recur_state):
-    h   = self.norm(x)
-    qkv = self.in_proj_qkv(h)
-    z   = self.in_proj_z(h)
-    a   = self.in_proj_a(h)
-    b   = self.in_proj_b(h)
+    h = self.norm(x)
+    if not torch.is_grad_enabled():
+      d, nh = x.size(-1), self.num_heads
+      proj  = F.linear(h, self._packed_in_proj())
+      qkv, z, a, b = (
+        t.contiguous() for t in proj.split((3 * d, d, nh, nh), dim=-1)
+      )
+    else:
+      qkv = self.in_proj_qkv(h)
+      z   = self.in_proj_z(h)
+      a   = self.in_proj_a(h)
+      b   = self.in_proj_b(h)
 
     fn = self._fused_gdn if self._use_fused(x) else self._torch_gdn
     out, conv_state, recur_state = fn(qkv, z, a, b, conv_state, recur_state)
 
-    x = x + self.out_proj(out)
-    return x + self.ffn(x), conv_state, recur_state
+    z_ffn, x = fused_add_rms_norm(
+      self.out_proj(out), x, self.ffn.norm.weight, RMS_NORM_EPS,
+    )
+    out = x + self.ffn.down(
+      silu_and_mul(self.ffn.gate(z_ffn), self.ffn.up(z_ffn)),
+    )
+    return out, conv_state, recur_state

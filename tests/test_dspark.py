@@ -15,6 +15,7 @@ from evo_infer import dspark
 from evo_infer.cache.cache import PagedCache, single_ctx
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sampling import verify_draft
+from evo_infer.mix import MixDraft
 from evo_infer.model.qwen import Qwen
 from train.dspark import (
   dspark_loss, fit_sts_temperatures, forward_train, train_loss,
@@ -342,7 +343,7 @@ class ModelTest(unittest.TestCase):
     torch.manual_seed(31)
     params = draft_params()
     m, s = params.model, params.spec
-    drafter = dspark.Model(params).eval()
+    drafter = MixDraft(params).eval()
     embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
     ctx_len = 6
@@ -384,7 +385,7 @@ class TrainTest(unittest.TestCase):
       spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )).eval()
     target.requires_grad_(False)
-    drafter = dspark.Model(draft_params())
+    drafter = MixDraft(draft_params())
     row = {
       "prompt_ids": [1, 2], "cot_ids": [3, 4], "output_ids": list(range(5, 14)),
     }

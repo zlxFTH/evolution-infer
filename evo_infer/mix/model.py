@@ -47,7 +47,53 @@ def _trie_anc_mask(parents, device):
     anc[i, i] = True
   return anc
 
+class VerifyHead(nn.Module):
+  def __init__(self, params):
+    super().__init__()
+    m, d     = params.model, params.dspark
+    dim, hid = m.hidden_size, d.head_hidden
+
+    self.h_proj = nn.Linear(dim, hid, bias=False)
+    self.e_proj = nn.Linear(dim, hid, bias=False)
+    self.net    = nn.Sequential(
+      nn.Linear(hid * 2 + 1, hid),
+      nn.GELU(),
+      nn.Linear(hid, 1),
+    )
+
+  def forward(self, h, tok_emb, dot_logit):
+    feat = torch.cat(
+      (self.h_proj(h), self.e_proj(tok_emb), dot_logit.to(h.dtype)),
+      dim=-1,
+    )
+    return self.net(feat).squeeze(-1).float()
+
 class MixDraft(dspark.Model):
+  def __init__(self, params):
+    super().__init__(params)
+    self.verify_head = VerifyHead(params)
+
+  def verify_logits(self, h, cand_tokens, embed_tokens, lm_head):
+    dot = (h.float() * lm_head.weight[cand_tokens].float()).sum(
+      dim=-1, keepdim=True,
+    )
+    return self.verify_head(h, embed_tokens(cand_tokens), dot)
+
+  @torch.inference_mode()
+  def verify_prefix(
+    self, cache, block_table, ctx_len, prefix_tokens, embed_tokens, lm_head,
+  ):
+    inputs, targets = prefix_tokens[:-1], prefix_tokens[1:]
+    num_steps       = inputs.numel()
+    assert num_steps >= 1
+
+    dev  = inputs.device
+    pos  = torch.arange(ctx_len, ctx_len + num_steps, device=dev)
+    pctx = dspark.build_paged_ctx([block_table], [ctx_len], [num_steps], dev)
+    h    = self(embed_tokens(inputs), pos, cache, pctx, "causal")
+
+    return self.verify_logits(h, targets, embed_tokens, lm_head).sigmoid()
+
   @torch.inference_mode()
   def evaluate_branches(
     self, cache, block_table, ctx_len, last_tok, branches,

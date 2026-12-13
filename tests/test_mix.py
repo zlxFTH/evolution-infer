@@ -15,7 +15,7 @@ from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence
 from evo_infer.l_locator import LLocator
-from evo_infer.mix import Mix, MixSession, propose_mix
+from evo_infer.mix import Mix, MixDraft, MixSession, propose_mix
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
   Cache, DSpark, Mix as MixParams, Model, Params, Runtime, Scheduler, Spec,
@@ -84,7 +84,7 @@ class MixTest(unittest.TestCase):
     return self._commit_mix(self.mix, tokens, seq)
 
   def test_load_components_from_standalone_models(self):
-    ds = dspark.Model(Params(
+    ds = MixDraft(Params(
       model=Model(hidden_size=32, vocab_size=64),
       spec=Spec(hidden_layers=LAYERS),
       dspark=DSpark(
@@ -366,7 +366,7 @@ class MixTest(unittest.TestCase):
       normal_size=4, mix_size=16, num_layers=2, num_heads=4,
       num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
     )
-    ds = dspark.Model(Params(
+    ds = MixDraft(Params(
       model=cfg, spec=Spec(hidden_layers=LAYERS), dspark=dspark_cfg,
     )).eval()
     with tempfile.NamedTemporaryFile(suffix=".pt") as tmp:
