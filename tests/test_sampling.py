@@ -13,9 +13,9 @@ from evo_infer.params import (
 def tiny_model_cfg():
   return Model(
     hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-    vocab_size=64, eos_token_id=63, num_hidden_layers=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
+    num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, eos_token_id=63, num_layers=4,
   )
 
 class SamplingUnitTest(unittest.TestCase):
@@ -86,12 +86,12 @@ class EngineTemperatureTest(unittest.TestCase):
       runtime=Runtime(
         device="cpu", dtype=torch.float32, temperature=temperature,
       ),
-      scheduler=Scheduler(max_num_seqs=3, max_num_batched_tokens=32),
+      scheduler=Scheduler(max_seqs=3, max_batched_tokens=32),
       cache=Cache(block_size=4),
       model=tiny_model_cfg(),
       spec=Spec(mode=mode, locator_dim=16, min_copy=3, hidden_layers=(1, 3)),
       dspark=DSpark(
-        block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+        normal_size=4, mix_size=16, num_layers=2, num_heads=4,
         num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
       ),
     )

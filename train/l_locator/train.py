@@ -82,23 +82,23 @@ def l_labels(row, rng, min_copy):
   if len(pos) > MAX_POS_PER_ROW:
     pos = rng.sample(pos, MAX_POS_PER_ROW)
 
-  n_neg  = max(len(pos), MIN_NEG_PER_ROW)
-  n_hard = min(len(hard_pool), n_neg // 2)
+  num_neg  = max(len(pos), MIN_NEG_PER_ROW)
+  num_hard = min(len(hard_pool), num_neg // 2)
   rng.shuffle(hard_pool)
-  neg    = hard_pool[: n_hard]
+  neg      = hard_pool[: num_hard]
 
-  need = n_neg - len(neg)
+  need = num_neg - len(neg)
   if need > 0 and ord_pool:
     rng.shuffle(ord_pool)
     for t in ord_pool:
       t_end = turn_ends[t]
       if not _has_copy(tokens, positions[tokens[t]], t, t_end, min_copy):
         neg.append((t, t_end, 0))
-        if len(neg) >= n_neg:
+        if len(neg) >= num_neg:
           break
 
-  if len(neg) < n_neg and len(hard_pool) > n_hard:
-    neg.extend(hard_pool[n_hard : n_hard + n_neg - len(neg)])
+  if len(neg) < num_neg and len(hard_pool) > num_hard:
+    neg.extend(hard_pool[num_hard : num_hard + num_neg - len(neg)])
 
   return tokens, pos + neg
 

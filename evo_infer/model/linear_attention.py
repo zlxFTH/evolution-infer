@@ -15,21 +15,21 @@ class LinearAttention(nn.Module):
     m = params.model
 
     self.in_proj_qkv = nn.Linear(m.hidden_size, m.conv_dim, bias=False)
-    self.in_proj_a = nn.Linear(m.hidden_size, m.linear_num_v_heads, bias=False)
-    self.in_proj_b = nn.Linear(m.hidden_size, m.linear_num_v_heads, bias=False)
+    self.in_proj_a = nn.Linear(m.hidden_size, m.num_linear_v_heads, bias=False)
+    self.in_proj_b = nn.Linear(m.hidden_size, m.num_linear_v_heads, bias=False)
     self.in_proj_z = nn.Linear(m.hidden_size, m.v_dim, bias=False)
 
     self.conv1d = nn.Conv1d(
       in_channels=m.conv_dim,
       out_channels=m.conv_dim,
-      kernel_size=m.linear_num_kernel,
+      kernel_size=m.num_linear_kernel,
       groups=m.conv_dim,
-      padding=m.linear_num_kernel - 1,
+      padding=m.num_linear_kernel - 1,
       bias=False,
     )
 
-    self.dt_bias = nn.Parameter(torch.ones(m.linear_num_v_heads))
-    self.A_log = nn.Parameter(torch.zeros(m.linear_num_v_heads))
+    self.dt_bias = nn.Parameter(torch.ones(m.num_linear_v_heads))
+    self.A_log = nn.Parameter(torch.zeros(m.num_linear_v_heads))
     self.norm = RMSNormGated(m.linear_head_dim)
     self.out_proj = nn.Linear(m.v_dim, m.hidden_size, bias=False)
     self._conv_w = None
@@ -63,6 +63,6 @@ class LinearAttention(nn.Module):
     out = fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
       cache.recur_state[self.layer_id], batch_ctx,
-      m.linear_num_kq_heads, m.linear_num_v_heads, m.rms_norm_eps,
+      m.num_linear_kq_heads, m.num_linear_v_heads, m.rms_norm_eps,
     )
     return self.out_proj(out)

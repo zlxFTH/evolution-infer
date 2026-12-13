@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from evo_infer.dspark import ConfidenceScheduler, DSparkModel
+from evo_infer import dspark
 from evo_infer.params import DSpark, Model, Params
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
@@ -22,7 +22,8 @@ from scripts.build_cache import (
 )
 from train.dspark import (
   dspark_loss, dual_loss_from_hidden, fit_sts_temperatures, load_frozen_heads,
-  prefix_distill_loss, sample_prefix_spans, training_example, verify_head_loss,
+  prefix_distill_loss, sample_ctx_neg, sample_prefix_spans, training_example,
+  verify_head_loss,
 )
 from train.utils.common import CACHE_DIR, SEED, save_checkpoint
 from train.utils.features import (
@@ -31,20 +32,20 @@ from train.utils.features import (
 from train.utils.runner import GRAD_CLIP
 
 class DSparkDataset(Dataset):
-  def __init__(self, items, block_size):
-    self.items      = items
-    self.block_size = block_size
+  def __init__(self, items, normal_size):
+    self.items       = items
+    self.normal_size = normal_size
 
   def __len__(self):
     return len(self.items)
 
   def __getitem__(self, idx):
     row, path = self.items[idx]
-    ex = training_example(row, self.block_size)
+    ex = training_example(row, self.normal_size)
     if ex is None:
       return None
     tokens, anchors, spans = ex
-    selected = tuple(h.clone() for h in load_hidden(path, mmap=False))
+    selected = load_hidden(path, mmap=False)
     return {
       "tokens":   tokens,
       "anchors":  anchors,
@@ -59,32 +60,32 @@ def _save_report(path, report):
   tmp.replace(path)
 
 def _to_bf16_eval(drafter):
-  bf16 = DSparkModel(drafter.params).cuda().bfloat16().eval()
+  bf16 = dspark.Model(drafter.params).cuda().bfloat16().eval()
   bf16.load_state_dict(drafter.state_dict())
   return bf16
 
-def _summarize_eval(c, block_size):
-  n_a = max(1, int(c["n_anchors"]))
-  n_p = max(1, int(c["n_prefix"]))
-  n_r = max(1, int(c["n_rows"]))
-  acc = [round(c[f"acc_{k}"] / n_a, 4) for k in range(block_size)]
-  surv = [round(c[f"surv_{k}"] / n_a, 4) for k in range(block_size)]
+def _summarize_eval(c, normal_size):
+  num_a = max(1, int(c["num_anchors"]))
+  num_p = max(1, int(c["num_prefix"]))
+  num_r = max(1, int(c["num_rows"]))
+  acc  = [round(c[f"acc_{k}"] / num_a, 4) for k in range(normal_size)]
+  surv = [round(c[f"surv_{k}"] / num_a, 4) for k in range(normal_size)]
   return {
-    "rows":         int(c["n_rows"]),
-    "anchors":      int(c["n_anchors"]),
-    "loss":         round(c["total_loss"] / n_r, 6),
-    "block_loss":   round(c["block_loss"] / n_r, 6),
-    "prefix_loss":  round(c["prefix_loss"] / n_r, 6),
-    "verify_loss":  round(c["verify_loss"] / n_r, 6),
-    "mat":          round(1.0 + c["full_accept"] / n_a, 4),
-    "sched_mat":    round(c["sched_emit"] / n_a, 4),
+    "rows":         int(c["num_rows"]),
+    "anchors":      int(c["num_anchors"]),
+    "loss":         round(c["total_loss"] / num_r, 6),
+    "block_loss":   round(c["block_loss"] / num_r, 6),
+    "prefix_loss":  round(c["prefix_loss"] / num_r, 6),
+    "verify_loss":  round(c["verify_loss"] / num_r, 6),
+    "mat":          round(1.0 + c["full_accept"] / num_a, 4),
+    "sched_mat":    round(c["sched_emit"] / num_a, 4),
     "sched_spd":    round(c["sched_emit"] / max(1e-9, c["sched_cost"]), 4),
     "acc_by_step":  acc,
     "surv_by_step": surv,
-    "prefix_acc1":  round(c["prefix_hit"] / n_p, 4),
-    "verify_tpr":   round(c["v_tp"] / n_p, 4),
-    "verify_fpr2":  round(c["v_fp_rk2"] / n_p, 4),
-    "verify_fpr_c": round(c["v_fp_ctx"] / n_p, 4),
+    "prefix_acc1":  round(c["prefix_hit"] / num_p, 4),
+    "verify_tpr":   round(c["v_tp"] / num_p, 4),
+    "verify_fpr2":  round(c["v_fp_rk2"] / num_p, 4),
+    "verify_fpr_c": round(c["v_fp_ctx"] / num_p, 4),
   }
 
 def _format_eval_row(name, s):
@@ -109,12 +110,12 @@ def _measure_bf16_latency(drafter, heads):
   kvs  = tuple((k_c, v_c) for _ in range(cfg.num_layers))
   clen = torch.tensor([ctx], dtype=torch.long, device=dev)
   anch = torch.tensor([1], dtype=torch.long, device=dev)
-  pref = torch.ones(cfg.prefix_window + 1, dtype=torch.long, device=dev)
+  pref = torch.ones(cfg.mix_size + 1, dtype=torch.long, device=dev)
   for _ in range(5):
     drafter.draft(
       kvs, clen, anch, heads.embed_tokens, heads.lm_head, 0.0,
     )
-    drafter.verify_prefix(kvs, ctx, pref, heads.embed_tokens, heads.lm_head)
+    drafter.verify_prefix(kvs, pref, heads.embed_tokens, heads.lm_head)
   torch.cuda.synchronize()
   d_ms, p_ms = [], []
   for _ in range(30):
@@ -125,7 +126,7 @@ def _measure_bf16_latency(drafter, heads):
     torch.cuda.synchronize()
     d_ms.append((time.perf_counter() - t0) * 1000.0)
     t0 = time.perf_counter()
-    drafter.verify_prefix(kvs, ctx, pref, heads.embed_tokens, heads.lm_head)
+    drafter.verify_prefix(kvs, pref, heads.embed_tokens, heads.lm_head)
     torch.cuda.synchronize()
     p_ms.append((time.perf_counter() - t0) * 1000.0)
   d_ms.sort()
@@ -142,10 +143,11 @@ def eval_split(
 ):
   drafter.eval()
   params = drafter.params
+  s      = params.spec
   d      = params.dspark
-  k      = d.block_size
+  k      = d.normal_size
   dev    = next(drafter.parameters()).device
-  sched  = ConfidenceScheduler(d.verify_cost_ratio, d.replay_cost, None)
+  sched  = dspark.Scheduler(params)
   rng    = random.Random(SEED)
 
   by_dom, overall = defaultdict(Counter), Counter()
@@ -161,7 +163,7 @@ def eval_split(
 
     picked_a = rng.sample(anchors_pool, min(num_anchors, len(anchors_pool)))
     p_starts, p_lens = sample_prefix_spans(
-      spans, d.prefix_window, num_prefixes, rng,
+      spans, d.mix_size, num_prefixes, rng,
     )
     max_a    = max(picked_a) + k
     max_p    = max((s + l for s, l in zip(p_starts, p_lens)), default=0)
@@ -178,18 +180,17 @@ def eval_split(
       t_logits_a = heads.target_logits(sel_dev[-1][steps])
       t_arg_a    = t_logits_a.argmax(dim=-1)
       ctx_pos    = torch.arange(need_len, device=dev)
-      ctx_kvs    = drafter.encode_context(sel_dev, ctx_pos)
+      ctx_kvs    = drafter.encode(sel_dev, ctx_pos)
 
       # Mode A: teacher-forced loss + greedy rollout acceptance.
-      h_blk = drafter.forward_blocks_train(
-        ctx_kvs, need_len, anchors, heads.embed_tokens(a_toks),
+      h_blk = drafter.blocks_hidden(
+        ctx_kvs, anchors, a_toks, heads.embed_tokens,
       )
       base_logits = heads.lm_head(h_blk)
       prev_tf = torch.cat((a_toks[:, None], t_toks[:, :-1]), dim=1)
       m_tf    = drafter.markov.features(h_blk, heads.embed_tokens(prev_tf))
       d_logits = base_logits + drafter.markov.w2(m_tf)
       conf_tf  = drafter.conf_head(h_blk, m_tf, False)
-
       picks, m_roll, _ = drafter.rollout_logits(
         h_blk, base_logits, a_toks, heads.embed_tokens, 0.0,
       )
@@ -214,8 +215,8 @@ def eval_split(
           full = got == draft_len
           sched_emit += 1.0 + got
           sched_cost += (
-            1.0 + d.verify_cost_ratio * draft_len
-            + (0.0 if full else d.replay_cost)
+            1.0 + s.verify_cost * draft_len
+            + (0.0 if full else s.undo_cost)
           )
 
       # Mode B: known-prefix causal + VerifyHead metrics.
@@ -227,8 +228,8 @@ def eval_split(
         p_in       = ids[p_pos]
         p_tgt      = ids[p_pos + 1]
         t_logits_p = heads.target_logits(sel_dev[-1][p_pos])
-        h_pref     = drafter.forward_train_prefixes(
-          ctx_kvs, need_len, p_starts, p_in, p_lens, heads.embed_tokens,
+        h_pref     = drafter.prefix_hidden(
+          ctx_kvs, p_starts, p_in, p_lens, heads.embed_tokens,
         )
         p_logits = heads.lm_head(h_pref)
         loss_pre = float(
@@ -236,21 +237,18 @@ def eval_split(
         )
         loss_ver = float(
           verify_head_loss(
-            drafter, h_pref, t_logits_p, tokens[:need_len + 1], heads, rng,
+            drafter, h_pref, t_logits_p, p_in, tokens[:need_len + 1],
+            heads, rng,
           ).item(),
         )
         top2    = t_logits_p.topk(2, dim=-1).indices
         pos_tok = top2[:, 0]
         rk2_tok = top2[:, 1]
-        n_p     = pos_tok.numel()
+        num_p   = pos_tok.numel()
         p_hit   = float((p_logits.argmax(dim=-1) == pos_tok).sum().item())
-        ctx_neg = []
-        for pt in pos_tok.tolist():
-          pk = tokens[rng.randrange(need_len + 1)]
-          if pk == pt:
-            pk = (pt + 1) % params.model.vocab_size
-          ctx_neg.append(pk)
-        neg_ctx = torch.tensor(ctx_neg, dtype=torch.long, device=dev)
+        neg_ctx = sample_ctx_neg(
+          p_in, pos_tok, tokens[:need_len + 1], params.model.vocab_size, rng,
+        )
         v_tp  = float((drafter.verify_logits(
           h_pref, pos_tok, heads.embed_tokens, heads.lm_head,
         ) > 0.0).sum().item())
@@ -262,7 +260,7 @@ def eval_split(
         ) > 0.0).sum().item())
       else:
         loss_pre = loss_ver = p_hit = v_tp = v_fp2 = v_fpc = 0.0
-        n_p = 0
+        num_p = 0
 
     loss_blk = float(
       dspark_loss(d_logits, conf_tf, t_logits_a, t_toks, params).item(),
@@ -271,9 +269,9 @@ def eval_split(
       loss_blk + d.prefix_weight * loss_pre + d.verify_weight * loss_ver
     )
     for c in (by_dom[dom], overall):
-      c["n_rows"]      += 1
-      c["n_anchors"]   += len(picked_a)
-      c["n_prefix"]    += n_p
+      c["num_rows"]    += 1
+      c["num_anchors"] += len(picked_a)
+      c["num_prefix"]  += num_p
       c["total_loss"]  += tot_loss
       c["block_loss"]  += loss_blk
       c["prefix_loss"] += loss_pre
@@ -338,8 +336,8 @@ def main():
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   heads   = load_frozen_heads(args.model, device="cuda", dtype=torch.bfloat16)
   params  = Params(model=Model(hidden_size=d_model), dspark=DSpark())
-  drafter = DSparkModel(params).cuda()
-  n_param = sum(x.numel() for x in drafter.parameters())
+  drafter    = dspark.Model(params).cuda()
+  num_params = sum(x.numel() for x in drafter.parameters())
 
   shards      = (train0, train1)
   steps_ep    = (
@@ -361,10 +359,10 @@ def main():
       "num_heads":     d.num_heads,
       "num_kv_heads":  d.num_kv_heads,
       "head_dim":      d.head_dim,
-      "block_size":    d.block_size,
-      "prefix_window": d.prefix_window,
+      "normal_size":   d.normal_size,
+      "mix_size":      d.mix_size,
       "markov_rank":   d.markov_rank,
-      "num_params":    n_param,
+      "num_params":    num_params,
       "epochs":        args.epochs,
       "patience":      args.patience,
       "grad_accum":    args.grad_accum,
@@ -378,7 +376,7 @@ def main():
   }
   _save_report(args.report, report)
   print(
-    f"[init] DSpark params={n_param / 1e6:.2f}M steps={total_steps} "
+    f"[init] DSpark params={num_params / 1e6:.2f}M steps={total_steps} "
     f"train={len(train0)}+{len(train1)} valid={len(val_rows)} "
     f"test={len(tst_rows)}",
     flush=True,
@@ -437,7 +435,7 @@ def main():
       )
       drafter.train()
       rng    = random.Random(SEED + epoch * 2 + shard_id)
-      ds     = DSparkDataset(shard_items, d.block_size)
+      ds     = DSparkDataset(shard_items, d.normal_size)
       loader = DataLoader(
         ds, batch_size=None, shuffle=True, num_workers=args.workers,
         prefetch_factor=2 if args.workers else None,

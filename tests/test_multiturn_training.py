@@ -58,7 +58,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
       for _ in HIDDEN_LAYERS
     )
     _, self.r_labels = train_r.r_labels(LOCATOR_ROW, 5)
-    self.n_pos = len(self.r_labels)
+    self.num_pos = len(self.r_labels)
 
   def test_tokens_and_label_offsets(self):
     first, second = LOCATOR_ROW["turns"]
@@ -85,7 +85,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     return LLocator(Params(
       model=Model(hidden_size=8),
       spec=Spec(locator_dim=8, min_copy=L_MIN_COPY),
-      l_locator=LParams(n_heads=4),
+      l_locator=LParams(num_heads=4),
     ))
 
   def test_l_loss_is_finite_and_backpropagates(self):
@@ -159,7 +159,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
               model, x, q, self.labels, cands, n, batch_size,
             )
           return train_r.backward_r(
-            model, x, pos, self.n_pos, batch_size, q=q,
+            model, x, pos, self.num_pos, batch_size, q=q,
           )
 
         full = run(locator, n)
@@ -175,7 +175,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     self.assertIsNotNone(l_item["candidates"])
     self.assertNotIn("candidates", r_item)
     self.assertEqual(len(l_item["labels"]), len(self.labels))
-    self.assertEqual(len(r_item["labels"]), self.n_pos)
+    self.assertEqual(len(r_item["labels"]), self.num_pos)
     self.assertTrue(all(l >= 0 for _, l, _ in r_item["labels"]))
     no_copy = {"turns": [dict(
       prompt_ids=list(range(1, 20)), cot_ids=list(range(1, 10)),
@@ -194,7 +194,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
         ),
         (
           self._make_r,
-          train_r.eval_r, train_r.validate_r, self.n_pos, "end_exact=",
+          train_r.eval_r, train_r.validate_r, self.num_pos, "end_exact=",
         ),
       )
       for make_loc, evaluate, validate_case, used, token in cases:
@@ -262,7 +262,7 @@ class MultiTurnCopyGenTest(unittest.TestCase):
     self.assertGreater(heads.trigger_head[-1].weight.grad.norm().item(), 0.0)
     self.assertGreater(heads.length_head[-1].weight.grad.norm().item(), 0.0)
 
-  def test_rollout_exact_and_replay_cost(self):
+  def test_rollout_exact_and_undo_cost(self):
     from collections import Counter
 
     item = copygen_labels(self.row, 8, 5)

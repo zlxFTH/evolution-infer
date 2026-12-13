@@ -23,9 +23,9 @@ from evo_infer.params import (
 def model_cfg():
   return Model(
     hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-    vocab_size=64, num_hidden_layers=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
+    num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, num_layers=4,
   )
 
 class InferEngineTest(unittest.TestCase):
@@ -36,31 +36,31 @@ class InferEngineTest(unittest.TestCase):
     self.model_cfg = model_cfg()
     self.model = Qwen(self.params()).eval()
 
-  def params(self, *, max_num_seqs=3, max_num_batched_tokens=9,
+  def params(self, *, max_seqs=3, max_batched_tokens=9,
              block_size=4, device="cpu", cfg=None):
     return Params(
       runtime=Runtime(device=device),
       scheduler=Scheduler(
-        max_num_seqs=max_num_seqs,
-        max_num_batched_tokens=max_num_batched_tokens,
+        max_seqs=max_seqs,
+        max_batched_tokens=max_batched_tokens,
       ),
       cache=CacheParams(block_size=block_size),
       model=cfg or self.model_cfg,
       spec=Spec(hidden_layers=()),
     )
 
-  def engine(self, *, num_blocks=16, max_num_seqs=3):
+  def engine(self, *, num_blocks=16, max_seqs=3):
     with patch("evo_infer.engine.engine.auto_num_blocks",
                return_value=num_blocks):
       return LLMEngine(
-        self.model, params=self.params(max_num_seqs=max_num_seqs),
+        self.model, params=self.params(max_seqs=max_seqs),
       )
 
   def test_auto_num_blocks_uses_free_cuda_memory(self):
     free, total = 3 << 30, 4 << 30
     params = Params(
       runtime=Runtime(device="cuda:0"),
-      scheduler=Scheduler(max_num_seqs=2),
+      scheduler=Scheduler(max_seqs=2),
       cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
       model=self.model_cfg,
     )
@@ -73,7 +73,7 @@ class InferEngineTest(unittest.TestCase):
     self.assertEqual(actual, max(1, budget // block))
 
   def test_dealloc_trims_or_frees_all_blocks(self):
-    params = self.params(max_num_seqs=2, block_size=4)
+    params = self.params(max_seqs=2, block_size=4)
     manager = BlockManager(8, params)
     seq = Sequence(list(range(10)), max_gen_tokens=4, params=params)
     manager.alloc(seq)
@@ -158,7 +158,7 @@ class InferEngineTest(unittest.TestCase):
     # itself after the head has claimed the last free block.
     for num_blocks, count in ((2, 5), (3, 7)):
       with self.subTest(num_blocks=num_blocks):
-        engine = self.engine(num_blocks=num_blocks, max_num_seqs=2)
+        engine = self.engine(num_blocks=num_blocks, max_seqs=2)
         scheduler = engine.scheduler
         with patch.object(
           scheduler, "preempt", wraps=scheduler.preempt,
@@ -183,7 +183,7 @@ class InferEngineTest(unittest.TestCase):
       engine = LLMEngine(
         self.model,
         params=self.params(
-          max_num_seqs=2, max_num_batched_tokens=4096, cfg=cfg,
+          max_seqs=2, max_batched_tokens=4096, cfg=cfg,
         ),
       )
     prompts = [prompt, self.prompts[1]]
@@ -211,7 +211,7 @@ class InferEngineTest(unittest.TestCase):
 
   def test_gdn_snapshot_restores_only_selected_slots(self):
     cache = PagedCache(
-      2, self.params(max_num_seqs=3, block_size=4, device="cpu"),
+      2, self.params(max_seqs=3, block_size=4, device="cpu"),
     )
     for buf in (cache.conv_buf, cache.recur_buf):
       buf.normal_()
@@ -233,7 +233,7 @@ class InferEngineTest(unittest.TestCase):
     for device in devices:
       with self.subTest(device=device):
         cache = PagedCache(
-          3, self.params(max_num_seqs=1, block_size=4, device=device),
+          3, self.params(max_seqs=1, block_size=4, device=device),
         )
         k, v = cache.k_cache[3].zero_(), cache.v_cache[3].zero_()
         key = torch.arange(6, device=device)[:, None, None].expand(6, 2, 8)

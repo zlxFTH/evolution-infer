@@ -89,8 +89,8 @@ def _style_axis(ax):
 
 def _plot_latency_fit(ax, rows):
   rows    = sorted(rows, key=lambda r: r["batch_size"])
-  k_max   = max(p["k"] for r in rows for p in r["points"])
-  xs_line = [1, k_max]
+  max_k   = max(p["k"] for r in rows for p in r["points"])
+  xs_line = [1, max_k]
 
   for idx, r in enumerate(rows):
     color  = PALETTE[idx % len(PALETTE)]
@@ -116,12 +116,12 @@ def _plot_latency_fit(ax, rows):
 
   y_top = max(
     max(p["norm_cost"] for r in rows for p in r["points"]),
-    max(1.0 + r["cost_ratio"] * (k_max - 1) for r in rows),
+    max(1.0 + r["cost_ratio"] * (max_k - 1) for r in rows),
   )
   ax.set_title("归一化步耗时随验证长度 K 的变化", fontsize=11.5, fontweight="bold", pad=12)
   ax.set_xlabel("并行验证长度 K（tokens / step）", fontsize=10.5, fontweight="bold")
   ax.set_ylabel("归一化单步耗时 T(B, K) / T(B, 1)", fontsize=10.5, fontweight="bold")
-  ax.set_xlim(0, k_max + 4)
+  ax.set_xlim(0, max_k + 4)
   ax.set_ylim(0.85, y_top + 0.12 * (y_top - 0.85))
   _style_axis(ax)
   ax.legend(
@@ -154,7 +154,7 @@ def _plot_cost_vs_batch(ax, rows):
       color=ACCENT if hi else TEXT_COLOR,
     )
 
-  c_max = max(cs)
+  max_c = max(cs)
   ax.set_title(
     "单位 tok 验证成本 c(B) 随并发度 B 的变化",
     fontsize=11.5, fontweight="bold", pad=12,
@@ -163,7 +163,7 @@ def _plot_cost_vs_batch(ax, rows):
   ax.set_ylabel("拟合斜率 c（每多验 1 token 相对开销）", fontsize=10.5, fontweight="bold")
   ax.set_xticks(bs)
   ax.set_xlim(-2, max(bs) + 6)
-  ax.set_ylim(0, c_max * 1.24)
+  ax.set_ylim(0, max_c * 1.24)
   _style_axis(ax)
 
 def main():

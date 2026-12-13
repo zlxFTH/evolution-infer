@@ -75,7 +75,7 @@ class LLocatorTest(unittest.TestCase):
     locator = make_l()
     cfg = locator.params.l_locator
     x = torch.randn(7, DIMS["d"])
-    shape = (7, cfg.n_heads, DIMS["d"] // cfg.n_heads)
+    shape = (7, cfg.num_heads, DIMS["d"] // cfg.num_heads)
     k, v = locator.project_kv(x, 3)
     self.assertEqual(k.shape, shape)
     self.assertEqual(v.shape, shape)

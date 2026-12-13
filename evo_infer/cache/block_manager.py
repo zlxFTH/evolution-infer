@@ -12,10 +12,10 @@ def auto_num_blocks(params):
   assert device.type == "cuda"
 
   free, total = torch.cuda.mem_get_info(device)
-  num_full = m.num_hidden_layers // m.block
-  num_gdn  = m.num_hidden_layers - num_full
+  num_full = m.num_layers // m.block
+  num_gdn  = m.num_layers - num_full
 
-  gdn_bytes = num_gdn * params.scheduler.max_num_seqs * (
+  gdn_bytes = num_gdn * params.scheduler.max_seqs * (
     math.prod(m.conv_shape) * dtype.itemsize
     + math.prod(m.recur_shape) * torch.float32.itemsize
   )
@@ -33,7 +33,7 @@ class BlockManager:
     self.params         = params
     self.free_block_ids = deque(range(num_blocks))
     self.free_gdn_ids   = deque(
-      range(self.params.scheduler.max_num_seqs),
+      range(self.params.scheduler.max_seqs),
     )
 
   def can_alloc(self, seq):

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.dspark import DSparkModel
+from evo_infer import dspark
 from evo_infer.engine.drafter import _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence
@@ -30,7 +30,7 @@ def mix_params():
     model=Model(hidden_size=32, vocab_size=64),
     spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
     dspark=DSpark(
-      block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+      normal_size=4, mix_size=16, num_layers=2, num_heads=4,
       num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
     ),
     mix=MixParams(scan_chunk=16),
@@ -39,7 +39,7 @@ def mix_params():
 def make_block_manager():
   params = Params(
     runtime=Runtime(device="cpu"),
-    scheduler=Scheduler(max_num_seqs=4, max_num_batched_tokens=256),
+    scheduler=Scheduler(max_seqs=4, max_batched_tokens=256),
     cache=Cache(block_size=256),
   )
 
@@ -67,23 +67,23 @@ class MixTest(unittest.TestCase):
     return sess
 
   def test_load_components_from_standalone_models(self):
-    dspark = DSparkModel(Params(
+    ds = dspark.Model(Params(
       model=Model(hidden_size=32, vocab_size=64),
       spec=Spec(hidden_layers=LAYERS),
       dspark=DSpark(
-        block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+        normal_size=4, mix_size=16, num_layers=2, num_heads=4,
         num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
       ),
     ))
     start = LLocator(self.params)
     end = RLocator(self.params)
-    self.mix.load_components(dspark, start, end)
+    self.mix.load_components(ds, start, end)
     torch.testing.assert_close(
-      self.mix.draft.mask_emb, dspark.mask_emb,
+      self.mix.draft.mask_emb, ds.mask_emb,
     )
     torch.testing.assert_close(
       self.mix.draft.verify_head.h_proj.weight,
-      dspark.verify_head.h_proj.weight,
+      ds.verify_head.h_proj.weight,
     )
     torch.testing.assert_close(
       self.mix.start.start_head.gate.weight, start.start_head.gate.weight,
@@ -138,7 +138,7 @@ class MixTest(unittest.TestCase):
       model=Model(hidden_size=32, vocab_size=64),
       spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
       dspark=DSpark(
-        block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+        normal_size=4, mix_size=16, num_layers=2, num_heads=4,
         num_kv_heads=2, head_dim=6, head_hidden=16, markov_rank=8,
       ),
       mix=MixParams(scan_chunk=16),
@@ -174,7 +174,7 @@ class MixTest(unittest.TestCase):
       ),
       patch.object(
         self.mix.draft, "verify_prefix",
-        side_effect=lambda *a: torch.ones(a[2].numel() - 1),
+        side_effect=lambda *a: torch.ones(a[1].numel() - 1),
       ),
       patch.object(self.mix.end.stop_head, "forward", side_effect=stop_at_90),
     ):
@@ -184,6 +184,44 @@ class MixTest(unittest.TestCase):
       )
     self.assertEqual(len(extras[seq.seq_id]), 90)
     self.assertEqual(extras[seq.seq_id], span)
+
+  def test_evaluate_branches_single_matches_verify_prefix(self):
+    ctx_len = 6
+    prefix = tuple(torch.randn(ctx_len, 32) for _ in LAYERS)
+    ctx_all = self.mix.draft.encode(prefix, torch.arange(ctx_len))
+    ctx_kvs = tuple((k[None], v[None]) for k, v in ctx_all)
+    branch = [3, 4, 5, 6, 7]
+    pref_t = torch.tensor([1] + branch, dtype=torch.long)
+    p_lin = self.mix.draft.verify_prefix(
+      ctx_kvs, pref_t, self.embed_tokens, self.lm_head,
+    )
+    _, b_probs = self.mix.draft.evaluate_branches(
+      ctx_kvs, 1, [branch], self.embed_tokens, self.lm_head,
+    )
+    torch.testing.assert_close(p_lin, b_probs[0], rtol=1e-4, atol=1e-4)
+
+  def test_evaluate_branches_empty_and_shared_trie_cap(self):
+    ctx_len = 6
+    prefix = tuple(torch.randn(ctx_len, 32) for _ in LAYERS)
+    ctx_all = self.mix.draft.encode(prefix, torch.arange(ctx_len))
+    ctx_kvs = tuple((k[None], v[None]) for k, v in ctx_all)
+    # Empty tail branch must get -inf and never zero out valid branches.
+    good_a = [3, 4, 5, 6]
+    good_b = [7, 8, 9, 10]
+    scores, b_probs = self.mix.draft.evaluate_branches(
+      ctx_kvs, 1, [good_a, good_b, []], self.embed_tokens, self.lm_head,
+    )
+    self.assertTrue(torch.isneginf(scores[2]).item())
+    self.assertTrue(torch.isfinite(scores[:2]).all().item())
+    self.assertNotEqual(float(scores[0]), 0.0)
+    self.assertEqual(b_probs[2].numel(), 0)
+    # Two identical branches filling mix_size=16 must both get full 16 steps.
+    same = list(range(10, 26))
+    _, s_probs = self.mix.draft.evaluate_branches(
+      ctx_kvs, 1, [same, same], self.embed_tokens, self.lm_head,
+    )
+    self.assertEqual(s_probs[0].numel(), 16)
+    self.assertEqual(s_probs[1].numel(), 16)
 
   def test_multi_branch_disambiguation_and_lcp_truncation(self):
     # Candidates at pos 0 and 20 share 6 extra tokens [1..6] then branch.
@@ -268,13 +306,13 @@ class MixTest(unittest.TestCase):
   def test_mix_engine_matches_greedy_ar(self):
     cfg = Model(
       hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-      num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-      linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-      vocab_size=64, num_hidden_layers=4,
+      num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
+      num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
+      vocab_size=64, num_layers=4,
     )
     params = Params(
       runtime=Runtime(device="cpu"),
-      scheduler=Scheduler(max_num_seqs=3, max_num_batched_tokens=32),
+      scheduler=Scheduler(max_seqs=3, max_batched_tokens=32),
       cache=Cache(block_size=4),
       model=cfg,
       spec=Spec(hidden_layers=LAYERS),
@@ -283,7 +321,7 @@ class MixTest(unittest.TestCase):
     prompts = [[1, 2, 3, 4, 5, 1, 2, 3], [6, 7], [8, 9, 10]]
     mix_params = Params(
       runtime=Runtime(device="cpu"),
-      scheduler=Scheduler(max_num_seqs=3, max_num_batched_tokens=32),
+      scheduler=Scheduler(max_seqs=3, max_batched_tokens=32),
       cache=Cache(block_size=4),
       model=cfg,
       spec=Spec(mode="mix", hidden_layers=LAYERS),
@@ -306,22 +344,22 @@ class MixTest(unittest.TestCase):
     self.assertEqual(probs.shape, (2, 2))
     cfg = Model(
       hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-      num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-      linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-      vocab_size=64, num_hidden_layers=4,
+      num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
+      num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
+      vocab_size=64, num_layers=4,
     )
     dspark_cfg = DSpark(
-      block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+      normal_size=4, mix_size=16, num_layers=2, num_heads=4,
       num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
     )
-    dspark = DSparkModel(Params(
+    ds = dspark.Model(Params(
       model=cfg, spec=Spec(hidden_layers=LAYERS), dspark=dspark_cfg,
     )).eval()
     with tempfile.NamedTemporaryFile(suffix=".pt") as tmp:
-      torch.save(dspark.state_dict(), tmp.name)
+      torch.save(ds.state_dict(), tmp.name)
       mix_params = Params(
         runtime=Runtime(device="cpu", dtype=torch.float32),
-        scheduler=Scheduler(max_num_seqs=2, max_num_batched_tokens=32),
+        scheduler=Scheduler(max_seqs=2, max_batched_tokens=32),
         cache=Cache(block_size=4),
         model=cfg,
         spec=Spec(
@@ -334,7 +372,7 @@ class MixTest(unittest.TestCase):
       with patch("evo_infer.engine.engine.auto_num_blocks", return_value=16):
         eng = LLMEngine(model, mix_params)
     torch.testing.assert_close(
-      eng.drafter.model.draft.mask_emb, dspark.mask_emb,
+      eng.drafter.model.draft.mask_emb, ds.mask_emb,
     )
 
 if __name__ == "__main__":

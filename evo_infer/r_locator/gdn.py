@@ -39,12 +39,12 @@ class RLocator(nn.Module):
     s, r = params.spec, params.r_locator
     d = s.locator_dim
 
-    assert d % r.n_heads == 0
+    assert d % r.num_heads == 0
 
     self.params        = params
     self.src_encoder   = FeatureEncoder(params, d)
     self.query_encoder = FeatureEncoder(params, d)
-    self.gdn           = GDN(d, r.n_heads)
+    self.gdn           = GDN(d, r.num_heads)
     self.stop_head     = GatedMLP(2 * d, d, 1)
 
   # hidden: 4 * list[(n, d_model)]

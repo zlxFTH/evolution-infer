@@ -41,9 +41,9 @@ def make_r_item(min_copy):
 def RDataset(items, min_copy, seed=SEED):
   return LocatorDataset(items, make_r_item(min_copy), seed)
 
-def backward_r(locator, x, labels, n_pos, batch_size, q):
+def backward_r(locator, x, labels, num_pos, batch_size, q):
   return backward_chunks(
-    x, q, labels, n_pos, batch_size,
+    x, q, labels, num_pos, batch_size,
     lambda f, y, qc, _: {"end": locator.loss(f, y, qc)},
   )
 

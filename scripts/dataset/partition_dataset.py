@@ -35,14 +35,14 @@ def partition_file(path, fixed_dom):
   stats = {}
   for dom, indices in by_dom.items():
     indices.sort(key=lambda i: (_prompt_len(rows[i]), i))
-    s_cnt, s_tok = [0, 0], [0, 0]
+    num_s, s_tok = [0, 0], [0, 0]
     for k, idx in enumerate(indices):
       # 两两一组按蛇形 (0, 1, 1, 0) 分配，保证两份长度分布与缓存体积几乎完全一致
       shard = ((k // 2) + (k % 2)) % 2
       rows[idx]["shard"] = shard
-      s_cnt[shard] += 1
+      num_s[shard] += 1
       s_tok[shard] += max(_total_tokens(rows[idx]) - 1, 0)
-    stats[dom] = (s_cnt, s_tok)
+    stats[dom] = (num_s, s_tok)
 
   tmp = path.with_suffix(".jsonl.tmp")
   with tmp.open("w", encoding="utf-8") as out:
@@ -56,7 +56,7 @@ def main():
   p.add_argument("--dataset", type=Path, default=DATASET_DIR)
   args = p.parse_args()
 
-  tot_cnt, tot_tok = [0, 0], [0, 0]
+  num_tot, tot_tok = [0, 0], [0, 0]
   print(
     f"{'Domain':<20s} | {'Shard0 (rows/GB)':>18s} | {'Shard1 (rows/GB)':>18s}",
   )
@@ -74,14 +74,14 @@ def main():
         f"{cnt[1]:5d} / {gb1:6.1f} GB",
       )
       for s in (0, 1):
-        tot_cnt[s] += cnt[s]
+        num_tot[s] += cnt[s]
         tot_tok[s] += tok[s]
   gb0 = tot_tok[0] * 4 * 5120 * 2 / (1024 ** 3)
   gb1 = tot_tok[1] * 4 * 5120 * 2 / (1024 ** 3)
   print("-" * 64)
   print(
-    f"{'Overall':<20s} | {tot_cnt[0]:5d} / {gb0:6.1f} GB | "
-    f"{tot_cnt[1]:5d} / {gb1:6.1f} GB",
+    f"{'Overall':<20s} | {num_tot[0]:5d} / {gb0:6.1f} GB | "
+    f"{num_tot[1]:5d} / {gb1:6.1f} GB",
   )
 
 if __name__ == "__main__":

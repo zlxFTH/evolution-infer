@@ -46,25 +46,25 @@ def _wy_prep_kernel(h_kq, h_v):
 
   @tilelang.jit(target="cuda")
   def factory():
-    n_tok = T.dynamic("n_tok")
-    n_chk = T.dynamic("n_chk")
+    num_tok = T.dynamic("num_tok")
+    num_chk = T.dynamic("num_chk")
 
     @T.prim_func
     def wy_prep(
-      qkv: T.Tensor((n_tok, conv_dim), "bfloat16"),
-      a: T.Tensor((n_tok, h_v), "bfloat16"),
-      b: T.Tensor((n_tok, h_v), "bfloat16"),
+      qkv: T.Tensor((num_tok, conv_dim), "bfloat16"),
+      a: T.Tensor((num_tok, h_v), "bfloat16"),
+      b: T.Tensor((num_tok, h_v), "bfloat16"),
       A_log: T.Tensor((h_v,), "bfloat16"),
       dt_bias: T.Tensor((h_v,), "bfloat16"),
-      chk_starts: T.Tensor((n_chk,), "int32"),
-      chk_lens: T.Tensor((n_chk,), "int32"),
-      q_out: T.Tensor((n_chk, h_kq, C, D), "bfloat16"),
-      k_out: T.Tensor((n_chk, h_kq, C, D), "bfloat16"),
-      w_out: T.Tensor((n_chk, h_v, C, D), "bfloat16"),
-      u_out: T.Tensor((n_chk, h_v, C, D), "bfloat16"),
-      g_out: T.Tensor((n_chk, h_v, C), "float32"),
+      chk_starts: T.Tensor((num_chk,), "int32"),
+      chk_lens: T.Tensor((num_chk,), "int32"),
+      q_out: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
+      k_out: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
+      w_out: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
+      u_out: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
+      g_out: T.Tensor((num_chk, h_v, C), "float32"),
     ):
-      with T.Kernel(n_chk, h_v, threads=128) as (cid, hv):
+      with T.Kernel(num_chk, h_v, threads=128) as (cid, hv):
         hk = hv // repeat
         t0 = chk_starts[cid]
         clen = chk_lens[cid]
@@ -244,32 +244,32 @@ def _fused_h_o_kernel(h_kq, h_v, bv):
 
   C = CHUNK_SIZE
   D = HEAD_DIM
-  n_v = D // bv
+  num_v = D // bv
   threads = 256 if bv == 128 else 128
   repeat = h_v // h_kq
 
   @tilelang.jit(target="cuda")
   def factory():
-    n_tok = T.dynamic("n_tok")
-    n_chk = T.dynamic("n_chk")
-    n_seq = T.dynamic("n_seq")
+    num_tok = T.dynamic("num_tok")
+    num_chk = T.dynamic("num_chk")
+    num_seq = T.dynamic("num_seq")
     max_s = T.dynamic("max_s")
 
     @T.prim_func
     def fused_h_o(
-      q_in: T.Tensor((n_chk, h_kq, C, D), "bfloat16"),
-      k_in: T.Tensor((n_chk, h_kq, C, D), "bfloat16"),
-      w_in: T.Tensor((n_chk, h_v, C, D), "bfloat16"),
-      u_in: T.Tensor((n_chk, h_v, C, D), "bfloat16"),
-      g_in: T.Tensor((n_chk, h_v, C), "float32"),
-      chk_starts: T.Tensor((n_chk,), "int32"),
-      chk_lens: T.Tensor((n_chk,), "int32"),
-      seq_chk_off: T.Tensor((n_seq + 1,), "int32"),
-      gdn_ids: T.Tensor((n_seq,), "int32"),
+      q_in: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
+      k_in: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
+      w_in: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
+      u_in: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
+      g_in: T.Tensor((num_chk, h_v, C), "float32"),
+      chk_starts: T.Tensor((num_chk,), "int32"),
+      chk_lens: T.Tensor((num_chk,), "int32"),
+      seq_chk_off: T.Tensor((num_seq + 1,), "int32"),
+      gdn_ids: T.Tensor((num_seq,), "int32"),
       recur_state: T.Tensor((max_s, h_v, D, D), "float32"),
-      out: T.Tensor((n_tok, h_v, D), "bfloat16"),
+      out: T.Tensor((num_tok, h_v, D), "bfloat16"),
     ):
-      with T.Kernel(h_v, n_seq, n_v, threads=threads) as (hv, b, iv):
+      with T.Kernel(h_v, num_seq, num_v, threads=threads) as (hv, b, iv):
         slot = gdn_ids[b]
         if slot >= 0:
           hk = hv // repeat
@@ -423,23 +423,23 @@ def batch_gated_delta(q, k, v, g, beta, states, ctx):
 def fused_chunk_gdn(
   qkv, z, a, b, A_log, dt_bias, norm_weight, states, ctx, h_kq, h_v, eps,
 ):
-  n_tok = qkv.size(0)
-  if n_tok == 0:
+  num_tok = qkv.size(0)
+  if num_tok == 0:
     return torch.empty_like(z)
   head_dim = states.size(-1)
   device = qkv.device
 
   if qkv.is_cuda and qkv.dtype == torch.bfloat16 and head_dim == HEAD_DIM:
-    n_chk, chk_starts, chk_lens, seq_chk_off = _get_chunk_meta(ctx, device)
-    q_buf = torch.empty((n_chk, h_kq, CHUNK_SIZE, HEAD_DIM),
+    num_chk, chk_starts, chk_lens, seq_chk_off = _get_chunk_meta(ctx, device)
+    q_buf = torch.empty((num_chk, h_kq, CHUNK_SIZE, HEAD_DIM),
                         dtype=torch.bfloat16, device=device)
     k_buf = torch.empty_like(q_buf)
-    w_buf = torch.empty((n_chk, h_v, CHUNK_SIZE, HEAD_DIM),
+    w_buf = torch.empty((num_chk, h_v, CHUNK_SIZE, HEAD_DIM),
                         dtype=torch.bfloat16, device=device)
     u_buf = torch.empty_like(w_buf)
-    g_buf = torch.empty((n_chk, h_v, CHUNK_SIZE),
+    g_buf = torch.empty((num_chk, h_v, CHUNK_SIZE),
                         dtype=torch.float32, device=device)
-    out = torch.empty((n_tok, h_v, HEAD_DIM),
+    out = torch.empty((num_tok, h_v, HEAD_DIM),
                       dtype=torch.bfloat16, device=device)
 
     bv = 64 if len(ctx.q_lens) <= 2 else 128
@@ -457,9 +457,9 @@ def fused_chunk_gdn(
     v_dim = h_v * head_dim
     q, k, v = torch.split(qkv, [qk_dim, qk_dim, v_dim], dim=-1)
     repeat = h_v // h_kq
-    q = q.reshape(n_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
-    k = k.reshape(n_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
-    v = v.reshape(n_tok, h_v, head_dim)
+    q = q.reshape(num_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
+    k = k.reshape(num_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
+    v = v.reshape(num_tok, h_v, head_dim)
     q = F.normalize(q.float(), p=2, dim=-1, eps=1e-6) * (head_dim ** -0.5)
     k = F.normalize(k.float(), p=2, dim=-1, eps=1e-6)
     beta = b.sigmoid().float()
@@ -469,4 +469,4 @@ def fused_chunk_gdn(
   normed = rms_norm_gated(
     out.reshape(-1, head_dim), z.reshape(-1, head_dim), norm_weight, eps,
   )
-  return normed.reshape(n_tok, -1)
+  return normed.reshape(num_tok, -1)

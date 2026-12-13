@@ -1,10 +1,7 @@
 import torch
 
 from ..copygen import CopyGenHeads, CopyGenSession
-from ..dspark import (
-  ConfidenceScheduler, DSparkModel, DSparkSession, commit_dspark_batch,
-  pad_sessions,
-)
+from .. import dspark
 from ..l_locator import LLocator, LSession, commit_l_batch
 from ..mix import Mix, MixSession, propose_mix
 from ..ngram import NGram
@@ -194,10 +191,7 @@ class DSparkDrafter(_StateDrafter):
     self.model          = model
     self.embed_tokens   = embed_tokens
     self.lm_head        = lm_head
-    ds = model.params.dspark
-    self.conf_scheduler = ConfidenceScheduler(
-      ds.verify_cost_ratio, ds.replay_cost, None,
-    )
+    self.conf_scheduler = dspark.Scheduler(model.params)
     self.states         = {}
 
   def commit(self, seqs, hidden, selected, spans):
@@ -207,19 +201,18 @@ class DSparkDrafter(_StateDrafter):
     for seq in seqs:
       sid = seq.seq_id
       if sid not in self.states:
-        self.states[sid] = DSparkSession(
+        self.states[sid] = dspark.Session(
           self.model, seq.num_prompt_tokens, seq.max_gen_tokens,
         )
       sessions.append(self.states[sid])
     packed, out_spans, _ = _pack_selected(selected, spans)
-    commit_dspark_batch(self.model, sessions, packed, out_spans)
+    dspark.commit_batch(self.model, sessions, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
     d_sessions = [self.states[seq.seq_id] for seq in seqs]
-    padded_kvs, ctx_lens, tokens = pad_sessions(d_sessions, seqs)
-    drafts, conf_probs, probs = self.model.draft(
-      padded_kvs, ctx_lens, tokens, self.embed_tokens, self.lm_head,
-      temperature,
+    last_ids   = [seq.token_ids[-1] for seq in seqs]
+    drafts, conf_probs, probs = self.model.draft_batch(
+      d_sessions, last_ids, self.embed_tokens, self.lm_head, temperature,
     )
     max_lens = [
       max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in seqs
@@ -264,7 +257,7 @@ class MixDrafter(_StateDrafter):
       self.model.start, l_s, ids_list, packed, out_spans, last_idx,
     )
     commit_r_batch(self.model.end, r_s, packed, out_spans, last_idx)
-    commit_dspark_batch(self.model.draft, d_s, packed, out_spans)
+    dspark.commit_batch(self.model.draft, d_s, packed, out_spans)
 
   def propose(self, seqs, budget, block_manager, temperature):
     return propose_mix(
@@ -339,7 +332,7 @@ def build_drafter(model, params):
     elif name == 'ngram':
       drafters.append(NGramDrafter(spec.ngram_size, spec.ngram_draft))
     elif name == 'dspark':
-      ds = _load_module(DSparkModel(params), spec.dspark_ckpt, device, dtype)
+      ds = _load_module(dspark.Model(params), spec.dspark_ckpt, device, dtype)
       drafters.append(DSparkDrafter(
         ds, model.model.embed_tokens, model.lm_head,
       ))

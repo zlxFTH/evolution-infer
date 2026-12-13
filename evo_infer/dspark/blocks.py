@@ -69,14 +69,14 @@ class LowRankMarkovHead(nn.Module):
     return self.w2(m_k), m_k
 
 class ConfidenceHead(nn.Module):
-  def __init__(self, d_model, markov_rank, head_hidden, block_size):
+  def __init__(self, d_model, markov_rank, head_hidden, normal_size):
     super().__init__()
     self.net = nn.Sequential(
       nn.Linear(d_model + markov_rank, head_hidden),
       nn.GELU(),
       nn.Linear(head_hidden, 1),
     )
-    self.register_buffer("temps", torch.ones(block_size))
+    self.register_buffer("temps", torch.ones(normal_size))
 
   def logits(self, h, m):
     return self.net(torch.cat((h, m), dim=-1)).squeeze(-1).float()

@@ -87,59 +87,67 @@ def load_frozen_heads(model_dir, device="cuda", dtype=torch.bfloat16):
   return FrozenHeads(embed, norm, lm, params)
 
 def dspark_loss(draft_logits, conf_probs, target_logits, target_tokens, params):
-  d = params.dspark
-  draft_logits = draft_logits.float()
-  tv = 0.5 * (
-    draft_logits.softmax(-1) - target_logits.detach().float().softmax(-1)
-  ).abs().sum(-1)
-  conf = F.binary_cross_entropy(
+  d     = params.dspark
+  log_p = F.log_softmax(draft_logits.float(), dim=-1)
+  q     = F.softmax(target_logits.detach().float(), dim=-1)
+  kl    = -(q * log_p).sum(-1)
+  tv    = 0.5 * (log_p.exp() - q).abs().sum(-1)
+  conf  = F.binary_cross_entropy(
     conf_probs.float(), (1.0 - tv).clamp(0.0, 1.0).detach(), reduction="none",
-  )
-  ce = F.cross_entropy(
-    draft_logits.transpose(1, 2), target_tokens, reduction="none",
   )
   w = (
     -torch.arange(draft_logits.size(1), device=draft_logits.device).float()
     / d.loss_decay_gamma
   ).exp()
-  loss = ce + d.tv_weight * tv + d.conf_weight * conf
+  loss = kl + d.tv_weight * tv + d.conf_weight * conf
   return (loss * (w / w.sum())).sum(1).mean()
 
 def prefix_distill_loss(prefix_logits, target_logits, target_tokens, params):
-  d   = params.dspark
-  p_f = prefix_logits.float()
-  ce  = F.cross_entropy(p_f, target_tokens)
-  tv  = 0.5 * (
-    p_f.softmax(-1) - target_logits.detach().float().softmax(-1)
-  ).abs().sum(-1).mean()
-  return ce + d.tv_weight * tv
+  d     = params.dspark
+  log_p = F.log_softmax(prefix_logits.float(), dim=-1)
+  q     = F.softmax(target_logits.detach().float(), dim=-1)
+  kl    = -(q * log_p).sum(-1).mean()
+  tv    = 0.5 * (log_p.exp() - q).abs().sum(-1).mean()
+  return kl + d.tv_weight * tv
+
+def sample_ctx_neg(p_in, pos_toks, all_tokens, vocab_size, rng):
+  # Prefer historical bigram successors of p_in != pos_tok to match real copy
+  # divergence and wrong-branch tokens seen by VerifyHead in Mix mode.
+  bigrams = {}
+  for a, b in zip(all_tokens, all_tokens[1:]):
+    bigrams.setdefault(a, []).append(b)
+  pool_len = len(all_tokens)
+  out      = []
+  for prev_tok, p_tok in zip(p_in.tolist(), pos_toks.tolist()):
+    cands = [t for t in bigrams.get(prev_tok, ()) if t != p_tok]
+    if cands:
+      pick = cands[rng.randrange(len(cands))]
+    else:
+      pick = all_tokens[rng.randrange(pool_len)]
+      if pick == p_tok:
+        pick = (p_tok + 1) % vocab_size
+    out.append(pick)
+  return torch.tensor(out, dtype=torch.long, device=pos_toks.device)
 
 def verify_head_loss(
-  drafter, h_prefix, target_logits, all_tokens, heads, rng,
+  drafter, h_prefix, target_logits, p_in, all_tokens, heads, rng,
 ):
-  dev      = h_prefix.device
+  h_det    = h_prefix.detach()
   top2     = target_logits.detach().topk(2, dim=-1).indices
   pos_toks = top2[:, 0]
   neg_rk2  = top2[:, 1]
-  n        = pos_toks.numel()
-  pool_len = len(all_tokens)
-  ctx_neg  = []
-  pos_list = pos_toks.tolist()
-  for p_tok in pos_list:
-    pick = all_tokens[rng.randrange(pool_len)]
-    if pick == p_tok:
-      pick = (p_tok + 1) % heads.params.model.vocab_size
-    ctx_neg.append(pick)
-  neg_ctx = torch.tensor(ctx_neg, dtype=torch.long, device=dev)
+  neg_ctx  = sample_ctx_neg(
+    p_in, pos_toks, all_tokens, heads.params.model.vocab_size, rng,
+  )
 
   pos_z = drafter.verify_logits(
-    h_prefix, pos_toks, heads.embed_tokens, heads.lm_head,
+    h_det, pos_toks, heads.embed_tokens, heads.lm_head,
   )
   rk2_z = drafter.verify_logits(
-    h_prefix, neg_rk2, heads.embed_tokens, heads.lm_head,
+    h_det, neg_rk2, heads.embed_tokens, heads.lm_head,
   )
   ctx_z = drafter.verify_logits(
-    h_prefix, neg_ctx, heads.embed_tokens, heads.lm_head,
+    h_det, neg_ctx, heads.embed_tokens, heads.lm_head,
   )
   bce_pos = F.binary_cross_entropy_with_logits(pos_z, torch.ones_like(pos_z))
   bce_rk2 = F.binary_cross_entropy_with_logits(rk2_z, torch.zeros_like(rk2_z))
@@ -159,17 +167,17 @@ def conversation_spans(row):
       spans.append((gen_start, turn_end))
   return tokens, spans
 
-def training_example(row, block_size):
+def training_example(row, normal_size):
   tokens, spans = conversation_spans(row)
   anchors = [
     pos for gen_start, turn_end in spans
-    for pos in range(max(1, gen_start - 1), turn_end - block_size)
+    for pos in range(max(1, gen_start - 1), turn_end - normal_size)
   ]
   return (tokens, anchors, spans) if anchors else None
 
-def sample_prefix_spans(spans, prefix_window, num_prefixes, rng):
+def sample_prefix_spans(spans, mix_size, num_prefixes, rng):
   cands = [
-    (pos, min(prefix_window, turn_end - 1 - pos))
+    (pos, min(mix_size, turn_end - 1 - pos))
     for gen_start, turn_end in spans
     for pos in range(max(1, gen_start - 1), turn_end - 1)
   ]
@@ -187,11 +195,11 @@ def dual_loss_from_hidden(
   params = drafter.params
   d      = params.dspark
   dev    = next(drafter.parameters()).device
-  k      = d.block_size
+  k      = d.normal_size
 
   picked_a = rng.sample(anchors_pool, min(num_anchors, len(anchors_pool)))
   p_starts, p_lens = sample_prefix_spans(
-    spans, d.prefix_window, num_prefixes, rng,
+    spans, d.mix_size, num_prefixes, rng,
   )
   max_a = max(picked_a) + k
   max_p = max(
@@ -225,14 +233,16 @@ def dual_loss_from_hidden(
 
   ctx_pos = torch.arange(need_len, device=dev)
   with _autocast(dev, heads):
-    ctx_kvs = drafter.encode_context(sel_dev, ctx_pos)
-    d_logits, conf = drafter.forward_train_blocks(
-      ctx_kvs, need_len, anchors, a_toks, t_toks,
-      heads.embed_tokens, heads.lm_head,
+    ctx_kvs = drafter.encode(sel_dev, ctx_pos)
+    h_blk = drafter.blocks_hidden(
+      ctx_kvs, anchors, a_toks, heads.embed_tokens,
+    )
+    d_logits, conf = drafter.score_blocks(
+      h_blk, a_toks, t_toks, heads.embed_tokens, heads.lm_head,
     )
     if p_starts:
-      h_pref = drafter.forward_train_prefixes(
-        ctx_kvs, need_len, p_starts, p_in, p_lens, heads.embed_tokens,
+      h_pref = drafter.prefix_hidden(
+        ctx_kvs, p_starts, p_in, p_lens, heads.embed_tokens,
       )
       p_logits = heads.lm_head(h_pref)
     else:
@@ -243,7 +253,7 @@ def dual_loss_from_hidden(
     loss_prefix = prefix_distill_loss(p_logits, t_logits_p, p_tgt, params)
     with _autocast(dev, heads):
       loss_verify = verify_head_loss(
-        drafter, h_pref, t_logits_p, tokens[:need_len + 1], heads, rng,
+        drafter, h_pref, t_logits_p, p_in, tokens[:need_len + 1], heads, rng,
       )
   else:
     loss_prefix = loss_block.new_zeros(())

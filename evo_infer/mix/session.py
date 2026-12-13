@@ -2,7 +2,7 @@ import math
 
 import torch
 
-from ..dspark import ConfidenceScheduler, DSparkSession, pad_sessions
+from .. import dspark
 from ..l_locator import LSession
 from ..r_locator import RSession
 
@@ -36,7 +36,7 @@ class MixSession:
     self.t      = 0
     self.l_sess = LSession(mix.start, prompt_ids, max_new_tokens)
     self.r_sess = RSession(mix.end, prompt_ids, max_new_tokens)
-    self.d_sess = DSparkSession(mix.draft, len(prompt_ids), max_new_tokens)
+    self.d_sess = dspark.Session(mix.draft, len(prompt_ids), max_new_tokens)
 
   @torch.no_grad()
   def commit(self, ids, hiddens):
@@ -60,6 +60,9 @@ def _try_copy_known_prefix(
   mix, embed_tokens, lm_head, seq, sess, top, max_len,
 ):
   s, ds, mx = mix.params.spec, mix.params.dspark, mix.params.mix
+  top       = [(pos, sc) for pos, sc in top if sess.t - pos >= s.min_copy]
+  if not top:
+    return None
   d_sess    = sess.d_sess
   ctx_kvs   = _single_ctx_kvs(d_sess)
   dev       = d_sess.k[0].device
@@ -69,23 +72,23 @@ def _try_copy_known_prefix(
     l_star    = top[0][0]
     agree     = None
     max_extra = min(sess.t - l_star - 1, max_len)
-    w         = min(ds.prefix_window, max_extra)
+    w         = min(ds.mix_size, max_extra)
     if w >= 1:
       pref = torch.tensor(
         seq.token_ids[l_star : l_star + 1 + w], dtype=torch.long, device=dev,
       )
       v_probs = mix.draft.verify_prefix(
-        ctx_kvs, d_sess.t, pref, embed_tokens, lm_head,
+        ctx_kvs, pref, embed_tokens, lm_head,
       )
     else:
       v_probs = None
   else:
-    win = min(ds.prefix_window, max_len)
+    win = min(ds.mix_size, max_len)
     branches = [
       seq.token_ids[pos + 1 : min(sess.t, pos + 1 + win)] for pos, _ in top
     ]
     b_scores, b_probs = mix.draft.evaluate_branches(
-      ctx_kvs, d_sess.t, seq.token_ids[-1], branches, embed_tokens, lm_head,
+      ctx_kvs, seq.token_ids[-1], branches, embed_tokens, lm_head,
     )
     fine_logits = torch.tensor(
       [sc for _, sc in top], device=dev, dtype=torch.float32,
@@ -98,7 +101,7 @@ def _try_copy_known_prefix(
       seq.token_ids, top, probs, best_i, max_extra, dev,
     )
     v_probs = b_probs[best_i]
-    want_w  = min(ds.prefix_window, max_extra)
+    want_w  = min(ds.mix_size, max_extra)
     have_w  = v_probs.numel()
     alive   = (
       have_w == 0
@@ -113,7 +116,7 @@ def _try_copy_known_prefix(
         dtype=torch.long, device=dev,
       )
       v_probs = mix.draft.verify_prefix(
-        ctx_kvs, d_sess.t, pref, embed_tokens, lm_head,
+        ctx_kvs, pref, embed_tokens, lm_head,
       )
 
   copy_d, copy_util = sess.locate_utility(
@@ -163,14 +166,14 @@ def propose_mix(
   if not need_draft or budget <= 0:
     return extras, draft_probs, budget
   d_sessions = [sessions[seq.seq_id].d_sess for seq in need_draft]
-  padded, ctx_lens, last_tokens = pad_sessions(d_sessions, need_draft)
-  drafts, conf_probs, probs = mix.draft.draft(
-    padded, ctx_lens, last_tokens, embed_tokens, lm_head, temperature,
+  last_ids   = [seq.token_ids[-1] for seq in need_draft]
+  drafts, conf_probs, probs = mix.draft.draft_batch(
+    d_sessions, last_ids, embed_tokens, lm_head, temperature,
   )
   max_lens = [
     max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in need_draft
   ]
-  sched   = ConfidenceScheduler(mx.verify_cost_ratio, mx.replay_cost, None)
+  sched   = dspark.Scheduler(mix.params)
   lengths = sched.schedule(conf_probs, max_lens)
   for row, (seq, draft, length) in enumerate(zip(need_draft, drafts, lengths)):
     if budget <= 0:

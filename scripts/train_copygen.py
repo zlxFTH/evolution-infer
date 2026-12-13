@@ -37,13 +37,13 @@ def _to_bf16_eval(heads):
   bf16.load_state_dict(heads.state_dict())
   return bf16
 
-def _dataset_stats(splits, max_cands, min_match, min_copy):
+def _dataset_stats(splits, max_candidates, min_match, min_copy):
   out = {}
   for name, rows in splits.items():
     by_dom = defaultdict(lambda: {"rows": 0, "tokens": 0, "m_ge": 0, "pos": 0})
     for row in rows:
       dom  = DISPLAY_NAMES[row["_domain"]]
-      item = copygen_labels(row, max_cands, min_copy)
+      item = copygen_labels(row, max_candidates, min_copy)
       by_dom[dom]["rows"] += 1
       if item is None:
         continue
@@ -65,12 +65,12 @@ def eval_split(
   heads, items, norm_w, cost_ratio, len_weight, measure_latency=False,
 ):
   heads.eval()
-  cfg       = heads.params.copygen
-  min_match = cfg.min_match
-  max_cands = cfg.max_candidates
-  th        = cfg.trigger_threshold
-  min_copy  = heads.params.spec.min_copy
-  dev       = locator_device(heads)
+  cfg            = heads.params.copygen
+  min_match      = cfg.min_match
+  max_candidates = cfg.max_candidates
+  th             = cfg.trigger_threshold
+  min_copy       = heads.params.spec.min_copy
+  dev            = locator_device(heads)
 
   by_dom, by_len, by_think = (
     defaultdict(Counter), defaultdict(Counter), defaultdict(Counter),
@@ -85,7 +85,7 @@ def eval_split(
     torch.cuda.synchronize()
 
   for row, source in items:
-    item = copygen_labels(row, max_cands, min_copy)
+    item = copygen_labels(row, max_candidates, min_copy)
     if item is None:
       continue
     hidden = load_final_hidden(source, dev, norm_w, item["h_idx"])
@@ -155,15 +155,15 @@ def eval_split(
 @torch.no_grad()
 def sweep_thresholds(heads, items, norm_w, cost_ratio, thresholds=THRESHOLDS):
   heads.eval()
-  cfg       = heads.params.copygen
-  min_match = cfg.min_match
-  max_cands = cfg.max_candidates
-  min_copy  = heads.params.spec.min_copy
-  dev       = locator_device(heads)
-  totals    = [Counter() for _ in thresholds]
+  cfg            = heads.params.copygen
+  min_match      = cfg.min_match
+  max_candidates = cfg.max_candidates
+  min_copy       = heads.params.spec.min_copy
+  dev            = locator_device(heads)
+  totals         = [Counter() for _ in thresholds]
 
   for row, source in items:
-    item = copygen_labels(row, max_cands, min_copy)
+    item = copygen_labels(row, max_candidates, min_copy)
     if item is None:
       continue
     hidden = load_final_hidden(source, dev, norm_w, item["h_idx"])
@@ -235,7 +235,7 @@ def main():
   params     = Params(model=Model(hidden_size=d_model))
   cfg        = params.copygen
   min_copy   = params.spec.min_copy
-  cost_ratio = cfg.verify_cost_ratio
+  cost_ratio = params.spec.verify_cost
   heads      = CopyGenHeads(params).cuda()
   dev        = locator_device(heads)
   val_nw_dev = val_nw.to(dev) if val_nw is not None else None

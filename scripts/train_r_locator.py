@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 import torch
 from torch.utils.data import DataLoader
 
-from evo_infer.params import Model, Params, RLocator as RParams
+from evo_infer.params import Model, Params, Spec
 from evo_infer.r_locator import RLocator
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
@@ -184,7 +184,7 @@ def main():
   p.add_argument("--workers", type=int, default=12)
   p.add_argument("--lr", type=float, default=3e-4)
   p.add_argument(
-    "--cost-ratio", type=float, default=RParams().verify_cost_ratio,
+    "--cost-ratio", type=float, default=Spec().verify_cost,
   )
   p.add_argument("--limit", type=int)
   p.add_argument("--skip-test", action="store_true")
@@ -203,8 +203,8 @@ def main():
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   params  = Params(model=Model(hidden_size=d_model))
   locator = RLocator(params).cuda()
-  dev     = locator_device(locator)
-  n_param = sum(x.numel() for x in locator.parameters())
+  dev        = locator_device(locator)
+  num_params = sum(x.numel() for x in locator.parameters())
 
   min_copy    = params.spec.min_copy
   batch_limit = params.r_locator.label_batch_size
@@ -224,10 +224,10 @@ def main():
       "seed":        SEED,
       "d_model":     d_model,
       "locator_dim": params.spec.locator_dim,
-      "n_heads":     params.r_locator.n_heads,
+      "num_heads":   params.r_locator.num_heads,
       "min_copy":    min_copy,
       "scan_chunk":  params.r_locator.scan_chunk,
-      "num_params":  n_param,
+      "num_params":  num_params,
       "epochs":      args.epochs,
       "patience":    args.patience,
       "grad_accum":  args.grad_accum,
@@ -245,7 +245,7 @@ def main():
   }
   _save_report(args.report, report)
   print(
-    f"[init] RLocator params={n_param / 1e6:.2f}M steps={total_steps} "
+    f"[init] RLocator params={num_params / 1e6:.2f}M steps={total_steps} "
     f"train={len(train0)}+{len(train1)} valid={len(val_rows)} "
     f"test={len(tst_rows)}",
     flush=True,

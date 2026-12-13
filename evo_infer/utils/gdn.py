@@ -25,22 +25,22 @@ def _single_ctx(s, dev):
   )
 
 class GDN(nn.Module):
-  def __init__(self, d, n_heads):
+  def __init__(self, d, num_heads):
     super().__init__()
 
-    self.n_heads  = n_heads
-    self.head_dim = d // n_heads
+    self.num_heads = num_heads
+    self.head_dim  = d // num_heads
 
     self.norm        = RMSNorm(d)
     self.in_proj_qkv = nn.Linear(d, 3 * d, bias=False)
-    self.in_proj_a   = nn.Linear(d, n_heads, bias=False)
-    self.in_proj_b   = nn.Linear(d, n_heads, bias=False)
+    self.in_proj_a   = nn.Linear(d, num_heads, bias=False)
+    self.in_proj_b   = nn.Linear(d, num_heads, bias=False)
     self.in_proj_z   = nn.Linear(d, d, bias=False)
     self.conv1d      = nn.Conv1d(
       3 * d, 3 * d, CONV_KERNEL, groups=3 * d, bias=False,
     )
-    self.dt_bias    = nn.Parameter(torch.ones(n_heads))
-    self.A_log      = nn.Parameter(torch.zeros(n_heads))
+    self.dt_bias    = nn.Parameter(torch.ones(num_heads))
+    self.A_log      = nn.Parameter(torch.zeros(num_heads))
     self.norm_gated = RMSNormGated(self.head_dim)
     self.out_proj   = nn.Linear(d, d, bias=False)
     self.ffn        = GatedMLP(d, d * 2, d)
@@ -55,7 +55,7 @@ class GDN(nn.Module):
 
   def _fused_gdn(self, qkv, z, a, b, conv_state, recur_state):
     s, d  = z.shape
-    h, hd = self.n_heads, self.head_dim
+    h, hd = self.num_heads, self.head_dim
     ctx   = _single_ctx(s, z.device)
 
     conv = (
@@ -81,7 +81,7 @@ class GDN(nn.Module):
 
   def _torch_gdn(self, qkv, z, a, b, conv_state, recur_state):
     s, d  = z.shape
-    h, hd = self.n_heads, self.head_dim
+    h, hd = self.num_heads, self.head_dim
 
     qkv_t = qkv.transpose(0, 1)
     if conv_state is None:

@@ -11,9 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
+from evo_infer import dspark
 from evo_infer.cache.cache import PagedCache, single_ctx
-from evo_infer.dspark import ConfidenceScheduler, DSparkModel, verify_draft
 from evo_infer.engine.engine import LLMEngine
+from evo_infer.engine.sampling import verify_draft
 from evo_infer.model.qwen import Qwen
 from train.dspark import (
   dspark_loss, fit_sts_temperatures, train_loss, training_example,
@@ -25,9 +26,9 @@ from evo_infer.params import (
 def model_cfg():
   return Model(
     hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-    vocab_size=64, num_hidden_layers=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
+    num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, num_layers=4,
   )
 
 def draft_params(**overrides):
@@ -36,7 +37,7 @@ def draft_params(**overrides):
     model=model_cfg(),
     spec=Spec(hidden_layers=(0, 1, 2, 3)),
     dspark=DSpark(
-      block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+      normal_size=4, mix_size=16, num_layers=2, num_heads=4,
       num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8, **overrides,
     ),
   )
@@ -44,22 +45,16 @@ def draft_params(**overrides):
 class SchedulerTest(unittest.TestCase):
   def test_hardware_aware_prefix_scheduling(self):
     probs = torch.tensor([[0.9, 0.8, 0.1], [0.8, 0.8, 0.9], [1.0, 1.0, 1.0]])
-    scheduler = ConfidenceScheduler(0.1, 0.0, None)
-    self.assertEqual(scheduler.schedule(probs, [3, 3, 1]), [2, 3, 1])
-    high_cost = ConfidenceScheduler(1.0, 0.0, None)
-    self.assertEqual(high_cost.schedule(probs, [3, 3, 1]), [1, 0, 1])
-    very_high = ConfidenceScheduler(
-      0.05, 0.0, [1.0, 1.0, 1.0, 1.0, 2.0, 3.0],
+    mk = lambda c, r: dspark.Scheduler(
+      Params(spec=Spec(verify_cost=c, undo_cost=r)),
     )
-    self.assertEqual(very_high.schedule(probs, [3, 3, 1]), [0, 0, 0])
-    table = [1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 10.0]
-    table_sched = ConfidenceScheduler(0.05, 0.0, table)
-    self.assertEqual(table_sched.schedule(probs, [3, 3, 1]), [1, 0, 1])
+    scheduler = mk(0.1, 0.0)
+    self.assertEqual(scheduler.schedule(probs, [3, 3, 1]), [2, 3, 1])
+    self.assertEqual(mk(1.0, 0.0).schedule(probs, [3, 3, 1]), [1, 0, 1])
     self.assertEqual(scheduler.schedule(probs, [0, 0, 0]), [0, 0, 0])
-    # With GDN replay_cost=1.0, uncertain steps are pruned aggressively.
-    gdn_sched = ConfidenceScheduler(0.05, 1.0, None)
+    # With GDN undo_cost=1.0, uncertain steps are pruned aggressively.
     risky = torch.tensor([[0.99, 0.99, 0.4]])
-    self.assertEqual(gdn_sched.schedule(risky, [3]), [2])
+    self.assertEqual(mk(0.05, 1.0).schedule(risky, [3]), [2])
 
 class VerifyTest(unittest.TestCase):
   def test_greedy_prefix_and_bonus(self):
@@ -76,19 +71,19 @@ class EngineTest(unittest.TestCase):
     torch.manual_seed(23)
     self.model_cfg = model_cfg()
     self.model = Qwen(self.params()).eval()
-    self.drafter = DSparkModel(draft_params()).eval()
+    self.drafter = dspark.Model(draft_params()).eval()
 
   def params(self, **overrides):
     values = dict(
-      max_num_seqs=3, max_num_batched_tokens=16, block_size=4,
+      max_seqs=3, max_batched_tokens=16, block_size=4,
     ) | overrides
     return Params(
       runtime=Runtime(
         device="cpu", dtype=values.get("dtype", torch.bfloat16),
       ),
       scheduler=Scheduler(
-        max_num_seqs=values["max_num_seqs"],
-        max_num_batched_tokens=values["max_num_batched_tokens"],
+        max_seqs=values["max_seqs"],
+        max_batched_tokens=values["max_batched_tokens"],
       ),
       cache=Cache(block_size=values["block_size"]),
       model=values.get("model", self.model_cfg),
@@ -111,7 +106,7 @@ class EngineTest(unittest.TestCase):
     with (
       self.limits(**overrides),
       patch(
-        "evo_infer.engine.drafter.DSparkModel", return_value=self.drafter,
+        "evo_infer.dspark.Model", return_value=self.drafter,
       ),
     ):
       return LLMEngine(self.model, params=params)
@@ -221,7 +216,7 @@ class EngineTest(unittest.TestCase):
     outputs = dict(zip(seqs, full))
     drafts = [outputs[seq][1:5] for seq in engine.scheduler.running]
     n = len(drafts)
-    result = drafts, torch.ones(n, self.drafter.params.dspark.block_size), None
+    result = drafts, torch.ones(n, self.drafter.params.dspark.normal_size), None
     with patch.object(self.drafter, "draft", return_value=result):
       self.assertIn(seqs[0], engine.step())
     self.assertEqual(
@@ -233,7 +228,7 @@ class EngineTest(unittest.TestCase):
     self.assert_released(engine)
 
   def test_kv_pressure_chunked_prefill_and_preemption(self):
-    overrides = dict(num_kvcache_blocks=4, max_num_batched_tokens=4)
+    overrides = dict(num_kvcache_blocks=4, max_batched_tokens=4)
     prompts = self.prompts[:2]
     count = 7
     expected = self.base(**overrides).generate(
@@ -273,7 +268,7 @@ class ModelTest(unittest.TestCase):
     torch.manual_seed(18)
     params = draft_params()
     m, s, d = params.model, params.spec, params.dspark
-    drafter = DSparkModel(params).eval()
+    drafter = dspark.Model(params).eval()
     embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
     t_len = 7
@@ -283,23 +278,23 @@ class ModelTest(unittest.TestCase):
     starts = torch.tensor([3, 5])
     start_toks = torch.tensor([1, 2])
     pos = torch.arange(t_len)
-    ctx_all = drafter.encode_context(prefix, pos)
+    ctx_all = drafter.encode(prefix, pos)
     kvs = [
       [(k[:int(a)], v[:int(a)]) for k, v in ctx_all]
       for a in starts
     ]
-    c_max = int(starts.max().item())
+    max_c = int(starts.max().item())
     padded = tuple(
       (
         torch.stack([
           torch.nn.functional.pad(
-            kv[l][0], (0, 0, 0, 0, 0, c_max - kv[l][0].size(0)),
+            kv[l][0], (0, 0, 0, 0, 0, max_c - kv[l][0].size(0)),
           )
           for kv in kvs
         ]),
         torch.stack([
           torch.nn.functional.pad(
-            kv[l][1], (0, 0, 0, 0, 0, c_max - kv[l][1].size(0)),
+            kv[l][1], (0, 0, 0, 0, 0, max_c - kv[l][1].size(0)),
           )
           for kv in kvs
         ]),
@@ -314,8 +309,8 @@ class ModelTest(unittest.TestCase):
       prefix, starts, start_toks, torch.tensor(tokens),
       embed_tokens, lm_head,
     )
-    self.assertEqual(logits.shape, (2, d.block_size, m.vocab_size))
-    self.assertEqual(confidence.shape, (2, d.block_size))
+    self.assertEqual(logits.shape, (2, d.normal_size, m.vocab_size))
+    self.assertEqual(confidence.shape, (2, d.normal_size))
     torch.testing.assert_close(
       confidence, expected_conf, rtol=1e-4, atol=1e-4,
     )
@@ -326,7 +321,7 @@ class ModelTest(unittest.TestCase):
     torch.manual_seed(7)
     params = draft_params()
     m, s = params.model, params.spec
-    drafter = DSparkModel(params).eval()
+    drafter = dspark.Model(params).eval()
     embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
     prefix = tuple(torch.randn(8, m.hidden_size) for _ in s.hidden_layers)
@@ -346,34 +341,24 @@ class ModelTest(unittest.TestCase):
     torch.testing.assert_close(c1[0], c2[0], rtol=1e-5, atol=1e-5)
 
   @torch.inference_mode()
-  def test_verify_prefix_matches_single_branch_and_is_causal(self):
+  def test_verify_prefix_is_causal(self):
     torch.manual_seed(31)
     params = draft_params()
     m, s = params.model, params.spec
-    drafter = DSparkModel(params).eval()
+    drafter = dspark.Model(params).eval()
     embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
     ctx_len = 6
     prefix = tuple(torch.randn(ctx_len, m.hidden_size) for _ in s.hidden_layers)
-    ctx_all = drafter.encode_context(prefix, torch.arange(ctx_len))
+    ctx_all = drafter.encode(prefix, torch.arange(ctx_len))
     ctx_kvs = tuple((k[None], v[None]) for k, v in ctx_all)
 
-    branch = [3, 4, 5, 6, 7]
-    pref_t = torch.tensor([1] + branch, dtype=torch.long)
-    p_lin = drafter.verify_prefix(
-      ctx_kvs, ctx_len, pref_t, embed_tokens, lm_head,
-    )
-    _, b_probs = drafter.evaluate_branches(
-      ctx_kvs, ctx_len, 1, [branch], embed_tokens, lm_head,
-    )
-    torch.testing.assert_close(p_lin, b_probs[0], rtol=1e-4, atol=1e-4)
-
+    pref_t = torch.tensor([1, 3, 4, 5, 6, 7], dtype=torch.long)
+    p_lin = drafter.verify_prefix(ctx_kvs, pref_t, embed_tokens, lm_head)
     # Perturbing token at step 3 must not alter verify_prefix for steps 0..2.
     alt_t = pref_t.clone()
     alt_t[4] = (alt_t[4] + 1) % m.vocab_size
-    p_alt = drafter.verify_prefix(
-      ctx_kvs, ctx_len, alt_t, embed_tokens, lm_head,
-    )
+    p_alt = drafter.verify_prefix(ctx_kvs, alt_t, embed_tokens, lm_head)
     torch.testing.assert_close(p_lin[:3], p_alt[:3], rtol=1e-5, atol=1e-5)
 
   def test_fit_sts_temperatures_reduces_calibration_error(self):
@@ -399,11 +384,11 @@ class TrainTest(unittest.TestCase):
       spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )).eval()
     target.requires_grad_(False)
-    drafter = DSparkModel(draft_params())
+    drafter = dspark.Model(draft_params())
     row = {
       "prompt_ids": [1, 2], "cot_ids": [3, 4], "output_ids": list(range(5, 14)),
     }
-    example = training_example(row, drafter.params.dspark.block_size)
+    example = training_example(row, drafter.params.dspark.normal_size)
     loss = train_loss(target, drafter, example, random.Random(43), 2)
     self.assertTrue(loss.isfinite().item())
     loss.backward()

@@ -17,11 +17,11 @@ class Scheduler:
 
   def schedule(self):
     batch = []
-    budget = self.params.scheduler.max_num_batched_tokens
+    budget = self.params.scheduler.max_batched_tokens
     blocks = self.block_manager
     while (
       self.waiting and budget
-      and len(self.running) < self.params.scheduler.max_num_seqs
+      and len(self.running) < self.params.scheduler.max_seqs
     ):
       seq = self.waiting[0]
       if seq.gdn_id == -1:

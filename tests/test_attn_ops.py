@@ -196,7 +196,7 @@ class AttnOpsTest(unittest.TestCase):
     cfg = Model(
       hidden_size=16, intermediate_size=24, max_positions=32, rotary_dim=4,
       num_heads=self.heads, num_kv_heads=self.kv_heads, head_dim=self.dim,
-      block=4, vocab_size=16, num_hidden_layers=4,
+      block=4, vocab_size=16, num_layers=4,
     )
     params = Params(
       runtime=Runtime(device='cpu', dtype=torch.float32), model=cfg,

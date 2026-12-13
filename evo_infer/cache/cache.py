@@ -40,11 +40,11 @@ class PagedCache:
     def alloc(full, shape, dtype):
       ids = [
         i
-        for i in range(m.num_hidden_layers)
+        for i in range(m.num_layers)
           if (i % m.block == 3) == full
       ]
       buf = torch.empty((len(ids), *shape), dtype=dtype, device=device)
-      layers = [None] * m.num_hidden_layers
+      layers = [None] * m.num_layers
       for j, i in enumerate(ids):
         layers[i] = buf[j]
       return buf, layers
@@ -55,11 +55,11 @@ class PagedCache:
     _, self.k_cache = alloc(True, paged_shape, dtype)
     _, self.v_cache = alloc(True, paged_shape, dtype)
     self.conv_buf, self.conv_state = alloc(
-      False, (self.params.scheduler.max_num_seqs, *m.conv_shape),
+      False, (self.params.scheduler.max_seqs, *m.conv_shape),
       dtype,
     )
     self.recur_buf, self.recur_state = alloc(
-      False, (self.params.scheduler.max_num_seqs, *m.recur_shape),
+      False, (self.params.scheduler.max_seqs, *m.recur_shape),
       torch.float32,
     )
 

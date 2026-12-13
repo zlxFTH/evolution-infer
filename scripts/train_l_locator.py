@@ -15,7 +15,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from evo_infer.l_locator import LLocator
-from evo_infer.params import LLocator as LParams, Model, Params
+from evo_infer.params import Model, Params, Spec
 from evo_infer.utils.index import build_candidates
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
@@ -42,9 +42,9 @@ CAND_BUCKETS = (
   ("33+",  33, 10**9),
 )
 
-def _bucket_name(n_cands):
+def _bucket_name(num_cands):
   for name, lo, hi in CAND_BUCKETS:
-    if lo <= n_cands <= hi:
+    if lo <= num_cands <= hi:
       return name
   return CAND_BUCKETS[-1][0]
 
@@ -56,11 +56,11 @@ def _dataset_stats(splits, min_copy):
     for row in rows:
       dom        = DISPLAY_NAMES[row["_domain"]]
       _, labels  = l_labels(row, rng, min_copy)
-      n_pos      = sum(tag for _, _, tag in labels)
+      num_pos    = sum(tag for _, _, tag in labels)
       by_dom[dom]["rows"]   += 1
       by_dom[dom]["labels"] += len(labels)
-      by_dom[dom]["pos"]    += n_pos
-      by_dom[dom]["neg"]    += len(labels) - n_pos
+      by_dom[dom]["pos"]    += num_pos
+      by_dom[dom]["neg"]    += len(labels) - num_pos
     total = {
       k: sum(v[k] for v in by_dom.values())
       for k in ("rows", "labels", "pos", "neg")
@@ -81,7 +81,7 @@ def _to_bf16_eval(locator):
 
 @torch.no_grad()
 def eval_split(
-  locator, items, cost_ratio, replay_cost, measure_latency=False,
+  locator, items, cost_ratio, undo_cost, measure_latency=False,
 ):
   locator.eval()
 
@@ -99,10 +99,10 @@ def eval_split(
 
   if measure_latency and dev.type == "cuda":
     d  = locator.params.spec.locator_dim
-    hd = d // l_cfg.n_heads
+    hd = d // l_cfg.num_heads
     n  = right_window + min_copy
-    wk = torch.zeros(n, l_cfg.n_heads, hd, device=dev, dtype=torch.bfloat16)
-    wv = torch.zeros(n, l_cfg.n_heads, hd, device=dev, dtype=torch.bfloat16)
+    wk = torch.zeros(n, l_cfg.num_heads, hd, device=dev, dtype=torch.bfloat16)
+    wv = torch.zeros(n, l_cfg.num_heads, hd, device=dev, dtype=torch.bfloat16)
     wq = torch.zeros(1, d, device=dev, dtype=torch.bfloat16)
     with gpu_autocast(dev):
       locator.locate(wk, wv, [(0, 0)], wq, 1)
@@ -146,7 +146,7 @@ def eval_split(
         for c in (by_dom[dom], by_cand[bname], by_think[mode], overall):
           _record(
             c, best_m, picked_m, is_pos, hit_k,
-            min_copy, cost_ratio, replay_cost,
+            min_copy, cost_ratio, undo_cost,
           )
 
       losses = locator.loss(x, labels, q_all, cands)
@@ -209,7 +209,7 @@ def _print_eval(title, res):
     )
 
 def main():
-  defaults = LParams()
+  defaults = Spec()
   p = argparse.ArgumentParser()
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
   p.add_argument("--dataset", type=Path, default=DATASET_DIR)
@@ -226,9 +226,9 @@ def main():
   p.add_argument("--workers", type=int, default=12)
   p.add_argument("--lr", type=float, default=3e-4)
   p.add_argument(
-    "--cost-ratio", type=float, default=defaults.verify_cost_ratio,
+    "--cost-ratio", type=float, default=defaults.verify_cost,
   )
-  p.add_argument("--replay-cost", type=float, default=defaults.replay_cost)
+  p.add_argument("--undo-cost", type=float, default=defaults.undo_cost)
   p.add_argument("--limit", type=int)
   p.add_argument("--skip-test", action="store_true")
   args = p.parse_args()
@@ -246,8 +246,8 @@ def main():
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   params  = Params(model=Model(hidden_size=d_model))
   locator = LLocator(params).cuda()
-  dev     = locator_device(locator)
-  n_param = sum(x.numel() for x in locator.parameters())
+  dev        = locator_device(locator)
+  num_params = sum(x.numel() for x in locator.parameters())
 
   min_copy     = params.spec.min_copy
   l_cfg        = params.l_locator
@@ -268,18 +268,18 @@ def main():
       "seed":         SEED,
       "d_model":      d_model,
       "locator_dim":  params.spec.locator_dim,
-      "n_heads":      l_cfg.n_heads,
-      "n_layers":     l_cfg.n_layers,
+      "num_heads":    l_cfg.num_heads,
+      "num_layers":   l_cfg.num_layers,
       "min_copy":     min_copy,
       "right_window": l_cfg.right_window,
-      "num_params":   n_param,
+      "num_params":   num_params,
       "epochs":       args.epochs,
       "patience":     args.patience,
       "grad_accum":   args.grad_accum,
       "workers":      args.workers,
       "lr":           args.lr,
       "cost_ratio":   args.cost_ratio,
-      "replay_cost":  args.replay_cost,
+      "undo_cost":    args.undo_cost,
     },
     "dataset_stats": _dataset_stats(
       {
@@ -293,7 +293,7 @@ def main():
   }
   _save_report(args.report, report)
   print(
-    f"[init] LLocator params={n_param / 1e6:.2f}M steps={total_steps} "
+    f"[init] LLocator params={num_params / 1e6:.2f}M steps={total_steps} "
     f"train={len(train0)}+{len(train1)} valid={len(val_rows)} "
     f"test={len(tst_rows)}",
     flush=True,
@@ -375,7 +375,7 @@ def main():
         flush(buf, epoch, shard_id)
 
     val_res  = eval_split(
-      _to_bf16_eval(locator), val_items, args.cost_ratio, args.replay_cost,
+      _to_bf16_eval(locator), val_items, args.cost_ratio, args.undo_cost,
     )
     overall  = val_res["by_domain"]["Overall"]
     val_loss = overall["loss"]
@@ -413,7 +413,7 @@ def main():
   bf16_loc = _to_bf16_eval(locator)
   print("--- threshold sweep on valid ---", flush=True)
   best_p, sweep_rows = sweep_thresholds(
-    bf16_loc, val_items, args.cost_ratio, args.replay_cost, THRESHOLDS,
+    bf16_loc, val_items, args.cost_ratio, args.undo_cost, THRESHOLDS,
   )
   bf16_loc.params.l_locator.start_threshold = best_p
   report["threshold_sweep"] = sweep_rows
@@ -432,7 +432,7 @@ def main():
         clean_dirs=("train_shard0", "train_shard1"),
       )
     test_res = eval_split(
-      bf16_loc, test_items, args.cost_ratio, args.replay_cost,
+      bf16_loc, test_items, args.cost_ratio, args.undo_cost,
       measure_latency=True,
     )
     if extractor is not None:

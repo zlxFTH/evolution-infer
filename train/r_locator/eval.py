@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from evo_infer.params import Model, Params, RLocator as RParams
+from evo_infer.params import Model, Params, Spec
 from evo_infer.r_locator import RLocator
 from ..utils.common import CACHE_DIR, DATASET_DIR, ROOT, load_jsonl
 from ..utils.features import (
@@ -133,7 +133,7 @@ def main():
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   p.add_argument("--threshold", type=float)
   p.add_argument(
-    "--cost-ratio", type=float, default=RParams().verify_cost_ratio,
+    "--cost-ratio", type=float, default=Spec().verify_cost,
   )
   p.add_argument("--save", type=Path)
   p.add_argument("--limit", type=int)

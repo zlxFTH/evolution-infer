@@ -145,7 +145,7 @@ class LLMEngine:
   def _propose(self, seqs):
     if self.drafter is None:
       return {}, {}
-    budget = self.params.scheduler.max_num_batched_tokens - len(seqs)
+    budget = self.params.scheduler.max_batched_tokens - len(seqs)
     extras, draft_probs, _ = self.drafter.propose(
       seqs, budget, self.block_manager, self.params.runtime.temperature,
     )

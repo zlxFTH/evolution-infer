@@ -59,7 +59,7 @@ def main():
   items, d_model = build_cache(rows, args.model, args.cache, args.split)
   params         = Params(model=Model(hidden_size=d_model))
   threshold      = _resolve_threshold(args, params)
-  cost_ratio     = params.r_locator.verify_cost_ratio
+  cost_ratio     = params.spec.verify_cost
   params.r_locator.stop_threshold = threshold
 
   locator = RLocator(params).cuda().bfloat16().eval()

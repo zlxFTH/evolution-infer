@@ -136,7 +136,7 @@ def main():
   max_b  = max(batch_sizes)
   params = Params(
     runtime=Runtime(device="cuda"),
-    scheduler=Scheduler(max_num_seqs=max_b),
+    scheduler=Scheduler(max_seqs=max_b),
   )
   model      = load_qwen(args.model, params).requires_grad_(False)
   device     = params.runtime.device

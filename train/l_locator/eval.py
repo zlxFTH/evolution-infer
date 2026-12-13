@@ -8,7 +8,7 @@ import random
 import torch
 
 from evo_infer.l_locator import LLocator
-from evo_infer.params import LLocator as LParams, Model, Params
+from evo_infer.params import Model, Params, Spec
 from evo_infer.utils.index import build_candidates
 from ..utils.common import CACHE_DIR, DATASET_DIR, ROOT, SEED, load_jsonl
 from ..utils.features import (
@@ -21,20 +21,20 @@ THRESHOLDS   = (
 )
 TOP_K_RECALL = 4
 
-def _step_gain(m, min_copy, cost_ratio, replay_cost):
+def _step_gain(m, min_copy, cost_ratio, undo_cost):
   if m >= min_copy:
     return (m - 1) * (1.0 - cost_ratio)
-  return (m - 1) - cost_ratio * (min_copy - 1) - replay_cost
+  return (m - 1) - cost_ratio * (min_copy - 1) - undo_cost
 
 def _record(
-  counts, best_m, picked_m, is_pos, topk_hit, min_copy, cost_ratio, replay_cost,
+  counts, best_m, picked_m, is_pos, topk_hit, min_copy, cost_ratio, undo_cost,
 ):
   counts["n"]        += 1
-  counts["n_pos"]    += int(is_pos)
-  counts["n_neg"]    += int(not is_pos)
+  counts["num_pos"]  += int(is_pos)
+  counts["num_neg"]  += int(not is_pos)
   counts["topk_hit"] += int(is_pos and topk_hit)
   counts["oracle"]   += max(
-    0.0, _step_gain(best_m, min_copy, cost_ratio, replay_cost),
+    0.0, _step_gain(best_m, min_copy, cost_ratio, undo_cost),
   )
   if picked_m is None:
     return
@@ -43,23 +43,23 @@ def _record(
   counts["fp"]        += int(not is_pos)
   counts["valid_hit"] += int(picked_m >= min_copy)
   counts["opt_hit"]   += int(is_pos and picked_m == best_m)
-  counts["saved"]     += _step_gain(picked_m, min_copy, cost_ratio, replay_cost)
+  counts["saved"]     += _step_gain(picked_m, min_copy, cost_ratio, undo_cost)
 
 def _summarize(c):
-  n     = max(c["n"], 1)
-  n_pos = max(c["n_pos"], 1)
-  n_neg = max(c["n_neg"], 1)
-  prop  = max(c["prop"], 1)
-  orc   = c["oracle"]
-  out   = {
+  n       = max(c["n"], 1)
+  num_pos = max(c["num_pos"], 1)
+  num_neg = max(c["num_neg"], 1)
+  prop    = max(c["prop"], 1)
+  orc     = c["oracle"]
+  out     = {
     "n":          int(c["n"]),
-    "n_pos":      int(c["n_pos"]),
-    "n_neg":      int(c["n_neg"]),
-    "tpr":        c["tp"] / n_pos,
-    "fpr":        c["fp"] / n_neg,
+    "num_pos":    int(c["num_pos"]),
+    "num_neg":    int(c["num_neg"]),
+    "tpr":        c["tp"] / num_pos,
+    "fpr":        c["fp"] / num_neg,
     "valid_prec": c["valid_hit"] / prop,
-    "opt_hit":    c["opt_hit"] / n_pos,
-    "top4_rec":   c["topk_hit"] / n_pos,
+    "opt_hit":    c["opt_hit"] / num_pos,
+    "top4_rec":   c["topk_hit"] / num_pos,
     "oracle_pct": c["saved"] / orc if orc > 0 else 0.0,
   }
   for key in ("loss", "pos_loss", "neg_loss", "rank_loss"):
@@ -81,7 +81,7 @@ def _topk_hit(scores, lens, best_m, k):
 
 @torch.no_grad()
 def sweep_thresholds(
-  locator, items, cost_ratio, replay_cost, thresholds=THRESHOLDS,
+  locator, items, cost_ratio, undo_cost, thresholds=THRESHOLDS,
 ):
   locator.eval()
 
@@ -119,7 +119,7 @@ def sweep_thresholds(
           picked_m = ls[best_i] if best_s > th else None
           _record(
             counts, best_m, picked_m, is_pos, hit_k,
-            min_copy, cost_ratio, replay_cost,
+            min_copy, cost_ratio, undo_cost,
           )
 
   best_p, best_orc, rows = thresholds[0], -math.inf, []
@@ -136,7 +136,7 @@ def sweep_thresholds(
   return best_p, rows
 
 @torch.no_grad()
-def evaluate(locator, items, cost_ratio, replay_cost):
+def evaluate(locator, items, cost_ratio, undo_cost):
   locator.eval()
 
   min_copy     = locator.params.spec.min_copy
@@ -174,7 +174,7 @@ def evaluate(locator, items, cost_ratio, replay_cost):
         picked_m = ls[best_i] if best_s > th_logit else None
         _record(
           counts, best_m, picked_m, is_pos, hit_k,
-          min_copy, cost_ratio, replay_cost,
+          min_copy, cost_ratio, undo_cost,
         )
       losses = locator.loss(x, labels, q_all, cands)
       p_loss = losses["pos"].item()
@@ -196,7 +196,7 @@ def evaluate(locator, items, cost_ratio, replay_cost):
   return summary
 
 def main():
-  defaults = LParams()
+  defaults = Spec()
   p = argparse.ArgumentParser()
   p.add_argument("--ckpt", type=Path, default=ROOT / "checkpoints/l_locator.pt")
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
@@ -205,9 +205,9 @@ def main():
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   p.add_argument("--threshold", type=float)
   p.add_argument(
-    "--cost-ratio", type=float, default=defaults.verify_cost_ratio,
+    "--cost-ratio", type=float, default=defaults.verify_cost,
   )
-  p.add_argument("--replay-cost", type=float, default=defaults.replay_cost)
+  p.add_argument("--undo-cost", type=float, default=defaults.undo_cost)
   p.add_argument("--save", type=Path)
   p.add_argument("--limit", type=int)
   args = p.parse_args()
@@ -235,7 +235,7 @@ def main():
   result = {
     "ckpt":        str(args.ckpt),
     "cost_ratio":  args.cost_ratio,
-    "replay_cost": args.replay_cost,
+    "undo_cost": args.undo_cost,
   }
   if val_items:
     if args.threshold is None:
@@ -243,20 +243,20 @@ def main():
         f"--- sweep on valid (cost_ratio={args.cost_ratio}) ---", flush=True,
       )
       thresh, result["sweep"] = sweep_thresholds(
-        locator, val_items, args.cost_ratio, args.replay_cost,
+        locator, val_items, args.cost_ratio, args.undo_cost,
       )
       locator.params.l_locator.start_threshold = thresh
     elif not test_items:
       print(f"--- valid (start_threshold={thresh:.2f}) ---", flush=True)
       result["valid"] = evaluate(
-        locator, val_items, args.cost_ratio, args.replay_cost,
+        locator, val_items, args.cost_ratio, args.undo_cost,
       )
 
   result["threshold"] = thresh
   if test_items:
     print(f"--- test (start_threshold={thresh:.2f}) ---", flush=True)
     result["test"] = evaluate(
-      locator, test_items, args.cost_ratio, args.replay_cost,
+      locator, test_items, args.cost_ratio, args.undo_cost,
     )
 
   if args.save is not None:

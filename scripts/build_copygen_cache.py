@@ -78,7 +78,7 @@ def build_copygen_cache(rows, model, cache_dir, subdir, clean_dirs=()):
   four_root = cache_dir / model_cache_key(model) / subdir
 
   sources, missing = [], {}
-  n_direct, n_reused = 0, 0
+  num_direct, num_reused = 0, 0
   for row in rows:
     digest    = sha256(array("I", token_ids(row)[:-1]).tobytes()).hexdigest()
     fname     = f"{digest}.pt"
@@ -86,10 +86,10 @@ def build_copygen_cache(rows, model, cache_dir, subdir, clean_dirs=()):
     four_path = four_root / fname
     if cg_path.exists():
       sources.append(("final", cg_path))
-      n_direct += 1
+      num_direct += 1
     elif four_path.exists():
       sources.append(("layer63", four_path))
-      n_reused += 1
+      num_reused += 1
     else:
       sources.append(("final", cg_path))
       missing[cg_path] = row
@@ -97,8 +97,8 @@ def build_copygen_cache(rows, model, cache_dir, subdir, clean_dirs=()):
   free_gb = shutil.disk_usage(cache_dir if cache_dir.exists() else ROOT).free
   free_gb = free_gb / (1024 ** 3)
   print(
-    f"[copygen_cache:{subdir}] total={len(rows)} cached={n_direct} "
-    f"reused_4layer={n_reused} missing={len(missing)} free={free_gb:.1f}GB",
+    f"[copygen_cache:{subdir}] total={len(rows)} cached={num_direct} "
+    f"reused_4layer={num_reused} missing={len(missing)} free={free_gb:.1f}GB",
     flush=True,
   )
 
@@ -136,7 +136,7 @@ def build_copygen_cache(rows, model, cache_dir, subdir, clean_dirs=()):
     del backbone
     torch.cuda.empty_cache()
 
-  norm_w  = load_norm_weight(model) if n_reused else None
+  norm_w  = load_norm_weight(model) if num_reused else None
   d_model = (
     load_final_hidden(sources[0], torch.device("cpu"), norm_w).size(-1)
     if sources else 0

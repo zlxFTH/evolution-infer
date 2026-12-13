@@ -10,8 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer import LLM, Params
-from evo_infer.dspark import DSparkModel
+from evo_infer import LLM, Params, dspark
 from evo_infer.engine.drafter import ChainDrafter, MixDrafter, _reserve
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.l_locator import LLocator
@@ -27,9 +26,9 @@ LAYERS = (0, 1, 2, 3)
 def model_cfg():
   return Model(
     hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
-    num_heads=4, num_kv_heads=2, head_dim=8, linear_num_kernel=4,
-    linear_num_kq_heads=2, linear_num_v_heads=6, linear_head_dim=4, block=4,
-    vocab_size=64, num_hidden_layers=4,
+    num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
+    num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
+    vocab_size=64, num_layers=4,
   )
 
 class Tokenizer:
@@ -53,11 +52,11 @@ class LLMTest(unittest.TestCase):
       model=self.model_cfg,
       spec=Spec(hidden_layers=LAYERS, locator_dim=16),
       dspark=DSpark(
-        block_size=4, prefix_window=16, num_layers=2, num_heads=4,
+        normal_size=4, mix_size=16, num_layers=2, num_heads=4,
         num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
       ),
     )
-    self.dspark_model = DSparkModel(dspark_params).eval()
+    self.dspark_model = dspark.Model(dspark_params).eval()
     self.mix_model = Mix(dspark_params).eval()
 
   def params(self, max_gen_tokens=16384):
@@ -87,7 +86,7 @@ class LLMTest(unittest.TestCase):
         return_value=self.r_locator,
       ),
       patch(
-        "evo_infer.engine.drafter.DSparkModel",
+        "evo_infer.dspark.Model",
         return_value=self.dspark_model,
       ),
       patch("evo_infer.engine.drafter.Mix", return_value=self.mix_model),

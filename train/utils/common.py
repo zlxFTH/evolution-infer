@@ -19,7 +19,7 @@ def load_backbone(path, device="cuda"):
 
   params = Params(
     runtime=Runtime(device=device),
-    scheduler=Scheduler(max_num_seqs=1),
+    scheduler=Scheduler(max_seqs=1),
   )
   return load_qwen(path, params).requires_grad_(False)
 

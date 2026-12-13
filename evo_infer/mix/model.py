@@ -1,15 +1,95 @@
+from collections import deque
 import math
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..dspark import DSparkModel
+from .. import dspark
 from ..l_locator import LLocator
 from ..r_locator import RLocator
 
-MixDraft = DSparkModel
 MixStart = LLocator
+
+def _build_prefix_trie(last_tok, branches, max_nodes):
+  # Build a BFS prefix trie capped at max_nodes so every branch is expanded
+  # evenly across depths without exceeding the known-prefix window.
+  tokens   = [last_tok]
+  parents  = [-1]
+  depths   = [0]
+  children = [{}]
+  paths    = [[] for _ in branches]
+  queue    = deque((i, 0, 0) for i in range(len(branches)) if branches[i])
+  while queue:
+    b_idx, depth, node = queue.popleft()
+    tok = branches[b_idx][depth]
+    nxt = children[node].get(tok)
+    if nxt is None:
+      if len(tokens) >= max_nodes:
+        continue
+      nxt = len(tokens)
+      children[node][tok] = nxt
+      tokens.append(tok)
+      parents.append(node)
+      depths.append(depth + 1)
+      children.append({})
+    paths[b_idx].append(nxt)
+    if depth + 1 < len(branches[b_idx]):
+      queue.append((b_idx, depth + 1, nxt))
+  return tokens, parents, depths, paths
+
+def _trie_causal_mask(parents, ctx_len, device):
+  n = len(parents)
+  anc = torch.zeros((n, n), dtype=torch.bool, device=device)
+  for i, p in enumerate(parents):
+    if p >= 0:
+      anc[i] = anc[p]
+    anc[i, i] = True
+  ctx_ok = torch.ones((n, ctx_len), dtype=torch.bool, device=device)
+  return torch.cat((ctx_ok, anc), dim=1)[None, None]
+
+class MixDraft(dspark.Model):
+  @torch.inference_mode()
+  def evaluate_branches(
+    self, ctx_kvs, last_tok, branches, embed_tokens, lm_head,
+  ):
+    max_nodes = self.params.dspark.mix_size
+    ctx_len   = ctx_kvs[0][0].size(1)
+    dev       = ctx_kvs[0][0].device
+    trimmed   = [b[:max_nodes] for b in branches]
+    tokens, parents, depths, paths = _build_prefix_trie(
+      last_tok, trimmed, max_nodes + 1,
+    )
+    if len(tokens) <= 1:
+      return (
+        torch.zeros(len(branches), device=dev, dtype=torch.float32),
+        [torch.empty(0, device=dev, dtype=torch.float32) for _ in branches],
+      )
+    tok_t = torch.tensor(tokens, dtype=torch.long, device=dev)
+    pos_t = torch.tensor(depths, dtype=torch.long, device=dev) + ctx_len
+    mask  = _trie_causal_mask(parents, ctx_len, dev)
+    h     = self.forward_layers(
+      embed_tokens(tok_t)[None], pos_t[None], ctx_kvs, mask,
+    )[0]
+    parent_idx = torch.tensor(parents[1:], dtype=torch.long, device=dev)
+    v_logits   = self.verify_logits(
+      h[parent_idx], tok_t[1:], embed_tokens, lm_head,
+    )
+    log_p    = F.logsigmoid(v_logits)
+    probs    = v_logits.sigmoid()
+    common_d = min((len(p) for p in paths if p), default=0)
+    scores   = torch.full(
+      (len(branches),), -math.inf, device=dev, dtype=torch.float32,
+    )
+    b_probs  = []
+    for i, path in enumerate(paths):
+      if not path:
+        b_probs.append(torch.empty(0, device=dev, dtype=torch.float32))
+        continue
+      e_idx = torch.tensor([n - 1 for n in path], dtype=torch.long, device=dev)
+      b_probs.append(probs[e_idx])
+      scores[i] = log_p[e_idx[:common_d]].sum() if common_d > 0 else 0.0
+    return scores, b_probs
 
 def chunk_survival(scores, start, min_copy):
   skip = max(0, min_copy - start)
@@ -41,30 +121,30 @@ class MixEnd(RLocator):
         if span_cap < s.min_copy:
           return 0, -math.inf
       if span_cap - 1 <= v_surv.numel():
-        n_extra   = span_cap - 1
-        base_surv = v_surv[: n_extra]
+        num_extra = span_cap - 1
+        base_surv = v_surv[: num_extra]
       else:
         base_surv = self._scan_with_prefix(x, l, q, span_cap, agree, v_surv)
-        n_extra   = base_surv.numel()
+        num_extra = base_surv.numel()
     else:
       base_surv = self._scan_only(x, l, q, span_cap, p_copy, agree)
-      n_extra   = base_surv.numel()
+      num_extra = base_surv.numel()
 
-    if n_extra < s.min_copy - 1:
+    if num_extra < s.min_copy - 1:
       return 0, -math.inf
     ag = (
-      torch.ones(n_extra, device=x.device, dtype=torch.float32)
+      torch.ones(num_extra, device=x.device, dtype=torch.float32)
       if agree is None
-      else agree[: n_extra].to(device=x.device, dtype=torch.float32)
+      else agree[: num_extra].to(device=x.device, dtype=torch.float32)
     )
     tok_surv    = base_surv * ag
-    d_idx       = torch.arange(1, n_extra + 1, device=x.device)
+    d_idx       = torch.arange(1, num_extra + 1, device=x.device)
     branch_ok   = (ag >= mx.branch_threshold).cumprod(0).bool()
     valid       = (d_idx >= s.min_copy - 1) & branch_ok
     exp_emitted = 1.0 + tok_surv.cumsum(0)
     cost        = (
-      1.0 + mx.end_cost_ratio * d_idx.float()
-      + mx.replay_cost * (1.0 - tok_surv)
+      1.0 + s.verify_cost * d_idx.float()
+      + s.undo_cost * (1.0 - tok_surv)
     )
     utility   = (exp_emitted / cost).masked_fill(~valid, -math.inf)
     best_idx  = int(utility.argmax().item())
@@ -95,13 +175,13 @@ class MixEnd(RLocator):
           and p_copy * math.exp(log_surv) * tail < mx.early_stop_eps
         ):
           break
-    n_extra = start - 1
-    if n_extra < s.min_copy - 1:
+    num_extra = start - 1
+    if num_extra < s.min_copy - 1:
       return x.new_empty(0, dtype=torch.float32)
     all_logits = torch.cat(logits, dim=0).float()
     offs       = torch.arange(all_logits.numel(), device=x.device)
     cont       = F.logsigmoid(-all_logits).masked_fill(offs < s.min_copy, 0.0)
-    return p_copy * cont.cumsum(0)[1 : n_extra + 1].exp()
+    return p_copy * cont.cumsum(0)[1 : num_extra + 1].exp()
 
   def _scan_with_prefix(self, x, l, q, span_cap, agree, v_surv):
     s, mx = self.params.spec, self.params.mix
@@ -127,13 +207,13 @@ class MixEnd(RLocator):
           and v_end * math.exp(tail_log) * tail < mx.early_stop_eps
         ):
           break
-    n_extra = start - 1
-    if n_extra <= w:
-      return v_surv[: n_extra]
+    num_extra = start - 1
+    if num_extra <= w:
+      return v_surv[: num_extra]
     all_logits = torch.cat(logits, dim=0).float()
     offs       = torch.arange(all_logits.numel(), device=x.device)
     cont       = F.logsigmoid(-all_logits).masked_fill(offs < s.min_copy, 0.0)
-    tail_surv  = v_surv[-1] * cont[w + 1 : n_extra + 1].cumsum(0).exp()
+    tail_surv  = v_surv[-1] * cont[w + 1 : num_extra + 1].cumsum(0).exp()
     return torch.cat((v_surv, tail_surv), dim=0)
 
 class Mix(nn.Module):

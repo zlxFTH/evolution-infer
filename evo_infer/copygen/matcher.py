@@ -24,7 +24,7 @@ class SuffixMatcher:
     self.tokens.append(tok)
     self.ends[tok].append(len(self.tokens))
 
-  def candidates(self, max_cands):
+  def candidates(self, max_candidates):
     if not self.longest:
       return []
     limit = len(self.tokens)
@@ -32,6 +32,6 @@ class SuffixMatcher:
     for end, length in self.lengths.items():
       if length == self.longest and end < limit:
         out.append(end)
-        if len(out) == max_cands:
+        if len(out) == max_candidates:
           break
     return out

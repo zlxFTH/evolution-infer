@@ -58,7 +58,7 @@ def _oracle_pct(s, c):
   return s["speedup"] / (t / (1.0 + c * (t - 1.0))) * 100.0
 
 def eval_valid(locator, val_items, title):
-  c    = locator.params.r_locator.verify_cost_ratio
+  c    = locator.params.spec.verify_cost
   bf16 = RLocator(copy.deepcopy(locator.params)).cuda().bfloat16().eval()
   bf16.load_state_dict(locator.state_dict())
 
@@ -126,7 +126,7 @@ def run_finetune(loss_fn, default_output, default_report, default_epochs):
 
   dev         = locator_device(locator)
   min_copy    = params.spec.min_copy
-  cost_ratio  = params.r_locator.verify_cost_ratio
+  cost_ratio  = params.spec.verify_cost
   batch_limit = params.r_locator.label_batch_size
   make_item   = make_r_item(min_copy)
   shards      = (train0, train1)

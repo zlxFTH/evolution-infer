@@ -17,7 +17,7 @@ def _match_len(tokens, s, gen, i, limit):
     k += 1
   return k
 
-def copygen_labels(row, max_cands, min_copy):
+def copygen_labels(row, max_candidates, min_copy):
   matcher = SuffixMatcher(())
   h_idx, matched, best_lens, first_lens, avails, rem_lens = (
     [], [], [], [], [], [],
@@ -30,7 +30,7 @@ def copygen_labels(row, max_cands, min_copy):
       pos = len(matcher.tokens)
       if pos > 0:
         rem   = n - i
-        cands = matcher.candidates(max_cands)
+        cands = matcher.candidates(max_candidates)
         best  = 0
         first, avail = 0, 0
         for s in cands:
@@ -59,17 +59,17 @@ def copygen_labels(row, max_cands, min_copy):
   }
 
 class CopyGenDataset(Dataset):
-  def __init__(self, items, max_cands, min_copy):
-    self.items     = items
-    self.max_cands = max_cands
-    self.min_copy  = min_copy
+  def __init__(self, items, max_candidates, min_copy):
+    self.items          = items
+    self.max_candidates = max_candidates
+    self.min_copy       = min_copy
 
   def __len__(self):
     return len(self.items)
 
   def __getitem__(self, idx):
     row, source = self.items[idx]
-    item        = copygen_labels(row, self.max_cands, self.min_copy)
+    item        = copygen_labels(row, self.max_candidates, self.min_copy)
     if item is None:
       return None
     if isinstance(source, tuple):
@@ -141,12 +141,12 @@ def record_heads(counts, item, probs, preds, th, min_match, min_copy):
       continue
     is_pos = bl >= min_copy
     trig   = p >= th
-    counts["m_n"]    += 1
-    counts["n_pos"]  += int(is_pos)
-    counts["n_neg"]  += int(not is_pos)
-    counts["trig_n"] += int(trig)
-    counts["tp"]     += int(is_pos and trig)
-    counts["fp"]     += int(not is_pos and trig)
+    counts["m_n"]     += 1
+    counts["num_pos"] += int(is_pos)
+    counts["num_neg"] += int(not is_pos)
+    counts["trig_n"]  += int(trig)
+    counts["tp"]      += int(is_pos and trig)
+    counts["fp"]      += int(not is_pos and trig)
     if is_pos:
       counts["len_n"] += 1
       counts["exact"] += int(pl == bl)
@@ -172,8 +172,8 @@ def record_length_buckets(by_len, item, preds, min_match, min_copy, bucket_fn):
 def summarize_copygen(c):
   cost     = max(c["cost"], 1e-6)
   proposes = max(c["proposes"], 1)
-  n_pos    = max(c["n_pos"], 1)
-  n_neg    = max(c["n_neg"], 1)
+  num_pos  = max(c["num_pos"], 1)
+  num_neg  = max(c["num_neg"], 1)
   trig_n   = max(c["trig_n"], 1)
   len_n    = max(c["len_n"], 1)
   out      = {
@@ -184,9 +184,9 @@ def summarize_copygen(c):
     "propose_len": c["proposed"] / proposes if c["proposes"] else 0.0,
     "replay_rate": c["replays"] / proposes if c["proposes"] else 0.0,
     "m_n":         int(c["m_n"]),
-    "n_pos":       int(c["n_pos"]),
-    "tpr":         c["tp"] / n_pos,
-    "fpr":         c["fp"] / n_neg,
+    "num_pos":     int(c["num_pos"]),
+    "tpr":         c["tp"] / num_pos,
+    "fpr":         c["fp"] / num_neg,
     "prec":        c["tp"] / trig_n if c["trig_n"] else 0.0,
     "len_n":       int(c["len_n"]),
     "exact":       c["exact"] / len_n,

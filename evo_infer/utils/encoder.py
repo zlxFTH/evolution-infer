@@ -6,18 +6,18 @@ class FeatureEncoder(nn.Module):
   def __init__(self, params, d):
     super().__init__()
 
-    d_model  = params.model.hidden_size
-    n_layers = len(params.spec.hidden_layers)
+    d_model    = params.model.hidden_size
+    num_layers = len(params.spec.hidden_layers)
 
     self.norms = nn.ModuleList(
-      RMSNorm(d_model) for _ in range(n_layers)
+      RMSNorm(d_model) for _ in range(num_layers)
     )
     self.projs = nn.ModuleList(
-      nn.Linear(d_model, d, bias=False) for _ in range(n_layers)
+      nn.Linear(d_model, d, bias=False) for _ in range(num_layers)
     )
     self.out_norm = RMSNorm(d)
 
-  # hidden: list[(n, d_model)] * n_layers -> (n, d)
+  # hidden: list[(n, d_model)] * num_layers -> (n, d)
   def forward(self, hidden):
     x = sum(
       proj(norm(h)) for proj, norm, h in zip(self.projs, self.norms, hidden)

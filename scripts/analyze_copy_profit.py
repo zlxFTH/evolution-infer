@@ -238,9 +238,9 @@ def plot_copy_profit(metrics, title, out_path, show_cot):
 def plot_len_buckets(metrics, title, out_path):
   fig, ax = plt.subplots(figsize=(13.8, 5.8))
   xs = list(range(len(LABELS)))
-  n_b = len(LEN_BUCKETS)
+  num_b = len(LEN_BUCKETS)
   w = 0.195
-  offsets = [(i - (n_b - 1) / 2) * (w + 0.02) for i in range(n_b)]
+  offsets = [(i - (num_b - 1) / 2) * (w + 0.02) for i in range(num_b)]
 
   for i, (bname, _, _) in enumerate(LEN_BUCKETS):
     vals = [metrics[d]["buckets"][i] for d in LABELS]

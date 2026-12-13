@@ -24,7 +24,7 @@ class LSession:
     d        = model.params.spec.locator_dim
     weight   = model.src_encoder.out_norm.weight
     capacity = self.prompt_len + max_new_tokens
-    shape    = (capacity, cfg.n_heads, d // cfg.n_heads)
+    shape    = (capacity, cfg.num_heads, d // cfg.num_heads)
     self.k   = weight.new_empty(shape)
     self.v   = weight.new_empty(shape)
 
@@ -47,8 +47,8 @@ class LSession:
     self.t              = end
     self.last_q         = q
 
-    n_prompt  = max(0, min(len(ids), self.prompt_len - start))
-    generated = ids[n_prompt :]
+    num_prompt = max(0, min(len(ids), self.prompt_len - start))
+    generated  = ids[num_prompt :]
     if torch.is_tensor(generated):
       generated = generated.tolist()
     self.index.extend(generated)
@@ -63,11 +63,11 @@ class LSession:
     )
 
 class CrossAttn(nn.Module):
-  def __init__(self, d, n_heads):
+  def __init__(self, d, num_heads):
     super().__init__()
 
-    self.n_heads  = n_heads
-    self.head_dim = d // n_heads
+    self.num_heads = num_heads
+    self.head_dim  = d // num_heads
 
     self.norm   = RMSNorm(d)
     self.q_proj = nn.Linear(d, d, bias=False)
@@ -77,7 +77,7 @@ class CrossAttn(nn.Module):
   # s: (m, d), pos: (m,), k_win/v_win: (m, h, w, hd), mask: (m, 1, 1, w)
   def forward(self, s, pos, k_win, v_win, mask):
     m, d  = s.shape
-    h, hd = self.n_heads, self.head_dim
+    h, hd = self.num_heads, self.head_dim
 
     q = self.q_proj(self.norm(s)).view(m, h, hd)
     q = apply_interleaved_rope(q, pos[:, None], ROPE_BASE)[:, :, None, :]
@@ -91,9 +91,9 @@ class LLocator(nn.Module):
 
     s, l = params.spec, params.l_locator
     d    = s.locator_dim
-    hd   = d // l.n_heads
+    hd   = d // l.num_heads
 
-    assert d % l.n_heads == 0 and hd % 2 == 0
+    assert d % l.num_heads == 0 and hd % 2 == 0
 
     self.params        = params
     self.src_encoder   = FeatureEncoder(params, d)
@@ -103,7 +103,7 @@ class LLocator(nn.Module):
     self.v_proj        = nn.Linear(d, d, bias=False)
     self.meta_proj     = nn.Linear(2, d, bias=False)
     self.blocks        = nn.ModuleList(
-      CrossAttn(d, l.n_heads) for _ in range(l.n_layers)
+      CrossAttn(d, l.num_heads) for _ in range(l.num_layers)
     )
     self.start_head = GatedMLP(2 * d, d, 1)
 
@@ -117,10 +117,10 @@ class LLocator(nn.Module):
 
   def _project_kv(self, x, pos):
     cfg = self.params.l_locator
-    hd  = self.params.spec.locator_dim // cfg.n_heads
+    hd  = self.params.spec.locator_dim // cfg.num_heads
     h   = self.kv_norm(x)
-    k   = self.k_proj(h).view(-1, cfg.n_heads, hd)
-    v   = self.v_proj(h).view(-1, cfg.n_heads, hd)
+    k   = self.k_proj(h).view(-1, cfg.num_heads, hd)
+    v   = self.v_proj(h).view(-1, cfg.num_heads, hd)
     return apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v
 
   def project_kv(self, x, start_pos):
@@ -295,8 +295,8 @@ def commit_l_batch(model, sessions, ids_list, hidden, spans, last_idx):
     sess.v[start : end] = v_all[s : e]
     sess.t              = end
     sess.last_q         = q_all[i : i + 1]
-    n_prompt  = max(0, min(len(ids), sess.prompt_len - start))
-    generated = ids[n_prompt :]
+    num_prompt = max(0, min(len(ids), sess.prompt_len - start))
+    generated  = ids[num_prompt :]
     if torch.is_tensor(generated):
       generated = generated.tolist()
     sess.index.extend(generated)
