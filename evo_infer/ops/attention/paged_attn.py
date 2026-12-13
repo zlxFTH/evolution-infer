@@ -1,4 +1,6 @@
+from dataclasses import dataclass
 from itertools import pairwise
+import math
 
 import torch
 import torch.nn.functional as F
@@ -6,9 +8,18 @@ from torch.nn.attention.bias import causal_lower_right
 
 from .kv_store import store_kvcache
 
+LOG2E           = 1.0 / math.log(2.0)
 WORKSPACE_BYTES = 128 * 1024 * 1024
 _WORKSPACES = {}
 _WRAPPERS = {}
+
+@dataclass(slots=True)
+class PagedContext:
+  q_offsets   : list[int]
+  kv_lens     : list[int]
+  block_tables: list[list[int]]
+  q_offsets_t : torch.Tensor
+  plan        : object = None
 
 def _wrapper(device, kind):
   key = (device, kind)
@@ -23,7 +34,7 @@ def _wrapper(device, kind):
       w = flashinfer.BatchDecodeWithPagedKVCacheWrapper(
         ws, "NHD", use_tensor_cores=True,
       )
-    elif kind == "paged":
+    elif kind in ("paged", "paged_nocausal"):
       w = flashinfer.BatchPrefillWithPagedKVCacheWrapper(ws, "NHD")
     else:
       w = flashinfer.BatchPrefillWithRaggedKVCacheWrapper(ws, "NHD")
@@ -106,3 +117,122 @@ def paged_attention(q, k, v, k_cache, v_cache, ctx):
   if q.is_cuda and q.dtype in (torch.bfloat16, torch.float16):
     return _flashinfer_attention(q, k, v, k_cache, v_cache, ctx)
   return _cpu_paged_attention(q, k_cache, v_cache, ctx)
+
+def _local_block_attn(q, k_blk, v_blk, q_offsets, intra_mask):
+  total, h_q, d = q.shape
+  h_kv          = k_blk.size(1)
+  repeat        = h_q // h_kv
+  scale         = d ** -0.5
+  q_lens        = [e - s for s, e in pairwise(q_offsets)]
+
+  if len(set(q_lens)) == 1:
+    b, s = len(q_lens), q_lens[0]
+    qf   = q.view(b, s, h_q, d).float().transpose(1, 2)
+    kf   = k_blk.view(b, s, h_kv, d).float().transpose(1, 2)
+    vf   = v_blk.view(b, s, h_kv, d).float().transpose(1, 2)
+    if repeat > 1:
+      kf = kf.repeat_interleave(repeat, dim=1)
+      vf = vf.repeat_interleave(repeat, dim=1)
+    sc = (qf @ kf.transpose(-1, -2)) * scale
+    if intra_mask == "causal":
+      tri = torch.ones((s, s), dtype=torch.bool, device=q.device).triu(1)
+      sc  = sc.masked_fill(tri, -torch.inf)
+    elif intra_mask is not None:
+      sc = sc.masked_fill(~intra_mask, -torch.inf)
+    lse = (torch.logsumexp(sc, dim=-1) * LOG2E).transpose(1, 2)
+    out = (sc.softmax(dim=-1) @ vf).transpose(1, 2)
+    return (
+      out.reshape(total, h_q, d).to(q.dtype).contiguous(),
+      lse.reshape(total, h_q).contiguous(),
+    )
+
+  o_out   = torch.empty_like(q)
+  lse_out = torch.empty((total, h_q), dtype=torch.float32, device=q.device)
+  for s, e in pairwise(q_offsets):
+    n  = e - s
+    qf = q[s : e].float().transpose(0, 1)
+    kf = k_blk[s : e].float().transpose(0, 1)
+    vf = v_blk[s : e].float().transpose(0, 1)
+    if repeat > 1:
+      kf = kf.repeat_interleave(repeat, dim=0)
+      vf = vf.repeat_interleave(repeat, dim=0)
+    sc = (qf @ kf.transpose(-1, -2)) * scale
+    if intra_mask == "causal":
+      tri = torch.ones((n, n), dtype=torch.bool, device=q.device).triu(1)
+      sc  = sc.masked_fill(tri, -torch.inf)
+    elif intra_mask is not None:
+      sc = sc.masked_fill(~intra_mask, -torch.inf)
+    lse_out[s : e] = (torch.logsumexp(sc, dim=-1) * LOG2E).transpose(0, 1)
+    o_out[s : e]   = (sc.softmax(dim=-1) @ vf).transpose(0, 1).to(q.dtype)
+  return o_out, lse_out
+
+def _cpu_paged_cross_attention(
+  q, k_blk, v_blk, k_cache, v_cache, paged_ctx, intra_mask,
+):
+  out        = torch.empty_like(q)
+  block_size = k_cache.size(1)
+  dev        = q.device
+  for i, (s, e) in enumerate(pairwise(paged_ctx.q_offsets)):
+    q_len, kv_len = e - s, paged_ctx.kv_lens[i]
+    if kv_len > 0:
+      pages = (kv_len + block_size - 1) // block_size
+      ids   = torch.tensor(
+        paged_ctx.block_tables[i][: pages], dtype=torch.long, device=dev,
+      )
+      k_ctx = k_cache.index_select(0, ids).flatten(0, 1)[: kv_len]
+      v_ctx = v_cache.index_select(0, ids).flatten(0, 1)[: kv_len]
+      k_i   = torch.cat((k_ctx, k_blk[s : e]), dim=0)
+      v_i   = torch.cat((v_ctx, v_blk[s : e]), dim=0)
+    else:
+      k_i, v_i = k_blk[s : e], v_blk[s : e]
+    mask = None
+    if intra_mask == "causal":
+      intra = torch.ones((q_len, q_len), dtype=torch.bool, device=dev).tril()
+      if kv_len > 0:
+        ctx_ok = torch.ones((q_len, kv_len), dtype=torch.bool, device=dev)
+        mask   = torch.cat((ctx_ok, intra), dim=1)
+      else:
+        mask = intra
+    elif intra_mask is not None:
+      if kv_len > 0:
+        ctx_ok = torch.ones((q_len, kv_len), dtype=torch.bool, device=dev)
+        mask   = torch.cat((ctx_ok, intra_mask), dim=1)
+      else:
+        mask = intra_mask
+    qi, ki, vi = (t.transpose(0, 1).unsqueeze(0) for t in (q[s : e], k_i, v_i))
+    o = F.scaled_dot_product_attention(
+      qi, ki, vi, attn_mask=mask, enable_gqa=True,
+    )
+    out[s : e] = o.squeeze(0).transpose(0, 1)
+  return out
+
+def paged_cross_attention(
+  q, k_blk, v_blk, k_cache, v_cache, paged_ctx, intra_mask,
+):
+  if (
+    q.is_cuda and q.dtype in (torch.bfloat16, torch.float16)
+    and all(l > 0 for l in paged_ctx.kv_lens)
+  ):
+    import flashinfer
+
+    if paged_ctx.plan is None:
+      h_q, d         = q.size(1), q.size(2)
+      block_size     = k_cache.size(1)
+      h_kv           = k_cache.size(2)
+      indptr, idx, last = _paged_meta(paged_ctx, block_size, q.device)
+      w = _wrapper(q.device, "paged_nocausal")
+      w.plan(
+        paged_ctx.q_offsets_t, indptr, idx, last, h_q, h_kv, d, block_size,
+        causal=False, q_data_type=q.dtype, kv_data_type=k_cache.dtype,
+      )
+      paged_ctx.plan = w
+    o_ctx, lse_ctx = paged_ctx.plan.run(
+      q, (k_cache, v_cache), return_lse=True,
+    )
+    o_blk, lse_blk = _local_block_attn(
+      q, k_blk, v_blk, paged_ctx.q_offsets, intra_mask,
+    )
+    return flashinfer.merge_state(o_ctx, lse_ctx, o_blk, lse_blk)[0]
+  return _cpu_paged_cross_attention(
+    q, k_blk, v_blk, k_cache, v_cache, paged_ctx, intra_mask,
+  )

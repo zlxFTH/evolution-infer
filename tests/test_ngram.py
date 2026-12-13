@@ -45,7 +45,7 @@ class NGramDrafterTest(unittest.TestCase):
 
   def test_commit_and_propose_reserves_extra_tokens(self):
     drafter = NGramDrafter(ngram_size=3, draft_len=3)
-    drafter.commit([self.seq], None, None, [(0, len(PROMPT))])
+    drafter.commit([self.seq], None, None, [(0, len(PROMPT))], None)
     self.seq.append_token(3)
     extras, probs, budget = drafter.propose(
       [self.seq], 10, self.block_manager, 0.0,
@@ -59,11 +59,11 @@ class NGramDrafterTest(unittest.TestCase):
 
   def test_drop_and_prune_clear_states(self):
     drafter = NGramDrafter(ngram_size=3, draft_len=3)
-    drafter.commit([self.seq], None, None, [(0, len(PROMPT))])
+    drafter.commit([self.seq], None, None, [(0, len(PROMPT))], None)
     self.assertTrue(drafter.states)
     drafter.prune({999})
     self.assertFalse(drafter.states)
-    drafter.commit([self.seq], None, None, [(0, len(PROMPT))])
+    drafter.commit([self.seq], None, None, [(0, len(PROMPT))], None)
     drafter.drop(self.seq.seq_id)
     self.assertFalse(drafter.states)
 

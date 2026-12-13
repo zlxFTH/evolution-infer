@@ -196,7 +196,8 @@ def evaluate(locator, items, cost_ratio, undo_cost):
   return summary
 
 def main():
-  defaults = Spec()
+  defaults = Params()
+  b        = defaults.scheduler.max_seqs
   p = argparse.ArgumentParser()
   p.add_argument("--ckpt", type=Path, default=ROOT / "checkpoints/l_locator.pt")
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
@@ -205,9 +206,11 @@ def main():
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   p.add_argument("--threshold", type=float)
   p.add_argument(
-    "--cost-ratio", type=float, default=defaults.verify_cost,
+    "--cost-ratio", type=float, default=b * defaults.spec.verify_cost,
   )
-  p.add_argument("--undo-cost", type=float, default=defaults.undo_cost)
+  p.add_argument(
+    "--undo-cost", type=float, default=b * defaults.spec.undo_cost,
+  )
   p.add_argument("--save", type=Path)
   p.add_argument("--limit", type=int)
   args = p.parse_args()
@@ -221,7 +224,8 @@ def main():
   )
 
   thresh = (
-    args.threshold if args.threshold is not None else defaults.start_threshold
+    args.threshold if args.threshold is not None
+    else defaults.l_locator.start_threshold
   )
   params = Params(
     model=Model(hidden_size=d_model),

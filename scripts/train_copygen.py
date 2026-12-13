@@ -235,7 +235,7 @@ def main():
   params     = Params(model=Model(hidden_size=d_model))
   cfg        = params.copygen
   min_copy   = params.spec.min_copy
-  cost_ratio = params.spec.verify_cost
+  cost_ratio = params.scheduler.max_seqs * params.spec.verify_cost
   heads      = CopyGenHeads(params).cuda()
   dev        = locator_device(heads)
   val_nw_dev = val_nw.to(dev) if val_nw is not None else None

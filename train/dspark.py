@@ -188,6 +188,57 @@ def sample_prefix_spans(spans, mix_size, num_prefixes, rng):
   lens   = [length for _, length in picked]
   return starts, lens
 
+def _run_packed(drafter, ctx_kvs, x, pos, seq_starts, intra_mask):
+  ctx_pos  = torch.arange(ctx_kvs[0][0].size(0), device=x.device)
+  ctx_mask = ctx_pos[None, :] < seq_starts[:, None]
+  mask     = torch.cat((ctx_mask, intra_mask), dim=1)[None, None]
+  batch_kv = tuple((k[None], v[None]) for k, v in ctx_kvs)
+  return drafter.forward_layers(x[None], pos[None], batch_kv, mask)[0]
+
+def blocks_hidden(drafter, ctx_kvs, starts, start_tokens, embed_tokens):
+  dev    = starts.device
+  n, s   = len(starts), drafter.normal_size + 1
+  x      = drafter.pack_blocks(embed_tokens(start_tokens)).reshape(n * s, -1)
+  pos    = (starts[:, None] + torch.arange(s, device=dev)).reshape(n * s)
+  blk_id = torch.arange(n, device=dev).repeat_interleave(s)
+  intra  = blk_id[:, None] == blk_id[None, :]
+  h      = _run_packed(drafter, ctx_kvs, x, pos, starts[blk_id], intra)
+  return h.view(n, s, -1)[:, 1:]
+
+def score_blocks(
+  drafter, h, start_tokens, target_tokens, embed_tokens, lm_head,
+):
+  prev = torch.cat((start_tokens[:, None], target_tokens[:, :-1]), dim=1)
+  m    = drafter.markov.features(h, embed_tokens(prev))
+  return lm_head(h) + drafter.markov.w2(m), drafter.conf_head(h, m, False)
+
+def prefix_hidden(
+  drafter, ctx_kvs, starts, prefix_tokens, span_lens, embed_tokens,
+):
+  dev      = prefix_tokens.device
+  lens_t   = torch.tensor(span_lens, dtype=torch.long, device=dev)
+  span_id  = torch.arange(len(span_lens), device=dev).repeat_interleave(lens_t)
+  offs     = torch.cat([torch.arange(l, device=dev) for l in span_lens])
+  starts_t = torch.tensor(starts, dtype=torch.long, device=dev)
+  intra    = (span_id[:, None] == span_id[None, :]) & (
+    offs[:, None] >= offs[None, :]
+  )
+  return _run_packed(
+    drafter, ctx_kvs, embed_tokens(prefix_tokens), starts_t[span_id] + offs,
+    starts_t[span_id], intra,
+  )
+
+def forward_train(
+  drafter, prefix_hiddens, starts, start_tokens, target_tokens,
+  embed_tokens, lm_head,
+):
+  ctx_pos = torch.arange(len(prefix_hiddens[0]), device=starts.device)
+  ctx_kvs = drafter.encode(prefix_hiddens, ctx_pos)
+  h       = blocks_hidden(drafter, ctx_kvs, starts, start_tokens, embed_tokens)
+  return score_blocks(
+    drafter, h, start_tokens, target_tokens, embed_tokens, lm_head,
+  )
+
 def dual_loss_from_hidden(
   drafter, heads, selected, tokens, anchors_pool, spans, rng,
   num_anchors, num_prefixes,
@@ -234,15 +285,15 @@ def dual_loss_from_hidden(
   ctx_pos = torch.arange(need_len, device=dev)
   with _autocast(dev, heads):
     ctx_kvs = drafter.encode(sel_dev, ctx_pos)
-    h_blk = drafter.blocks_hidden(
-      ctx_kvs, anchors, a_toks, heads.embed_tokens,
+    h_blk = blocks_hidden(
+      drafter, ctx_kvs, anchors, a_toks, heads.embed_tokens,
     )
-    d_logits, conf = drafter.score_blocks(
-      h_blk, a_toks, t_toks, heads.embed_tokens, heads.lm_head,
+    d_logits, conf = score_blocks(
+      drafter, h_blk, a_toks, t_toks, heads.embed_tokens, heads.lm_head,
     )
     if p_starts:
-      h_pref = drafter.prefix_hidden(
-        ctx_kvs, p_starts, p_in, p_lens, heads.embed_tokens,
+      h_pref = prefix_hidden(
+        drafter, ctx_kvs, p_starts, p_in, p_lens, heads.embed_tokens,
       )
       p_logits = heads.lm_head(h_pref)
     else:

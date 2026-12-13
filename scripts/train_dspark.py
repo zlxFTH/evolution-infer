@@ -21,9 +21,9 @@ from scripts.build_cache import (
   load_split_rows, model_cache_key,
 )
 from train.dspark import (
-  dspark_loss, dual_loss_from_hidden, fit_sts_temperatures, load_frozen_heads,
-  prefix_distill_loss, sample_ctx_neg, sample_prefix_spans, training_example,
-  verify_head_loss,
+  blocks_hidden, dspark_loss, dual_loss_from_hidden, fit_sts_temperatures,
+  load_frozen_heads, prefix_distill_loss, prefix_hidden, sample_ctx_neg,
+  sample_prefix_spans, training_example, verify_head_loss,
 )
 from train.utils.common import CACHE_DIR, SEED, save_checkpoint
 from train.utils.features import (
@@ -103,30 +103,31 @@ def _measure_bf16_latency(drafter, heads):
   dev  = next(drafter.parameters()).device
   cfg  = drafter.params.dspark
   ctx  = 2048
-  k_c  = torch.zeros(
-    1, ctx, cfg.num_kv_heads, cfg.head_dim, device=dev, dtype=torch.bfloat16,
-  )
-  v_c  = torch.zeros_like(k_c)
-  kvs  = tuple((k_c, v_c) for _ in range(cfg.num_layers))
-  clen = torch.tensor([ctx], dtype=torch.long, device=dev)
-  anch = torch.tensor([1], dtype=torch.long, device=dev)
+  bs   = drafter.params.cache.block_size
+  pgs  = (ctx + bs - 1) // bs
+  kv   = dspark.KVCache(pgs, drafter)
+  tbl  = list(range(pgs))
   pref = torch.ones(cfg.mix_size + 1, dtype=torch.long, device=dev)
   for _ in range(5):
     drafter.draft(
-      kvs, clen, anch, heads.embed_tokens, heads.lm_head, 0.0,
+      kv, [tbl], [ctx], [1], heads.embed_tokens, heads.lm_head, 0.0,
     )
-    drafter.verify_prefix(kvs, pref, heads.embed_tokens, heads.lm_head)
+    drafter.verify_prefix(
+      kv, tbl, ctx, pref, heads.embed_tokens, heads.lm_head,
+    )
   torch.cuda.synchronize()
   d_ms, p_ms = [], []
   for _ in range(30):
     t0 = time.perf_counter()
     drafter.draft(
-      kvs, clen, anch, heads.embed_tokens, heads.lm_head, 0.0,
+      kv, [tbl], [ctx], [1], heads.embed_tokens, heads.lm_head, 0.0,
     )
     torch.cuda.synchronize()
     d_ms.append((time.perf_counter() - t0) * 1000.0)
     t0 = time.perf_counter()
-    drafter.verify_prefix(kvs, pref, heads.embed_tokens, heads.lm_head)
+    drafter.verify_prefix(
+      kv, tbl, ctx, pref, heads.embed_tokens, heads.lm_head,
+    )
     torch.cuda.synchronize()
     p_ms.append((time.perf_counter() - t0) * 1000.0)
   d_ms.sort()
@@ -183,15 +184,15 @@ def eval_split(
       ctx_kvs    = drafter.encode(sel_dev, ctx_pos)
 
       # Mode A: teacher-forced loss + greedy rollout acceptance.
-      h_blk = drafter.blocks_hidden(
-        ctx_kvs, anchors, a_toks, heads.embed_tokens,
+      h_blk = blocks_hidden(
+        drafter, ctx_kvs, anchors, a_toks, heads.embed_tokens,
       )
       base_logits = heads.lm_head(h_blk)
       prev_tf = torch.cat((a_toks[:, None], t_toks[:, :-1]), dim=1)
       m_tf    = drafter.markov.features(h_blk, heads.embed_tokens(prev_tf))
       d_logits = base_logits + drafter.markov.w2(m_tf)
       conf_tf  = drafter.conf_head(h_blk, m_tf, False)
-      picks, m_roll, _ = drafter.rollout_logits(
+      picks, m_roll, _ = drafter.rollout(
         h_blk, base_logits, a_toks, heads.embed_tokens, 0.0,
       )
       c_logits = drafter.conf_head.logits(h_blk, m_roll)
@@ -203,21 +204,21 @@ def eval_split(
         sts_logits.append(c_logits.cpu())
         sts_acc.append(acc_mat.cpu())
 
-      # Per-anchor GDN-aware schedule speedup.
-      sched_emit, sched_cost = 0.0, 0.0
-      for r in range(len(picked_a)):
-        draft_len = sched.schedule(c_probs[r : r + 1], [k])[0]
-        if draft_len == 0:
-          sched_emit += 1.0
-          sched_cost += 1.0
-        else:
+      # Batch GDN-aware schedule speedup across the sampled anchors.
+      num_a      = len(picked_a)
+      draft_lens = sched.schedule(c_probs, [k] * num_a)
+      sched_emit = float(num_a)
+      num_failed = 0
+      for r, draft_len in enumerate(draft_lens):
+        if draft_len > 0:
           got = float(surv_mat[r, :draft_len].sum().item())
-          full = got == draft_len
-          sched_emit += 1.0 + got
-          sched_cost += (
-            1.0 + s.verify_cost * draft_len
-            + (0.0 if full else s.undo_cost)
-          )
+          sched_emit += got
+          if got < draft_len:
+            num_failed += 1
+      step_cost  = (
+        1.0 + s.verify_cost * sum(draft_lens) + s.undo_cost * num_failed
+      )
+      sched_cost = num_a * step_cost
 
       # Mode B: known-prefix causal + VerifyHead metrics.
       if p_starts:
@@ -228,8 +229,8 @@ def eval_split(
         p_in       = ids[p_pos]
         p_tgt      = ids[p_pos + 1]
         t_logits_p = heads.target_logits(sel_dev[-1][p_pos])
-        h_pref     = drafter.prefix_hidden(
-          ctx_kvs, p_starts, p_in, p_lens, heads.embed_tokens,
+        h_pref     = prefix_hidden(
+          drafter, ctx_kvs, p_starts, p_in, p_lens, heads.embed_tokens,
         )
         p_logits = heads.lm_head(h_pref)
         loss_pre = float(

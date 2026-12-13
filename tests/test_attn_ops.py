@@ -219,6 +219,40 @@ class AttnOpsTest(unittest.TestCase):
     self.assertEqual(out.shape, x.shape)
     self.assertGreater(out.abs().sum().item(), 0)
 
+  def test_paged_cross_attention_matches_dense(self):
+    devices = [('cpu', torch.float32)]
+    if torch.cuda.is_available():
+      devices.append(('cuda', torch.bfloat16))
+    bs = 16
+    for dev, dtype in devices:
+      torch.manual_seed(1120)
+      h_q, h_kv, d = 16, 4, 128
+      k_cache = torch.randn((16, bs, h_kv, d), device=dev, dtype=dtype)
+      v_cache = torch.randn((16, bs, h_kv, d), device=dev, dtype=dtype)
+      btables = [[0, 3, 5], [2, 1]]
+      kv_lens = [37, 21]
+      q_lens  = [8, 8]
+      q_off   = [0, 8, 16]
+      q       = torch.randn((16, h_q, d), device=dev, dtype=dtype)
+      k_blk   = torch.randn((16, h_kv, d), device=dev, dtype=dtype)
+      v_blk   = torch.randn((16, h_kv, d), device=dev, dtype=dtype)
+      trie    = torch.ones((8, 8), dtype=torch.bool, device=dev).tril()
+      trie[4:, 1:4] = False
+      for name, mask in (('bi', None), ('causal', 'causal'), ('trie', trie)):
+        with self.subTest(dev=dev, mask=name):
+          ctx = paged_attn.PagedContext(
+            q_off, kv_lens, btables,
+            torch.tensor(q_off, dtype=torch.int32, device=dev),
+          )
+          got = paged_attn.paged_cross_attention(
+            q, k_blk, v_blk, k_cache, v_cache, ctx, mask,
+          )
+          ref = paged_attn._cpu_paged_cross_attention(
+            q, k_blk, v_blk, k_cache, v_cache, ctx, mask,
+          )
+          tol = 2e-2 if dtype == torch.bfloat16 else 1e-5
+          self.assertLess((got - ref).abs().max().item(), tol)
+
 if __name__ == "__main__":
   torch.set_num_threads(1)
   unittest.main(verbosity=2)

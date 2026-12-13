@@ -38,24 +38,23 @@ def _build_prefix_trie(last_tok, branches, max_nodes):
       queue.append((b_idx, depth + 1, nxt))
   return tokens, parents, depths, paths
 
-def _trie_causal_mask(parents, ctx_len, device):
+def _trie_anc_mask(parents, device):
   n = len(parents)
   anc = torch.zeros((n, n), dtype=torch.bool, device=device)
   for i, p in enumerate(parents):
     if p >= 0:
       anc[i] = anc[p]
     anc[i, i] = True
-  ctx_ok = torch.ones((n, ctx_len), dtype=torch.bool, device=device)
-  return torch.cat((ctx_ok, anc), dim=1)[None, None]
+  return anc
 
 class MixDraft(dspark.Model):
   @torch.inference_mode()
   def evaluate_branches(
-    self, ctx_kvs, last_tok, branches, embed_tokens, lm_head,
+    self, cache, block_table, ctx_len, last_tok, branches,
+    embed_tokens, lm_head,
   ):
     max_nodes = self.params.dspark.mix_size
-    ctx_len   = ctx_kvs[0][0].size(1)
-    dev       = ctx_kvs[0][0].device
+    dev       = cache.k[0].device
     trimmed   = [b[:max_nodes] for b in branches]
     tokens, parents, depths, paths = _build_prefix_trie(
       last_tok, trimmed, max_nodes + 1,
@@ -67,10 +66,9 @@ class MixDraft(dspark.Model):
       )
     tok_t = torch.tensor(tokens, dtype=torch.long, device=dev)
     pos_t = torch.tensor(depths, dtype=torch.long, device=dev) + ctx_len
-    mask  = _trie_causal_mask(parents, ctx_len, dev)
-    h     = self.forward_layers(
-      embed_tokens(tok_t)[None], pos_t[None], ctx_kvs, mask,
-    )[0]
+    anc   = _trie_anc_mask(parents, dev)
+    pctx  = dspark.build_paged_ctx([block_table], [ctx_len], [len(tokens)], dev)
+    h     = self.forward_paged(embed_tokens(tok_t), pos_t, cache, pctx, anc)
     parent_idx = torch.tensor(parents[1:], dtype=torch.long, device=dev)
     v_logits   = self.verify_logits(
       h[parent_idx], tok_t[1:], embed_tokens, lm_head,
@@ -142,9 +140,10 @@ class MixEnd(RLocator):
     branch_ok   = (ag >= mx.branch_threshold).cumprod(0).bool()
     valid       = (d_idx >= s.min_copy - 1) & branch_ok
     exp_emitted = 1.0 + tok_surv.cumsum(0)
+    b           = self.params.scheduler.max_seqs
     cost        = (
-      1.0 + s.verify_cost * d_idx.float()
-      + s.undo_cost * (1.0 - tok_surv)
+      1.0 + b * s.verify_cost * d_idx.float()
+      + b * s.undo_cost * (1.0 - tok_surv)
     )
     utility   = (exp_emitted / cost).masked_fill(~valid, -math.inf)
     best_idx  = int(utility.argmax().item())

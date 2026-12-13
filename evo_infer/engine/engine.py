@@ -16,6 +16,8 @@ class LLMEngine:
     self.need_selected      = self.mode not in ('none', 'ngram', 'copygen')
     self.num_kvcache_blocks = auto_num_blocks(params)
     self.cache              = PagedCache(self.num_kvcache_blocks, params)
+    if self.drafter is not None:
+      self.drafter.init_cache(self.num_kvcache_blocks)
     self.block_manager      = BlockManager(self.num_kvcache_blocks, params)
     self.scheduler          = Scheduler(params, self.block_manager)
 
@@ -115,7 +117,7 @@ class LLMEngine:
     logits, hidden, selected, ctx = self._forward(seqs, True, True, False)
     if self.drafter is not None:
       spans = list(zip(ctx.q_offsets, ctx.q_offsets[1:]))
-      self.drafter.commit(seqs, hidden, selected, spans)
+      self.drafter.commit(seqs, hidden, selected, spans, ctx.kv_slots)
     temp   = self.params.runtime.temperature
     picks  = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
     tokens = []
@@ -157,7 +159,7 @@ class LLMEngine:
         replay.append(seq)
         replay_spans.append((start, start + keep))
     if self.drafter is not None:
-      self.drafter.commit(seqs, hidden, selected, commit_spans)
+      self.drafter.commit(seqs, hidden, selected, commit_spans, ctx.kv_slots)
     del logits, hidden, selected, draft_probs
     if replay:
       replay_ids = [seq.gdn_id for seq in replay]

@@ -61,7 +61,7 @@ class MixTest(unittest.TestCase):
     self.lm_head = torch.nn.Linear(32, 64, bias=False)
 
   def _commit_tokens(self, tokens):
-    sess = MixSession(self.mix, tokens, 16)
+    sess = MixSession(self.mix, tokens, 16, None)
     hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
     sess.commit(tokens, hiddens)
     return sess
@@ -145,12 +145,12 @@ class MixTest(unittest.TestCase):
     )
     mix = Mix(params).eval()
     tokens = [9, 1, 2, 3, 4, 5, 6, 7, 9]
-    sess = MixSession(mix, tokens, 16)
+    sess = MixSession(mix, tokens, 16, None)
     hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
     sess.commit(tokens, hiddens)
     self.assertEqual(sess.l_sess.k.shape[-1], 2)
     self.assertEqual(sess.r_sess.x.shape[-1], 16)
-    self.assertEqual(sess.d_sess.k[0].shape[1:], (2, 6))
+    self.assertEqual(sess.d_cache.k[0].shape[2:], (2, 6))
 
   def test_long_copy_over_64_proposed_in_one_shot(self):
     span = [10 + (i % 7) for i in range(90)]
@@ -174,7 +174,7 @@ class MixTest(unittest.TestCase):
       ),
       patch.object(
         self.mix.draft, "verify_prefix",
-        side_effect=lambda *a: torch.ones(a[1].numel() - 1),
+        side_effect=lambda *a: torch.ones(a[3].numel() - 1),
       ),
       patch.object(self.mix.end.stop_head, "forward", side_effect=stop_at_90),
     ):
@@ -188,28 +188,31 @@ class MixTest(unittest.TestCase):
   def test_evaluate_branches_single_matches_verify_prefix(self):
     ctx_len = 6
     prefix = tuple(torch.randn(ctx_len, 32) for _ in LAYERS)
-    ctx_all = self.mix.draft.encode(prefix, torch.arange(ctx_len))
-    ctx_kvs = tuple((k[None], v[None]) for k, v in ctx_all)
+    d_sess = dspark.Session(self.mix.draft, ctx_len, 16)
+    d_sess.commit(prefix)
     branch = [3, 4, 5, 6, 7]
     pref_t = torch.tensor([1] + branch, dtype=torch.long)
     p_lin = self.mix.draft.verify_prefix(
-      ctx_kvs, pref_t, self.embed_tokens, self.lm_head,
+      d_sess.cache, d_sess.block_table, d_sess.t, pref_t,
+      self.embed_tokens, self.lm_head,
     )
     _, b_probs = self.mix.draft.evaluate_branches(
-      ctx_kvs, 1, [branch], self.embed_tokens, self.lm_head,
+      d_sess.cache, d_sess.block_table, d_sess.t, 1, [branch],
+      self.embed_tokens, self.lm_head,
     )
     torch.testing.assert_close(p_lin, b_probs[0], rtol=1e-4, atol=1e-4)
 
   def test_evaluate_branches_empty_and_shared_trie_cap(self):
     ctx_len = 6
     prefix = tuple(torch.randn(ctx_len, 32) for _ in LAYERS)
-    ctx_all = self.mix.draft.encode(prefix, torch.arange(ctx_len))
-    ctx_kvs = tuple((k[None], v[None]) for k, v in ctx_all)
+    d_sess = dspark.Session(self.mix.draft, ctx_len, 16)
+    d_sess.commit(prefix)
     # Empty tail branch must get -inf and never zero out valid branches.
     good_a = [3, 4, 5, 6]
     good_b = [7, 8, 9, 10]
     scores, b_probs = self.mix.draft.evaluate_branches(
-      ctx_kvs, 1, [good_a, good_b, []], self.embed_tokens, self.lm_head,
+      d_sess.cache, d_sess.block_table, d_sess.t, 1, [good_a, good_b, []],
+      self.embed_tokens, self.lm_head,
     )
     self.assertTrue(torch.isneginf(scores[2]).item())
     self.assertTrue(torch.isfinite(scores[:2]).all().item())
@@ -218,7 +221,8 @@ class MixTest(unittest.TestCase):
     # Two identical branches filling mix_size=16 must both get full 16 steps.
     same = list(range(10, 26))
     _, s_probs = self.mix.draft.evaluate_branches(
-      ctx_kvs, 1, [same, same], self.embed_tokens, self.lm_head,
+      d_sess.cache, d_sess.block_table, d_sess.t, 1, [same, same],
+      self.embed_tokens, self.lm_head,
     )
     self.assertEqual(s_probs[0].numel(), 16)
     self.assertEqual(s_probs[1].numel(), 16)

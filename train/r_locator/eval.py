@@ -132,8 +132,10 @@ def main():
   p.add_argument("--test", type=Path, default=DATASET_DIR / "test.jsonl")
   p.add_argument("--cache", type=Path, default=CACHE_DIR)
   p.add_argument("--threshold", type=float)
+  defaults = Params()
   p.add_argument(
-    "--cost-ratio", type=float, default=Spec().verify_cost,
+    "--cost-ratio", type=float,
+    default=defaults.scheduler.max_seqs * defaults.spec.verify_cost,
   )
   p.add_argument("--save", type=Path)
   p.add_argument("--limit", type=int)

@@ -39,6 +39,24 @@ def _pack_selected(selected, spans):
     off += size
   return packed, out_spans, last_idx
 
+def _pack_1d(tensor, spans):
+  total  = tensor.size(0)
+  contig = (
+    spans[0][0] == 0
+    and spans[-1][1] == total
+    and all(spans[i][1] == spans[i + 1][0] for i in range(len(spans) - 1))
+  )
+  if contig:
+    return tensor
+  return torch.cat([tensor[s:e] for s, e in spans], dim=0)
+
+def _pack_pos(seqs, spans, device):
+  pos = [
+    p for seq, (s, e) in zip(seqs, spans)
+    for p in range(seq.num_cached_tokens, seq.num_cached_tokens + e - s)
+  ]
+  return torch.tensor(pos, dtype=torch.long, device=device)
+
 def _load_module(module, path, device, dtype):
   if path is not None:
     state = torch.load(path, map_location='cpu', weights_only=True)
@@ -51,6 +69,9 @@ def _load_optional(path):
   return torch.load(path, map_location='cpu', weights_only=True)
 
 class _StateDrafter:
+  def init_cache(self, num_blocks):
+    pass
+
   def prune(self, running):
     for seq_id in self.states.keys() - running:
       del self.states[seq_id]
@@ -64,7 +85,7 @@ class CopyGenDrafter(_StateDrafter):
     self.states   = {}
     self.min_copy = heads.params.spec.min_copy
 
-  def commit(self, seqs, hidden, selected, spans):
+  def commit(self, seqs, hidden, selected, spans, kv_slots):
     for seq, (start, end) in zip(seqs, spans):
       sid    = seq.seq_id
       cached = seq.num_cached_tokens
@@ -100,7 +121,7 @@ class CopyLocatorDrafter(_StateDrafter):
     self.states    = {}
     self.min_copy  = l_locator.params.spec.min_copy
 
-  def commit(self, seqs, hidden, selected, spans):
+  def commit(self, seqs, hidden, selected, spans, kv_slots):
     if not seqs:
       return
     l_s, r_s, ids_list = [], [], []
@@ -162,7 +183,7 @@ class NGramDrafter(_StateDrafter):
     self.draft_len  = draft_len
     self.states     = {}
 
-  def commit(self, seqs, hidden, selected, spans):
+  def commit(self, seqs, hidden, selected, spans, kv_slots):
     for seq, (start, end) in zip(seqs, spans):
       sid    = seq.seq_id
       cached = seq.num_cached_tokens
@@ -192,27 +213,32 @@ class DSparkDrafter(_StateDrafter):
     self.embed_tokens   = embed_tokens
     self.lm_head        = lm_head
     self.conf_scheduler = dspark.Scheduler(model.params)
-    self.states         = {}
+    self.cache          = None
 
-  def commit(self, seqs, hidden, selected, spans):
+  def init_cache(self, num_blocks):
+    self.cache = dspark.KVCache(num_blocks, self.model)
+
+  def prune(self, running):
+    pass
+
+  def drop(self, seq_id):
+    pass
+
+  def commit(self, seqs, hidden, selected, spans, kv_slots):
     if not seqs:
       return
-    sessions = []
-    for seq in seqs:
-      sid = seq.seq_id
-      if sid not in self.states:
-        self.states[sid] = dspark.Session(
-          self.model, seq.num_prompt_tokens, seq.max_gen_tokens,
-        )
-      sessions.append(self.states[sid])
-    packed, out_spans, _ = _pack_selected(selected, spans)
-    dspark.commit(sessions, packed, out_spans)
+    packed, _, _ = _pack_selected(selected, spans)
+    slots = _pack_1d(kv_slots, spans)
+    pos   = _pack_pos(seqs, spans, slots.device)
+    dspark.commit(self.model, self.cache, packed, pos, slots)
 
   def propose(self, seqs, budget, block_manager, temperature):
-    d_sessions = [self.states[seq.seq_id] for seq in seqs]
-    last_ids   = [seq.token_ids[-1] for seq in seqs]
-    drafts, conf_probs, probs = self.model.draft_batch(
-      d_sessions, last_ids, self.embed_tokens, self.lm_head, temperature,
+    btables  = [seq.block_table for seq in seqs]
+    ctx_lens = [seq.num_cached_tokens for seq in seqs]
+    last_ids = [seq.token_ids[-1] for seq in seqs]
+    drafts, conf_probs, probs = self.model.draft(
+      self.cache, btables, ctx_lens, last_ids,
+      self.embed_tokens, self.lm_head, temperature,
     )
     max_lens = [
       max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in seqs
@@ -235,29 +261,36 @@ class MixDrafter(_StateDrafter):
     self.embed_tokens = embed_tokens
     self.lm_head      = lm_head
     self.states       = {}
+    self.d_cache      = None
 
-  def commit(self, seqs, hidden, selected, spans):
+  def init_cache(self, num_blocks):
+    self.d_cache = dspark.KVCache(num_blocks, self.model.draft)
+
+  def commit(self, seqs, hidden, selected, spans, kv_slots):
     if not seqs:
       return
-    l_s, r_s, d_s, ids_list = [], [], [], []
+    l_s, r_s, ids_list = [], [], []
     for seq, (start, end) in zip(seqs, spans):
       sid = seq.seq_id
       if sid not in self.states:
         prompt = seq.token_ids[:seq.num_prompt_tokens]
-        self.states[sid] = MixSession(self.model, prompt, seq.max_gen_tokens)
+        self.states[sid] = MixSession(
+          self.model, prompt, seq.max_gen_tokens, self.d_cache,
+        )
       sess   = self.states[sid]
       cached = seq.num_cached_tokens
       l_s.append(sess.l_sess)
       r_s.append(sess.r_sess)
-      d_s.append(sess.d_sess)
       ids_list.append(seq.token_ids[cached:cached + end - start])
       sess.t = cached + end - start
     packed, out_spans, last_idx = _pack_selected(selected, spans)
+    slots = _pack_1d(kv_slots, spans)
+    pos   = _pack_pos(seqs, spans, slots.device)
     commit_l_batch(
       self.model.start, l_s, ids_list, packed, out_spans, last_idx,
     )
     commit_r_batch(self.model.end, r_s, packed, out_spans, last_idx)
-    dspark.commit(d_s, packed, out_spans)
+    dspark.commit(self.model.draft, self.d_cache, packed, pos, slots)
 
   def propose(self, seqs, budget, block_manager, temperature):
     return propose_mix(
@@ -270,9 +303,13 @@ class ChainDrafter:
     self.first  = first
     self.second = second
 
-  def commit(self, seqs, hidden, selected, spans):
-    self.first.commit(seqs, hidden, selected, spans)
-    self.second.commit(seqs, hidden, selected, spans)
+  def init_cache(self, num_blocks):
+    self.first.init_cache(num_blocks)
+    self.second.init_cache(num_blocks)
+
+  def commit(self, seqs, hidden, selected, spans, kv_slots):
+    self.first.commit(seqs, hidden, selected, spans, kv_slots)
+    self.second.commit(seqs, hidden, selected, spans, kv_slots)
 
   def propose(self, seqs, budget, block_manager, temperature):
     extras, draft_probs, budget = self.first.propose(

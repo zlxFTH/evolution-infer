@@ -25,18 +25,18 @@ def _build_agree(tokens, top, probs, best_i, max_extra, device):
       agree[: lcp] += prob
   return agree
 
-def _single_ctx_kvs(d_sess):
-  t = d_sess.t
-  return tuple((k[: t][None], v[: t][None]) for k, v in zip(d_sess.k, d_sess.v))
-
 class MixSession:
-  def __init__(self, mix, prompt_ids, max_new_tokens):
-    self.mix    = mix
-    self.params = mix.params
-    self.t      = 0
-    self.l_sess = LSession(mix.start, prompt_ids, max_new_tokens)
-    self.r_sess = RSession(mix.end, prompt_ids, max_new_tokens)
-    self.d_sess = dspark.Session(mix.draft, len(prompt_ids), max_new_tokens)
+  def __init__(self, mix, prompt_ids, max_new_tokens, d_cache):
+    self.mix     = mix
+    self.params  = mix.params
+    self.t       = 0
+    self.l_sess  = LSession(mix.start, prompt_ids, max_new_tokens)
+    self.r_sess  = RSession(mix.end, prompt_ids, max_new_tokens)
+    self.d_sess  = (
+      dspark.Session(mix.draft, len(prompt_ids), max_new_tokens)
+      if d_cache is None else None
+    )
+    self.d_cache = d_cache if d_cache is not None else self.d_sess.cache
 
   @torch.no_grad()
   def commit(self, ids, hiddens):
@@ -44,7 +44,7 @@ class MixSession:
       return
     self.l_sess.commit(ids, hiddens)
     self.r_sess.commit(hiddens)
-    dspark.commit([self.d_sess], hiddens, [(0, len(hiddens[0]))])
+    self.d_sess.commit(hiddens)
     self.t = self.d_sess.t
 
   def locate(self, next_id):
@@ -63,10 +63,10 @@ def _try_copy_known_prefix(
   top       = [(pos, sc) for pos, sc in top if sess.t - pos >= s.min_copy]
   if not top:
     return None
-  d_sess    = sess.d_sess
-  ctx_kvs   = _single_ctx_kvs(d_sess)
-  dev       = d_sess.k[0].device
-  p_copy    = 1.0 / (1.0 + math.exp(-top[0][1]))
+  d_cache = sess.d_cache
+  btable  = seq.block_table if sess.d_sess is None else sess.d_sess.block_table
+  dev     = d_cache.k[0].device
+  p_copy  = 1.0 / (1.0 + math.exp(-top[0][1]))
 
   if len(top) == 1:
     l_star    = top[0][0]
@@ -78,7 +78,7 @@ def _try_copy_known_prefix(
         seq.token_ids[l_star : l_star + 1 + w], dtype=torch.long, device=dev,
       )
       v_probs = mix.draft.verify_prefix(
-        ctx_kvs, pref, embed_tokens, lm_head,
+        d_cache, btable, sess.t, pref, embed_tokens, lm_head,
       )
     else:
       v_probs = None
@@ -88,7 +88,8 @@ def _try_copy_known_prefix(
       seq.token_ids[pos + 1 : min(sess.t, pos + 1 + win)] for pos, _ in top
     ]
     b_scores, b_probs = mix.draft.evaluate_branches(
-      ctx_kvs, seq.token_ids[-1], branches, embed_tokens, lm_head,
+      d_cache, btable, sess.t, seq.token_ids[-1], branches,
+      embed_tokens, lm_head,
     )
     fine_logits = torch.tensor(
       [sc for _, sc in top], device=dev, dtype=torch.float32,
@@ -116,7 +117,7 @@ def _try_copy_known_prefix(
         dtype=torch.long, device=dev,
       )
       v_probs = mix.draft.verify_prefix(
-        ctx_kvs, pref, embed_tokens, lm_head,
+        d_cache, btable, sess.t, pref, embed_tokens, lm_head,
       )
 
   copy_d, copy_util = sess.locate_utility(
@@ -165,10 +166,17 @@ def propose_mix(
 
   if not need_draft or budget <= 0:
     return extras, draft_probs, budget
-  d_sessions = [sessions[seq.seq_id].d_sess for seq in need_draft]
-  last_ids   = [seq.token_ids[-1] for seq in need_draft]
-  drafts, conf_probs, probs = mix.draft.draft_batch(
-    d_sessions, last_ids, embed_tokens, lm_head, temperature,
+  first   = sessions[need_draft[0].seq_id]
+  d_cache = first.d_cache
+  btables = [
+    seq.block_table if sessions[seq.seq_id].d_sess is None
+    else sessions[seq.seq_id].d_sess.block_table
+    for seq in need_draft
+  ]
+  ctx_lens = [sessions[seq.seq_id].t for seq in need_draft]
+  last_ids = [seq.token_ids[-1] for seq in need_draft]
+  drafts, conf_probs, probs = mix.draft.draft(
+    d_cache, btables, ctx_lens, last_ids, embed_tokens, lm_head, temperature,
   )
   max_lens = [
     max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in need_draft

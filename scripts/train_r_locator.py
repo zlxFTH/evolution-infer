@@ -183,8 +183,10 @@ def main():
   p.add_argument("--grad-accum", type=int, default=8)
   p.add_argument("--workers", type=int, default=12)
   p.add_argument("--lr", type=float, default=3e-4)
+  defaults = Params()
   p.add_argument(
-    "--cost-ratio", type=float, default=Spec().verify_cost,
+    "--cost-ratio", type=float,
+    default=defaults.scheduler.max_seqs * defaults.spec.verify_cost,
   )
   p.add_argument("--limit", type=int)
   p.add_argument("--skip-test", action="store_true")

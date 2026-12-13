@@ -182,7 +182,8 @@ class LLMTest(unittest.TestCase):
         check(drafter.first)
         check(drafter.second)
         return
-      self.assertFalse(drafter.states)
+      if hasattr(drafter, "states"):
+        self.assertFalse(drafter.states)
 
     if engine.drafter is not None:
       check(engine.drafter)
@@ -264,7 +265,7 @@ class LLMTest(unittest.TestCase):
       ))
       engine.step()
     draft.assert_called_once()
-    self.assertEqual(draft.call_args.args[2].tolist(), last[1:])
+    self.assertEqual(draft.call_args.args[3], last[1:])
     restore.assert_called_once()
     self.assertEqual(restore.call_args.args[0], [running[0].gdn_id])
     while not engine.scheduler.is_finished():

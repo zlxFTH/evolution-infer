@@ -209,7 +209,8 @@ def _print_eval(title, res):
     )
 
 def main():
-  defaults = Spec()
+  defaults = Params()
+  b        = defaults.scheduler.max_seqs
   p = argparse.ArgumentParser()
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
   p.add_argument("--dataset", type=Path, default=DATASET_DIR)
@@ -226,9 +227,11 @@ def main():
   p.add_argument("--workers", type=int, default=12)
   p.add_argument("--lr", type=float, default=3e-4)
   p.add_argument(
-    "--cost-ratio", type=float, default=defaults.verify_cost,
+    "--cost-ratio", type=float, default=b * defaults.spec.verify_cost,
   )
-  p.add_argument("--undo-cost", type=float, default=defaults.undo_cost)
+  p.add_argument(
+    "--undo-cost", type=float, default=b * defaults.spec.undo_cost,
+  )
   p.add_argument("--limit", type=int)
   p.add_argument("--skip-test", action="store_true")
   args = p.parse_args()
