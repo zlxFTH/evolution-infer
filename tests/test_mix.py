@@ -60,11 +60,28 @@ class MixTest(unittest.TestCase):
     self.embed_tokens = torch.nn.Embedding(64, 32)
     self.lm_head = torch.nn.Linear(32, 64, bias=False)
 
-  def _commit_tokens(self, tokens):
-    sess = MixSession(self.mix, tokens, 16, None)
+  def _commit_kv(self, drafter, hiddens):
+    n     = len(hiddens[0])
+    bs    = drafter.params.cache.block_size
+    pages = max(1, (n + bs - 1) // bs)
+    cache = dspark.KVCache(pages, drafter)
+    pos   = torch.arange(n, dtype=torch.long, device=hiddens[0].device)
+    dspark.commit(drafter, cache, hiddens, pos, pos)
+    return cache, list(range(pages)), n
+
+  def _commit_mix(self, mix, tokens, seq):
     hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
-    sess.commit(tokens, hiddens)
+    cache, btable, t = self._commit_kv(mix.draft, hiddens)
+    sess = MixSession(mix, tokens, 16, cache)
+    sess.l_sess.commit(tokens, hiddens)
+    sess.r_sess.commit(hiddens)
+    sess.t = t
+    if seq is not None:
+      seq.block_table = btable
     return sess
+
+  def _commit_tokens(self, tokens, seq):
+    return self._commit_mix(self.mix, tokens, seq)
 
   def test_load_components_from_standalone_models(self):
     ds = dspark.Model(Params(
@@ -97,7 +114,7 @@ class MixTest(unittest.TestCase):
     tokens = [9, 1, 2, 3, 4, 5, 6, 7, 9]
     params, bm = make_block_manager()
     seq = Sequence(tokens, max_gen_tokens=16, params=params)
-    sess = self._commit_tokens(tokens)
+    sess = self._commit_tokens(tokens, seq)
     with (
       patch.object(self.mix.draft, "draft") as fwd,
       patch.object(
@@ -117,7 +134,7 @@ class MixTest(unittest.TestCase):
     tokens = [9, 1, 2, 3, 4, 5, 9, 6, 7, 8, 9]
     params, bm = make_block_manager()
     seq = Sequence(tokens, max_gen_tokens=16, params=params)
-    sess = self._commit_tokens(tokens)
+    sess = self._commit_tokens(tokens, seq)
     with (
       patch.object(self.mix.draft, "draft") as fwd,
       patch.object(
@@ -145,9 +162,7 @@ class MixTest(unittest.TestCase):
     )
     mix = Mix(params).eval()
     tokens = [9, 1, 2, 3, 4, 5, 6, 7, 9]
-    sess = MixSession(mix, tokens, 16, None)
-    hiddens = tuple(torch.randn(len(tokens), 32) for _ in LAYERS)
-    sess.commit(tokens, hiddens)
+    sess = self._commit_mix(mix, tokens, None)
     self.assertEqual(sess.l_sess.k.shape[-1], 2)
     self.assertEqual(sess.r_sess.x.shape[-1], 16)
     self.assertEqual(sess.d_cache.k[0].shape[2:], (2, 6))
@@ -157,7 +172,7 @@ class MixTest(unittest.TestCase):
     tokens = [9] + span + [60, 61, 9]
     params, bm = make_block_manager()
     seq = Sequence(tokens, max_gen_tokens=120, params=params)
-    sess = self._commit_tokens(tokens)
+    sess = self._commit_tokens(tokens, seq)
     seen = [0]
 
     def stop_at_90(f):
@@ -188,30 +203,26 @@ class MixTest(unittest.TestCase):
   def test_evaluate_branches_single_matches_verify_prefix(self):
     ctx_len = 6
     prefix = tuple(torch.randn(ctx_len, 32) for _ in LAYERS)
-    d_sess = dspark.Session(self.mix.draft, ctx_len, 16)
-    d_sess.commit(prefix)
+    cache, btable, t = self._commit_kv(self.mix.draft, prefix)
     branch = [3, 4, 5, 6, 7]
     pref_t = torch.tensor([1] + branch, dtype=torch.long)
     p_lin = self.mix.draft.verify_prefix(
-      d_sess.cache, d_sess.block_table, d_sess.t, pref_t,
-      self.embed_tokens, self.lm_head,
+      cache, btable, t, pref_t, self.embed_tokens, self.lm_head,
     )
     _, b_probs = self.mix.draft.evaluate_branches(
-      d_sess.cache, d_sess.block_table, d_sess.t, 1, [branch],
-      self.embed_tokens, self.lm_head,
+      cache, btable, t, 1, [branch], self.embed_tokens, self.lm_head,
     )
     torch.testing.assert_close(p_lin, b_probs[0], rtol=1e-4, atol=1e-4)
 
   def test_evaluate_branches_empty_and_shared_trie_cap(self):
     ctx_len = 6
     prefix = tuple(torch.randn(ctx_len, 32) for _ in LAYERS)
-    d_sess = dspark.Session(self.mix.draft, ctx_len, 16)
-    d_sess.commit(prefix)
+    cache, btable, t = self._commit_kv(self.mix.draft, prefix)
     # Empty tail branch must get -inf and never zero out valid branches.
     good_a = [3, 4, 5, 6]
     good_b = [7, 8, 9, 10]
     scores, b_probs = self.mix.draft.evaluate_branches(
-      d_sess.cache, d_sess.block_table, d_sess.t, 1, [good_a, good_b, []],
+      cache, btable, t, 1, [good_a, good_b, []],
       self.embed_tokens, self.lm_head,
     )
     self.assertTrue(torch.isneginf(scores[2]).item())
@@ -221,8 +232,7 @@ class MixTest(unittest.TestCase):
     # Two identical branches filling mix_size=16 must both get full 16 steps.
     same = list(range(10, 26))
     _, s_probs = self.mix.draft.evaluate_branches(
-      d_sess.cache, d_sess.block_table, d_sess.t, 1, [same, same],
-      self.embed_tokens, self.lm_head,
+      cache, btable, t, 1, [same, same], self.embed_tokens, self.lm_head,
     )
     self.assertEqual(s_probs[0].numel(), 16)
     self.assertEqual(s_probs[1].numel(), 16)
@@ -234,7 +244,7 @@ class MixTest(unittest.TestCase):
     tokens = [9] + branch_a + [40] * 9 + [9] + branch_b + [41, 42, 9]
     params, bm = make_block_manager()
     seq = Sequence(tokens, max_gen_tokens=32, params=params)
-    sess = self._commit_tokens(tokens)
+    sess = self._commit_tokens(tokens, seq)
     # Force a 50/50 tie between pos 0 and pos 20 so Mix stops cleanly at LCP=6.
     ones = [torch.ones(len(branch_a)), torch.ones(len(branch_b))]
     with (
@@ -261,7 +271,7 @@ class MixTest(unittest.TestCase):
     tokens = [9] + span + [50, 9]
     params, bm = make_block_manager()
     seq = Sequence(tokens, max_gen_tokens=32, params=params)
-    sess = self._commit_tokens(tokens)
+    sess = self._commit_tokens(tokens, seq)
 
     # Overshoot brake: R would copy 16 tokens, VerifyHead drops at step 6.
     brake = torch.tensor([0.99] * 5 + [0.01] * 11)
@@ -279,7 +289,7 @@ class MixTest(unittest.TestCase):
 
     # False positive: VerifyHead collapses immediately -> fallback to Mode A.
     seq2 = Sequence(tokens, max_gen_tokens=32, params=params)
-    sess2 = self._commit_tokens(tokens)
+    sess2 = self._commit_tokens(tokens, seq2)
     dead = torch.full((16,), 0.02)
     with (
       patch.object(self.mix.start, "locate", return_value=[(0, 4.0)]),
@@ -298,7 +308,7 @@ class MixTest(unittest.TestCase):
     tokens = [1, 2, 3, 4, 5, 6]
     params, bm = make_block_manager()
     seq = Sequence(tokens, max_gen_tokens=16, params=params)
-    sess = self._commit_tokens(tokens)
+    sess = self._commit_tokens(tokens, seq)
     with patch.object(self.mix.draft, "draft",
                       wraps=self.mix.draft.draft) as fwd:
       propose_mix(
@@ -344,7 +354,7 @@ class MixTest(unittest.TestCase):
   def test_mix_loads_standalone_dspark_ckpt_and_varlen_conf(self):
     h = torch.randn(2, 2, 32)
     m = torch.randn(2, 2, 8)
-    probs = self.mix.draft.conf_head(h, m, True)
+    probs = self.mix.draft.conf_head(h, m)
     self.assertEqual(probs.shape, (2, 2))
     cfg = Model(
       hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,

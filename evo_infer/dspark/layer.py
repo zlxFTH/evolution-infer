@@ -1,5 +1,3 @@
-import torch
-import torch.nn.functional as F
 from torch import nn
 
 from ..ops.attention.paged_attn import paged_cross_attention
@@ -34,7 +32,7 @@ class Layer(nn.Module):
     v = self.v_proj(h).view(shape)
     return k, v
 
-  def forward_paged(self, x, pos, k_cache, v_cache, paged_ctx, intra_mask):
+  def forward(self, x, pos, k_cache, v_cache, paged_ctx, intra_mask):
     m, d    = self.params.model, self.params.dspark
     n, _    = x.shape
     nh, nkv = d.num_heads, d.num_kv_heads
@@ -53,28 +51,4 @@ class Layer(nn.Module):
       q, k_blk, v_blk, k_cache, v_cache, paged_ctx, intra_mask,
     )
     x = x + self.attn_out(out.reshape(n, nh * hd))
-    return x + self.ffn(x)
-
-  def forward(self, x, pos, ctx_kv, attn_mask):
-    m, d    = self.params.model, self.params.dspark
-    b, s, _ = x.shape
-    nh, nkv = d.num_heads, d.num_kv_heads
-    hd      = d.head_dim
-
-    h = self.attn_norm(x)
-    q = apply_interleaved_rope(
-      self.q_proj(h).view(b, s, nh, hd), pos[..., None], m.base,
-    )
-    k_blk = apply_interleaved_rope(
-      self.k_proj(h).view(b, s, nkv, hd), pos[..., None], m.base,
-    )
-    v_blk = self.v_proj(h).view(b, s, nkv, hd)
-
-    k_ctx, v_ctx = ctx_kv
-    k   = torch.cat((k_ctx, k_blk), dim=1).transpose(1, 2)
-    v   = torch.cat((v_ctx, v_blk), dim=1).transpose(1, 2)
-    out = F.scaled_dot_product_attention(
-      q.transpose(1, 2), k, v, attn_mask=attn_mask, enable_gqa=nh != nkv,
-    )
-    x = x + self.attn_out(out.transpose(1, 2).reshape(b, s, nh * hd))
     return x + self.ffn(x)

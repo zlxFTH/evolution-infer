@@ -4,9 +4,9 @@ from torch import nn
 from ..engine.sampling import sample_tokens
 from ..utils.encoder import FeatureEncoder
 from ..utils.norm import RMSNorm
+from .cache import build_paged_ctx
 from .heads import ConfHead, MarkovHead, VerifyHead
 from .layer import Layer
-from .session import build_paged_ctx
 
 class Model(nn.Module):
   def __init__(self, params):
@@ -36,16 +36,9 @@ class Model(nn.Module):
     )
     return torch.cat((tok_emb[:, None], masks), dim=1)
 
-  def forward_layers(self, x, pos, ctx_kvs, attn_mask):
-    for layer, ctx_kv in zip(self.layers, ctx_kvs):
-      x = layer(x, pos, ctx_kv, attn_mask)
-    return self.out_norm(x)
-
-  def forward_paged(self, x, pos, cache, paged_ctx, intra_mask):
+  def forward(self, x, pos, cache, paged_ctx, intra_mask):
     for i, layer in enumerate(self.layers):
-      x = layer.forward_paged(
-        x, pos, cache.k[i], cache.v[i], paged_ctx, intra_mask,
-      )
+      x = layer(x, pos, cache.k[i], cache.v[i], paged_ctx, intra_mask)
     return self.out_norm(x)
 
   def verify_logits(self, h, cand_tokens, embed_tokens, lm_head):
@@ -81,12 +74,11 @@ class Model(nn.Module):
     x        = self.pack_blocks(embed_tokens(last_tok)).reshape(b * s, -1)
     pos      = (ctx_t[:, None] + torch.arange(s, device=dev)).reshape(b * s)
     pctx     = build_paged_ctx(block_tables, ctx_lens, [s] * b, dev)
-    h        = self.forward_paged(x, pos, cache, pctx, None).view(b, s, -1)
-    h        = h[:, 1:]
+    h        = self(x, pos, cache, pctx, None).view(b, s, -1)[:, 1:]
     tokens, m, probs = self.rollout(
       h, lm_head(h), last_tok, embed_tokens, temperature,
     )
-    return tokens.tolist(), self.conf_head(h, m, True), probs
+    return tokens.tolist(), self.conf_head(h, m), probs
 
   @torch.inference_mode()
   def verify_prefix(
@@ -97,9 +89,7 @@ class Model(nn.Module):
     dev  = prefix_tokens.device
     pos  = torch.arange(ctx_len, ctx_len + w, device=dev)
     pctx = build_paged_ctx([block_table], [ctx_len], [w], dev)
-    h    = self.forward_paged(
-      embed_tokens(prefix_tokens[:-1]), pos, cache, pctx, "causal",
-    )
+    h    = self(embed_tokens(prefix_tokens[:-1]), pos, cache, pctx, "causal")
     return self.verify_logits(
       h, prefix_tokens[1:], embed_tokens, lm_head,
     ).sigmoid()

@@ -9,6 +9,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from evo_infer.ops.rope import apply_interleaved_rope
 from evo_infer.params import Params
 from evo_infer.utils.norm import RMSNorm
 from .utils.common import prefill_hidden
@@ -188,12 +189,41 @@ def sample_prefix_spans(spans, mix_size, num_prefixes, rng):
   lens   = [length for _, length in picked]
   return starts, lens
 
+def markov_features(markov, h, prev_emb):
+  return markov.gate(h).sigmoid() * markov.in_proj(prev_emb)
+
+def _layer_dense(layer, x, pos, ctx_kv, attn_mask):
+  m, d    = layer.params.model, layer.params.dspark
+  b, s, _ = x.shape
+  nh, nkv = d.num_heads, d.num_kv_heads
+  hd      = d.head_dim
+
+  h = layer.attn_norm(x)
+  q = apply_interleaved_rope(
+    layer.q_proj(h).view(b, s, nh, hd), pos[..., None], m.base,
+  )
+  k_blk = apply_interleaved_rope(
+    layer.k_proj(h).view(b, s, nkv, hd), pos[..., None], m.base,
+  )
+  v_blk = layer.v_proj(h).view(b, s, nkv, hd)
+
+  k_ctx, v_ctx = ctx_kv
+  k   = torch.cat((k_ctx, k_blk), dim=1).transpose(1, 2)
+  v   = torch.cat((v_ctx, v_blk), dim=1).transpose(1, 2)
+  out = F.scaled_dot_product_attention(
+    q.transpose(1, 2), k, v, attn_mask=attn_mask, enable_gqa=nh != nkv,
+  )
+  x = x + layer.attn_out(out.transpose(1, 2).reshape(b, s, nh * hd))
+  return x + layer.ffn(x)
+
 def _run_packed(drafter, ctx_kvs, x, pos, seq_starts, intra_mask):
   ctx_pos  = torch.arange(ctx_kvs[0][0].size(0), device=x.device)
   ctx_mask = ctx_pos[None, :] < seq_starts[:, None]
   mask     = torch.cat((ctx_mask, intra_mask), dim=1)[None, None]
-  batch_kv = tuple((k[None], v[None]) for k, v in ctx_kvs)
-  return drafter.forward_layers(x[None], pos[None], batch_kv, mask)[0]
+  x, pos   = x[None], pos[None]
+  for layer, (k_ctx, v_ctx) in zip(drafter.layers, ctx_kvs):
+    x = _layer_dense(layer, x, pos, (k_ctx[None], v_ctx[None]), mask)
+  return drafter.out_norm(x)[0]
 
 def blocks_hidden(drafter, ctx_kvs, starts, start_tokens, embed_tokens):
   dev    = starts.device
@@ -209,8 +239,9 @@ def score_blocks(
   drafter, h, start_tokens, target_tokens, embed_tokens, lm_head,
 ):
   prev = torch.cat((start_tokens[:, None], target_tokens[:, :-1]), dim=1)
-  m    = drafter.markov.features(h, embed_tokens(prev))
-  return lm_head(h) + drafter.markov.w2(m), drafter.conf_head(h, m, False)
+  m    = markov_features(drafter.markov, h, embed_tokens(prev))
+  conf = drafter.conf_head.logits(h, m).sigmoid()
+  return lm_head(h) + drafter.markov.w2(m), conf
 
 def prefix_hidden(
   drafter, ctx_kvs, starts, prefix_tokens, span_lens, embed_tokens,

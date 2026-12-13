@@ -12,13 +12,6 @@ class MarkovHead(nn.Module):
     self.w2      = nn.Linear(d.markov_rank, m.vocab_size, bias=False)
     nn.init.normal_(self.w2.weight, std=1e-3)
 
-  def features(self, h, prev_emb):
-    return self.gate(h).sigmoid() * self.in_proj(prev_emb)
-
-  def step(self, h_k, prev_emb):
-    m_k = self.features(h_k, prev_emb)
-    return self.w2(m_k), m_k
-
 class ConfHead(nn.Module):
   def __init__(self, params):
     super().__init__()
@@ -34,11 +27,9 @@ class ConfHead(nn.Module):
   def logits(self, h, m):
     return self.net(torch.cat((h, m), dim=-1)).squeeze(-1).float()
 
-  def forward(self, h, m, calibrated):
+  def forward(self, h, m):
     z = self.logits(h, m)
-    if calibrated:
-      z = z / self.temps[: z.size(1)]
-    return z.sigmoid()
+    return (z / self.temps[: z.size(1)]).sigmoid()
 
 class VerifyHead(nn.Module):
   def __init__(self, params):

@@ -68,7 +68,7 @@ class MixDraft(dspark.Model):
     pos_t = torch.tensor(depths, dtype=torch.long, device=dev) + ctx_len
     anc   = _trie_anc_mask(parents, dev)
     pctx  = dspark.build_paged_ctx([block_table], [ctx_len], [len(tokens)], dev)
-    h     = self.forward_paged(embed_tokens(tok_t), pos_t, cache, pctx, anc)
+    h     = self(embed_tokens(tok_t), pos_t, cache, pctx, anc)
     parent_idx = torch.tensor(parents[1:], dtype=torch.long, device=dev)
     v_logits   = self.verify_logits(
       h[parent_idx], tok_t[1:], embed_tokens, lm_head,

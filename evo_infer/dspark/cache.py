@@ -28,24 +28,3 @@ def build_paged_ctx(block_tables, kv_lens, q_lens, device):
     q_offsets, list(kv_lens), list(block_tables),
     torch.tensor(q_offsets, dtype=torch.int32, device=device),
   )
-
-class Session:
-  def __init__(self, model, len_prompt, max_new_tokens):
-    self.model      = model
-    self.t          = 0
-
-    block_size      = model.params.cache.block_size
-    size            = len_prompt + max_new_tokens
-    num_blocks      = max(1, (size + block_size - 1) // block_size)
-    
-    self.cache       = KVCache(num_blocks, model)
-    self.block_table = list(range(num_blocks))
-
-  @torch.no_grad()
-  def commit(self, hiddens):
-    beg   = self.t
-    end   = beg + len(hiddens[0])
-    dev   = hiddens[0].device
-    pos   = torch.arange(beg, end, dtype=torch.long, device=dev)
-    commit(self.model, self.cache, hiddens, pos, pos)
-    self.t = end

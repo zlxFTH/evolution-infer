@@ -22,8 +22,8 @@ from scripts.build_cache import (
 )
 from train.dspark import (
   blocks_hidden, dspark_loss, dual_loss_from_hidden, fit_sts_temperatures,
-  load_frozen_heads, prefix_distill_loss, prefix_hidden, sample_ctx_neg,
-  sample_prefix_spans, training_example, verify_head_loss,
+  load_frozen_heads, markov_features, prefix_distill_loss, prefix_hidden,
+  sample_ctx_neg, sample_prefix_spans, training_example, verify_head_loss,
 )
 from train.utils.common import CACHE_DIR, SEED, save_checkpoint
 from train.utils.features import (
@@ -188,15 +188,17 @@ def eval_split(
         drafter, ctx_kvs, anchors, a_toks, heads.embed_tokens,
       )
       base_logits = heads.lm_head(h_blk)
-      prev_tf = torch.cat((a_toks[:, None], t_toks[:, :-1]), dim=1)
-      m_tf    = drafter.markov.features(h_blk, heads.embed_tokens(prev_tf))
+      prev_tf  = torch.cat((a_toks[:, None], t_toks[:, :-1]), dim=1)
+      m_tf     = markov_features(
+        drafter.markov, h_blk, heads.embed_tokens(prev_tf),
+      )
       d_logits = base_logits + drafter.markov.w2(m_tf)
-      conf_tf  = drafter.conf_head(h_blk, m_tf, False)
+      conf_tf  = drafter.conf_head.logits(h_blk, m_tf).sigmoid()
       picks, m_roll, _ = drafter.rollout(
         h_blk, base_logits, a_toks, heads.embed_tokens, 0.0,
       )
       c_logits = drafter.conf_head.logits(h_blk, m_roll)
-      c_probs  = drafter.conf_head(h_blk, m_roll, True)
+      c_probs  = drafter.conf_head(h_blk, m_roll)
       acc_mat  = (picks == t_arg_a).float()
       surv_mat = acc_mat.cumprod(dim=1)
 

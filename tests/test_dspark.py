@@ -272,6 +272,15 @@ class EngineTest(unittest.TestCase):
       LLMEngine(self.model, params=params)
     self.assertEqual(order, ["drafter", "auto_num_blocks"])
 
+def _commit_kv(drafter, hiddens):
+  n      = len(hiddens[0])
+  bs     = drafter.params.cache.block_size
+  pages  = max(1, (n + bs - 1) // bs)
+  cache  = dspark.KVCache(pages, drafter)
+  pos    = torch.arange(n, dtype=torch.long, device=hiddens[0].device)
+  dspark.commit(drafter, cache, hiddens, pos, pos)
+  return cache, list(range(pages)), n
+
 class ModelTest(unittest.TestCase):
   @torch.inference_mode()
   def test_greedy_drafts_match_forward_train(self):
@@ -287,10 +296,9 @@ class ModelTest(unittest.TestCase):
     )
     starts = torch.tensor([3, 5])
     start_toks = torch.tensor([1, 2])
-    sess = dspark.Session(drafter, t_len, 8)
-    sess.commit(prefix)
+    cache, btable, _ = _commit_kv(drafter, prefix)
     tokens, confidence, probs = drafter.draft(
-      sess.cache, [sess.block_table, sess.block_table], [3, 5], [1, 2],
+      cache, [btable, btable], [3, 5], [1, 2],
       embed_tokens, lm_head, 0.0,
     )
     self.assertIsNone(probs)
@@ -339,18 +347,17 @@ class ModelTest(unittest.TestCase):
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
     ctx_len = 6
     prefix = tuple(torch.randn(ctx_len, m.hidden_size) for _ in s.hidden_layers)
-    sess = dspark.Session(drafter, ctx_len, 8)
-    sess.commit(prefix)
+    cache, btable, t = _commit_kv(drafter, prefix)
 
     pref_t = torch.tensor([1, 3, 4, 5, 6, 7], dtype=torch.long)
     p_lin = drafter.verify_prefix(
-      sess.cache, sess.block_table, sess.t, pref_t, embed_tokens, lm_head,
+      cache, btable, t, pref_t, embed_tokens, lm_head,
     )
     # Perturbing token at step 3 must not alter verify_prefix for steps 0..2.
     alt_t = pref_t.clone()
     alt_t[4] = (alt_t[4] + 1) % m.vocab_size
     p_alt = drafter.verify_prefix(
-      sess.cache, sess.block_table, sess.t, alt_t, embed_tokens, lm_head,
+      cache, btable, t, alt_t, embed_tokens, lm_head,
     )
     torch.testing.assert_close(p_lin[:3], p_alt[:3], rtol=1e-5, atol=1e-5)
 

@@ -32,20 +32,7 @@ class MixSession:
     self.t       = 0
     self.l_sess  = LSession(mix.start, prompt_ids, max_new_tokens)
     self.r_sess  = RSession(mix.end, prompt_ids, max_new_tokens)
-    self.d_sess  = (
-      dspark.Session(mix.draft, len(prompt_ids), max_new_tokens)
-      if d_cache is None else None
-    )
-    self.d_cache = d_cache if d_cache is not None else self.d_sess.cache
-
-  @torch.no_grad()
-  def commit(self, ids, hiddens):
-    if not len(ids):
-      return
-    self.l_sess.commit(ids, hiddens)
-    self.r_sess.commit(hiddens)
-    self.d_sess.commit(hiddens)
-    self.t = self.d_sess.t
+    self.d_cache = d_cache
 
   def locate(self, next_id):
     return self.l_sess.locate(next_id, self.params.mix.top_r)
@@ -64,7 +51,7 @@ def _try_copy_known_prefix(
   if not top:
     return None
   d_cache = sess.d_cache
-  btable  = seq.block_table if sess.d_sess is None else sess.d_sess.block_table
+  btable  = seq.block_table
   dev     = d_cache.k[0].device
   p_copy  = 1.0 / (1.0 + math.exp(-top[0][1]))
 
@@ -166,13 +153,8 @@ def propose_mix(
 
   if not need_draft or budget <= 0:
     return extras, draft_probs, budget
-  first   = sessions[need_draft[0].seq_id]
-  d_cache = first.d_cache
-  btables = [
-    seq.block_table if sessions[seq.seq_id].d_sess is None
-    else sessions[seq.seq_id].d_sess.block_table
-    for seq in need_draft
-  ]
+  d_cache  = sessions[need_draft[0].seq_id].d_cache
+  btables  = [seq.block_table for seq in need_draft]
   ctx_lens = [sessions[seq.seq_id].t for seq in need_draft]
   last_ids = [seq.token_ids[-1] for seq in need_draft]
   drafts, conf_probs, probs = mix.draft.draft(
