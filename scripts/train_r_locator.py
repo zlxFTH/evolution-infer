@@ -1,6 +1,5 @@
 import argparse
 from collections import Counter, defaultdict
-import json
 import math
 from pathlib import Path
 import sys
@@ -13,22 +12,20 @@ if str(ROOT) not in sys.path:
 import torch
 from torch.utils.data import DataLoader
 
-from evo_infer.params import Model, Params, Spec
+from evo_infer.params import Model, Params
 from evo_infer.r_locator import RLocator
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
   load_split_rows,
 )
-from train.r_locator.eval import (
-  THRESHOLDS, _format_row, _record, _summarize, sweep_thresholds,
-)
+from train.r_locator.eval import format_row, record, summarize, sweep_thresholds
 from train.r_locator.train import backward_r, make_r_item, r_labels
-from train.utils.common import CACHE_DIR, SEED, save_checkpoint
-from train.utils.data import LocatorDataset
-from train.utils.features import (
-  encode_inputs, gpu_autocast, locator_device, prefetch_items,
+from train.utils.common import (
+  CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
+  save_checkpoint, save_report,
 )
-from train.utils.runner import GRAD_CLIP
+from train.utils.features import prefetch_items
+from train.utils.locator import LocatorDataset, encode_inputs
 
 LEN_BUCKETS = (
   ("5-16",   5,   16),
@@ -58,12 +55,6 @@ def _dataset_stats(splits, min_copy):
     out[name] = {**dict(sorted(by_dom.items())), "Overall": total}
   return out
 
-def _save_report(path, report):
-  path.parent.mkdir(parents=True, exist_ok=True)
-  tmp = path.with_suffix(".json.tmp")
-  tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-  tmp.replace(path)
-
 def _to_bf16_eval(locator):
   bf16 = RLocator(locator.params).cuda().bfloat16().eval()
   bf16.load_state_dict(locator.state_dict())
@@ -74,7 +65,7 @@ def eval_split(locator, items, cost_ratio, measure_latency=False):
   locator.eval()
 
   min_copy = locator.params.spec.min_copy
-  dev      = locator_device(locator)
+  dev      = model_device(locator)
   by_dom   = defaultdict(Counter)
   by_len   = defaultdict(Counter)
   by_think = defaultdict(Counter)
@@ -112,7 +103,7 @@ def eval_split(locator, items, cost_ratio, measure_latency=False):
 
         bname = _bucket_name(r - l)
         for c in (by_dom[dom], by_len[bname], by_think[mode], overall):
-          _record(c, l, r, end)
+          record(c, l, r, end)
 
       loss = locator.loss(x, labels, q_all).item()
       by_dom[dom]["loss"]   += loss
@@ -123,15 +114,15 @@ def eval_split(locator, items, cost_ratio, measure_latency=False):
   for dom in DOMAINS:
     name = DISPLAY_NAMES[dom]
     if name in by_dom:
-      dom_sum[name] = _summarize(by_dom[name], cost_ratio)
-  dom_sum["Overall"] = _summarize(overall, cost_ratio)
+      dom_sum[name] = summarize(by_dom[name], cost_ratio)
+  dom_sum["Overall"] = summarize(overall, cost_ratio)
 
   len_sum = {
-    name: _summarize(by_len[name], cost_ratio)
+    name: summarize(by_len[name], cost_ratio)
     for name, _, _ in LEN_BUCKETS if name in by_len
   }
   think_sum = {
-    k: _summarize(by_think[k], cost_ratio)
+    k: summarize(by_think[k], cost_ratio)
     for k in ("cot_on", "cot_off") if k in by_think
   }
 
@@ -155,10 +146,10 @@ def eval_split(locator, items, cost_ratio, measure_latency=False):
 def _print_eval(title, res):
   print(f"=== {title} ===", flush=True)
   for name, s in res["by_domain"].items():
-    print(_format_row(name, s), flush=True)
+    print(format_row(name, s), flush=True)
   print("--- by copy length ---", flush=True)
   for name, s in res["by_len_bucket"].items():
-    print(_format_row(name, s), flush=True)
+    print(format_row(name, s), flush=True)
   if "locate_latency_ms" in res:
     lat = res["locate_latency_ms"]
     print(
@@ -205,7 +196,7 @@ def main():
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   params  = Params(model=Model(hidden_size=d_model))
   locator = RLocator(params).cuda()
-  dev        = locator_device(locator)
+  dev        = model_device(locator)
   num_params = sum(x.numel() for x in locator.parameters())
 
   min_copy    = params.spec.min_copy
@@ -245,7 +236,7 @@ def main():
     "train_steps": [],
     "val_epochs":  [],
   }
-  _save_report(args.report, report)
+  save_report(args.report, report)
   print(
     f"[init] RLocator params={num_params / 1e6:.2f}M steps={total_steps} "
     f"train={len(train0)}+{len(train1)} valid={len(val_rows)} "
@@ -326,7 +317,7 @@ def main():
     ep_sec   = time.perf_counter() - ep_t0
     print(
       f"[epoch {epoch + 1}/{args.epochs}] time={ep_sec:.1f}s "
-      f"{_format_row('VAL', overall)}",
+      f"{format_row('VAL', overall)}",
       flush=True,
     )
     report["val_epochs"].append({
@@ -341,7 +332,7 @@ def main():
 
     report["best_epoch"]    = best_ep
     report["best_val_loss"] = best
-    _save_report(args.report, report)
+    save_report(args.report, report)
 
     if stale >= args.patience:
       print(
@@ -362,7 +353,7 @@ def main():
   bf16_loc.params.r_locator.stop_threshold = best_p
   report["threshold_sweep"] = sweep_rows
   report["best_threshold"]  = best_p
-  _save_report(args.report, report)
+  save_report(args.report, report)
 
   if tst_rows:
     test_items, _ = build_cache(
@@ -374,7 +365,7 @@ def main():
     )
     _print_eval(f"TEST (stop_threshold={best_p:.2f})", test_res)
     report["test"] = test_res
-    _save_report(args.report, report)
+    save_report(args.report, report)
 
   clean_cache_dirs(args.cache, args.model, ("train_shard0", "train_shard1"))
   print(f"done! report saved to {args.report}", flush=True)

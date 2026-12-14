@@ -22,15 +22,17 @@ from scripts.build_cache import (
 from scripts.build_copygen_cache import (
   build_copygen_cache, clean_copygen_cache, load_final_hidden,
 )
-from scripts.train_r_locator import LEN_BUCKETS, _bucket_name, _save_report
-from train.copygen import (
-  THRESHOLDS, CopyGenDataset, copygen_labels, copygen_loss, format_len_row,
-  format_row, predict_item, record_heads, record_length_buckets,
-  record_rollout, summarize_copygen, summarize_len_bucket,
+from scripts.train_r_locator import LEN_BUCKETS, _bucket_name
+from train.copygen.eval import (
+  format_len_row, format_row, predict_item, record_heads,
+  record_length_buckets, record_rollout, summarize_copygen,
+  summarize_len_bucket,
 )
-from train.utils.common import CACHE_DIR, SEED, save_checkpoint
-from train.utils.features import gpu_autocast, locator_device
-from train.utils.runner import GRAD_CLIP
+from train.copygen.train import CopyGenDataset, copygen_labels, copygen_loss
+from train.utils.common import (
+  CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
+  save_checkpoint, save_report,
+)
 
 def _to_bf16_eval(heads):
   bf16 = CopyGenHeads(heads.params).cuda().bfloat16().eval()
@@ -70,7 +72,7 @@ def eval_split(
   max_candidates = cfg.max_candidates
   th             = cfg.trigger_threshold
   min_copy       = heads.params.spec.min_copy
-  dev            = locator_device(heads)
+  dev            = model_device(heads)
 
   by_dom, by_len, by_think = (
     defaultdict(Counter), defaultdict(Counter), defaultdict(Counter),
@@ -159,7 +161,7 @@ def sweep_thresholds(heads, items, norm_w, cost_ratio, thresholds=THRESHOLDS):
   min_match      = cfg.min_match
   max_candidates = cfg.max_candidates
   min_copy       = heads.params.spec.min_copy
-  dev            = locator_device(heads)
+  dev            = model_device(heads)
   totals         = [Counter() for _ in thresholds]
 
   for row, source in items:
@@ -237,7 +239,7 @@ def main():
   min_copy   = params.spec.min_copy
   cost_ratio = params.scheduler.max_seqs * params.spec.verify_cost
   heads      = CopyGenHeads(params).cuda()
-  dev        = locator_device(heads)
+  dev        = model_device(heads)
   val_nw_dev = val_nw.to(dev) if val_nw is not None else None
   tr_nw_dev  = tr_nw.to(dev) if tr_nw is not None else None
 
@@ -269,7 +271,7 @@ def main():
     "train_steps":   [],
     "val_epochs":    [],
   }
-  _save_report(args.report, report)
+  save_report(args.report, report)
 
   step, best_loss, best_ep, stale = 0, math.inf, 0, 0
   t_start = time.perf_counter()
@@ -347,7 +349,7 @@ def main():
       save_checkpoint(heads, args.output)
     else:
       stale += 1
-    _save_report(args.report, report)
+    save_report(args.report, report)
     if stale >= args.patience:
       print(
         f"early stop at ep {epoch + 1}: best ep={best_ep} "
@@ -385,7 +387,7 @@ def main():
   report["threshold_sweep"] = sweep_rows
   report["best_threshold"]  = best_p
   report["test"]            = test_res
-  _save_report(args.report, report)
+  save_report(args.report, report)
   print(f"done! report={args.report}", flush=True)
 
 if __name__ == "__main__":

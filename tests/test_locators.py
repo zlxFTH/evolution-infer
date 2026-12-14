@@ -21,6 +21,7 @@ from evo_infer.r_locator import RLocator, RSession, commit_r_batch
 from evo_infer.utils.encoder import FeatureEncoder
 from evo_infer.utils.gdn import GDN
 from evo_infer.utils.index import build_candidates
+from scripts.train_r_locator import eval_split
 from train.r_locator import train as train_r
 from train.utils.features import prefetch_items
 
@@ -372,15 +373,16 @@ class RLocatorTest(unittest.TestCase):
       locator.query_encoder.projs[0].weight.grad.abs().sum(), 0.,
     )
 
-    def source(ids=None):
+    def source(ids):
       return hidden
 
     with patch(
-      "train.r_locator.train.r_labels",
+      "scripts.train_r_locator.r_labels",
       return_value=(tokens, labels),
     ):
-      counts = train_r.eval_r(locator, [({}, source)])["data"]
-    self.assertEqual(counts["labels"], len(labels))
+      items = [({"_domain": "code"}, source)]
+      counts = eval_split(locator, items, 0.05)["by_domain"]["Overall"]
+    self.assertEqual(counts["n"], len(labels))
     self.assertGreater(counts["loss"], 0.)
 
   def test_block_streaming_matches_full(self):
@@ -445,17 +447,13 @@ class DecoupledRBackendTest(unittest.TestCase):
 
   def test_eval_r_without_end_head(self):
     self.assertFalse(hasattr(self.locator, "end_head"))
-    hidden = self.hidden
-
-    def source(ids=None):
-      return hidden
-
     with patch(
-      "train.r_locator.train.r_labels",
+      "scripts.train_r_locator.r_labels",
       return_value=(self.tokens, self.labels),
     ):
-      counts = train_r.eval_r(self.locator, [({}, source)])["data"]
-    self.assertEqual(counts["labels"], len(self.labels))
+      items = [({"_domain": "code"}, self.hidden)]
+      counts = eval_split(self.locator, items, 0.05)["by_domain"]["Overall"]
+    self.assertEqual(counts["n"], len(self.labels))
     self.assertGreater(counts["loss"], 0.)
 
   def test_backward_r_uses_backend_loss(self):
@@ -476,21 +474,22 @@ class PrefetchItemsTest(unittest.TestCase):
     with TemporaryDirectory() as tmp:
       root  = Path(tmp)
       items = []
-      for i in range(6):
+      n = 10
+      for i in range(n):
         path = root / f"{i}.pt"
         torch.save((torch.full((2, 4), float(i)),), path)
         items.append((i, path))
       mem = (torch.full((2, 4), 99.0),)
-      fn  = lambda ids=None: mem
-      items.append((6, mem))
-      items.append((7, fn))
+      fn  = lambda ids: mem
+      items.append((n, mem))
+      items.append((n + 1, fn))
 
-      out = list(prefetch_items(items, workers=2))
-      self.assertEqual([k for k, _ in out], list(range(8)))
-      for i in range(6):
+      out = list(prefetch_items(items))
+      self.assertEqual([k for k, _ in out], list(range(n + 2)))
+      for i in range(n):
         self.assertTrue(torch.equal(out[i][1][0], torch.full((2, 4), float(i))))
-      self.assertIs(out[6][1], mem)
-      self.assertIs(out[7][1], fn)
+      self.assertIs(out[n][1], mem)
+      self.assertIs(out[n + 1][1], fn)
 
   def test_early_break_closes_cleanly(self):
     with TemporaryDirectory() as tmp:
@@ -501,7 +500,7 @@ class PrefetchItemsTest(unittest.TestCase):
         torch.save((torch.tensor([i]),), path)
         items.append((i, path))
       seen = []
-      for row, val in prefetch_items(items, workers=2):
+      for row, val in prefetch_items(items):
         seen.append((row, int(val[0].item())))
         if len(seen) == 2:
           break

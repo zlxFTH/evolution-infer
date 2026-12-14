@@ -1,34 +1,33 @@
-import io
 import random
 import sys
 import unittest
-from contextlib import redirect_stdout
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import torch
 import torch.nn.functional as F
-from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
+from evo_infer.copygen import CopyGenHeads
 from evo_infer.l_locator import LLocator
+from evo_infer.params import (
+  CopyGen as CGParams, LLocator as LParams, Model, Params, Spec,
+)
 from evo_infer.r_locator import RLocator
 from evo_infer.utils.index import build_candidates
+from scripts.train_l_locator import eval_split as eval_l
+from scripts.train_r_locator import eval_split as eval_r
+from train.copygen.eval import record_rollout
+from train.copygen.train import CopyGenDataset, copygen_labels, copygen_loss
+from train.dspark.data import training_example
 from train.l_locator import train as train_l
 from train.r_locator import train as train_r
-from train.utils.features import token_ids
-from evo_infer.copygen import CopyGenHeads
-from evo_infer.params import (
-  Cache, CopyGen as CGParams, LLocator as LParams, Model, Params, Runtime,
-  Scheduler, Spec,
-)
-from train.copygen import (
-  CopyGenDataset, copygen_labels, copygen_loss, record_rollout,
-)
+from train.utils.data import conversation_spans, token_ids
+from train.utils.locator import LocatorDataset
 
 HIDDEN_LAYERS = Spec().hidden_layers
 L_MIN_COPY = Spec().min_copy
@@ -46,6 +45,25 @@ LOCATOR_ROW = {"turns": [
     copy_output=[[0, 26, 31]],
   ),
 ]}
+
+class MultiTurnDataTest(unittest.TestCase):
+  def test_reply_boundaries(self):
+    row = {"turns": [
+      dict(prompt_ids=[0, 1, 2, 3, 4, 5], cot_ids=[], output_ids=[]),
+      dict(
+        prompt_ids=[6], cot_ids=[7], output_ids=[8, 1, 2, 3, 4, 5],
+        copy_output=[[1, 1, 6]],
+      ),
+      dict(prompt_ids=[9, 10], cot_ids=[], output_ids=[11, 12]),
+    ]}
+    _, spans, copies = conversation_spans(row)
+    self.assertEqual(spans, [(7, 14), (16, 18)])
+    self.assertEqual(copies, [(9, 1, 6, 14)])
+    _, anchors, _ = training_example(row, 4)
+    self.assertEqual(anchors, [6, 7, 8, 9])
+    item = copygen_labels(row, 8, 5)
+    self.assertEqual(item["h_idx"], [6, 7, 8, 9, 10, 11, 12, 15, 16])
+    self.assertEqual(item["rem_lens"], [7, 6, 5, 4, 3, 2, 1, 2, 1])
 
 class MultiTurnLocatorTest(unittest.TestCase):
   def setUp(self):
@@ -66,7 +84,13 @@ class MultiTurnLocatorTest(unittest.TestCase):
     suffix = second["prompt_ids"] + second["cot_ids"] + second["output_ids"]
     self.assertEqual(token_ids(first), prefix)
     self.assertEqual(token_ids(LOCATOR_ROW), prefix + suffix)
-    self.assertEqual(self.tokens, prefix + suffix)
+    tokens, spans, copies = conversation_spans(LOCATOR_ROW)
+    self.assertEqual(tokens, prefix + suffix)
+    self.assertEqual(spans, [(13, 26), (34, 45)])
+    self.assertEqual(copies, [
+      (13, 0, 11, 26), (34, 13, 18, 45), (39, 26, 31, 45),
+    ])
+    self.assertEqual(self.tokens, tokens)
     self.assertEqual(train_l.prompt_length(LOCATOR_ROW), 13)
     pos_set = {(t, e) for t, e, tag in self.labels if tag}
     neg_set = {(t, e) for t, e, tag in self.labels if not tag}
@@ -170,8 +194,10 @@ class MultiTurnLocatorTest(unittest.TestCase):
 
   def test_dataset_filters_by_target(self):
     items = [(LOCATOR_ROW, self.hidden)]
-    l_item = train_l.LDataset(items, 5, LParams().right_window, 7)[0]
-    r_item = train_r.RDataset(items, 5, 7)[0]
+    build_l = train_l.make_l_item(5, LParams().right_window)
+    build_r = train_r.make_r_item(5)
+    l_item = LocatorDataset(items, build_l, 7)[0]
+    r_item = LocatorDataset(items, build_r, 7)[0]
     self.assertIsNotNone(l_item["candidates"])
     self.assertNotIn("candidates", r_item)
     self.assertEqual(len(l_item["labels"]), len(self.labels))
@@ -181,34 +207,26 @@ class MultiTurnLocatorTest(unittest.TestCase):
       prompt_ids=list(range(1, 20)), cot_ids=list(range(1, 10)),
       output_ids=[], copy_cot=[], copy_output=[],
     )]}
-    self.assertIsNone(train_r.RDataset([(no_copy, self.hidden)], 5, 7)[0])
+    empty = LocatorDataset([(no_copy, self.hidden)], build_r, 7)
+    self.assertIsNone(empty[0])
 
-  def test_eval_and_validate_for_both_targets(self):
+  def test_eval_split_for_both_targets(self):
     with TemporaryDirectory() as tmp:
       path = Path(tmp) / "hidden.pt"
       torch.save(self.hidden, path)
+      items = [({**LOCATOR_ROW, "_domain": "code"}, path)]
       cases = (
-        (
-          self._make_l,
-          train_l.eval_l, train_l.validate_l, len(self.labels), "tpr=",
-        ),
-        (
-          self._make_r,
-          train_r.eval_r, train_r.validate_r, self.num_pos, "end_exact=",
-        ),
+        (eval_l(self._make_l(), items, 0.05, 1.0), len(self.labels), "tpr"),
+        (eval_r(self._make_r(), items, 0.05), self.num_pos, "exact"),
       )
-      for make_loc, evaluate, validate_case, used, token in cases:
-        with self.subTest(token=token):
-          locator = make_loc()
-          counts = evaluate(locator, [(LOCATOR_ROW, path)])["data"]
-          self.assertEqual(counts["labels"], used)
-          self.assertGreater(counts["loss"], 0.)
-          with redirect_stdout(io.StringIO()) as log:
-            value = validate_case(locator, [(LOCATOR_ROW, path)])
-          self.assertIsInstance(value, float)
-          self.assertTrue(value < float("inf"))
-          self.assertIn(token, log.getvalue())
-          self.assertIn("val_loss=", log.getvalue())
+      for result, used, metric in cases:
+        with self.subTest(metric=metric):
+          summary = result["by_domain"]["Overall"]
+          self.assertEqual(summary["n"], used)
+          self.assertGreater(summary["loss"], 0.)
+          self.assertLess(summary["loss"], float("inf"))
+          self.assertIn(metric, summary)
+          self.assertEqual(summary, result["by_domain"]["copygen/code"])
 
 class MultiTurnCopyGenTest(unittest.TestCase):
   def setUp(self):

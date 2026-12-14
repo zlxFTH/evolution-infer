@@ -1,6 +1,5 @@
 import argparse
 from collections import Counter, defaultdict
-import json
 import math
 from pathlib import Path
 import random
@@ -15,25 +14,21 @@ import torch
 from torch.utils.data import DataLoader
 
 from evo_infer.l_locator import LLocator
-from evo_infer.params import Model, Params, Spec
-from evo_infer.utils.index import build_candidates
+from evo_infer.params import Model, Params
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
   load_split_rows, model_cache_key,
 )
 from train.l_locator.eval import (
-  THRESHOLDS, TOP_K_RECALL, _format_row, _record, _summarize, _topk_hit,
-  sweep_thresholds,
+  candidate_stats, format_row, record, summarize, sweep_thresholds,
 )
-from train.l_locator.train import (
-  backward_l, l_labels, make_l_item, prompt_length,
+from train.l_locator.train import backward_l, l_labels, make_l_item
+from train.utils.common import (
+  CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
+  save_checkpoint, save_report,
 )
-from train.utils.common import CACHE_DIR, SEED, save_checkpoint
-from train.utils.data import LocatorDataset
-from train.utils.features import (
-  HiddenExtractor, encode_inputs, gpu_autocast, locator_device, prefetch_items,
-)
-from train.utils.runner import GRAD_CLIP
+from train.utils.features import HiddenExtractor, prefetch_items
+from train.utils.locator import LocatorDataset, encode_inputs
 
 CAND_BUCKETS = (
   ("1",    1,  1),
@@ -68,12 +63,6 @@ def _dataset_stats(splits, min_copy):
     out[name] = {**dict(sorted(by_dom.items())), "Overall": total}
   return out
 
-def _save_report(path, report):
-  path.parent.mkdir(parents=True, exist_ok=True)
-  tmp = path.with_suffix(".json.tmp")
-  tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-  tmp.replace(path)
-
 def _to_bf16_eval(locator):
   bf16 = LLocator(locator.params).cuda().bfloat16().eval()
   bf16.load_state_dict(locator.state_dict())
@@ -89,8 +78,9 @@ def eval_split(
   l_cfg        = locator.params.l_locator
   right_window = l_cfg.right_window
   th_logit     = math.log(l_cfg.start_threshold / (1.0 - l_cfg.start_threshold))
-  dev          = locator_device(locator)
+  dev          = model_device(locator)
   rng          = random.Random(SEED)
+  make_item    = make_l_item(min_copy, right_window)
   by_dom       = defaultdict(Counter)
   by_cand      = defaultdict(Counter)
   by_think     = defaultdict(Counter)
@@ -109,13 +99,11 @@ def eval_split(
     torch.cuda.synchronize()
 
   for row, source in prefetch_items(items):
-    tokens, labels = l_labels(row, rng, min_copy)
-    if not labels:
+    item = make_item(row, rng)
+    if item is None:
       continue
-
-    p_len    = prompt_length(row)
-    cands    = build_candidates(tokens, p_len, labels, min_copy, right_window)
-    x, q_all = encode_inputs(locator, source, tokens, labels)
+    labels, cands = item["labels"], item["candidates"]
+    x, q_all = encode_inputs(locator, source, item["tokens"], labels)
     dom      = DISPLAY_NAMES[row["_domain"]]
     mode     = "cot_on" if row.get("thinking", False) else "cot_off"
 
@@ -131,20 +119,14 @@ def eval_split(
           torch.cuda.synchronize()
           lat_ms.append((time.perf_counter() - t0) * 1000.0)
 
-        pos_t    = torch.tensor(ps, dtype=torch.long, device=dev)
-        ov_t     = torch.tensor(ovs, dtype=torch.long, device=dev)
-        t_t      = pos_t.new_full(pos_t.shape, t)
-        scores   = locator.forward_scores(k[: t], v[: t], pos_t, ov_t, t_t, q)
-        best_i   = int(scores.argmax().item())
-        best_s   = float(scores[best_i].item())
-        best_m   = max(ls)
-        is_pos   = best_m >= min_copy
-        hit_k    = is_pos and _topk_hit(scores, ls, best_m, TOP_K_RECALL)
-        picked_m = ls[best_i] if best_s > th_logit else None
+        best_s, pred_m, best_m, is_pos, hit_k = candidate_stats(
+          locator, k[:t], v[:t], q, ps, ovs, ls,
+        )
+        picked_m = pred_m if best_s > th_logit else None
 
         bname = _bucket_name(len(ps))
         for c in (by_dom[dom], by_cand[bname], by_think[mode], overall):
-          _record(
+          record(
             c, best_m, picked_m, is_pos, hit_k,
             min_copy, cost_ratio, undo_cost,
           )
@@ -164,15 +146,15 @@ def eval_split(
   for dom in DOMAINS:
     name = DISPLAY_NAMES[dom]
     if name in by_dom:
-      dom_sum[name] = _summarize(by_dom[name])
-  dom_sum["Overall"] = _summarize(overall)
+      dom_sum[name] = summarize(by_dom[name])
+  dom_sum["Overall"] = summarize(overall)
 
   cand_sum = {
-    name: _summarize(by_cand[name])
+    name: summarize(by_cand[name])
     for name, _, _ in CAND_BUCKETS if name in by_cand
   }
   think_sum = {
-    k: _summarize(by_think[k])
+    k: summarize(by_think[k])
     for k in ("cot_on", "cot_off") if k in by_think
   }
 
@@ -196,10 +178,10 @@ def eval_split(
 def _print_eval(title, res):
   print(f"=== {title} ===", flush=True)
   for name, s in res["by_domain"].items():
-    print(_format_row(name, s), flush=True)
+    print(format_row(name, s), flush=True)
   print("--- by candidate count ---", flush=True)
   for name, s in res["by_cand_bucket"].items():
-    print(_format_row(name, s), flush=True)
+    print(format_row(name, s), flush=True)
   if "locate_latency_ms" in res:
     lat = res["locate_latency_ms"]
     print(
@@ -249,7 +231,7 @@ def main():
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   params  = Params(model=Model(hidden_size=d_model))
   locator = LLocator(params).cuda()
-  dev        = locator_device(locator)
+  dev        = model_device(locator)
   num_params = sum(x.numel() for x in locator.parameters())
 
   min_copy     = params.spec.min_copy
@@ -294,7 +276,7 @@ def main():
     "train_steps": [],
     "val_epochs":  [],
   }
-  _save_report(args.report, report)
+  save_report(args.report, report)
   print(
     f"[init] LLocator params={num_params / 1e6:.2f}M steps={total_steps} "
     f"train={len(train0)}+{len(train1)} valid={len(val_rows)} "
@@ -385,7 +367,7 @@ def main():
     ep_sec   = time.perf_counter() - ep_t0
     print(
       f"[epoch {epoch + 1}/{args.epochs}] time={ep_sec:.1f}s "
-      f"{_format_row('VAL', overall)}",
+      f"{format_row('VAL', overall)}",
       flush=True,
     )
     report["val_epochs"].append({
@@ -400,7 +382,7 @@ def main():
 
     report["best_epoch"]    = best_ep
     report["best_val_loss"] = best
-    _save_report(args.report, report)
+    save_report(args.report, report)
 
     if stale >= args.patience:
       print(
@@ -421,7 +403,7 @@ def main():
   bf16_loc.params.l_locator.start_threshold = best_p
   report["threshold_sweep"] = sweep_rows
   report["best_threshold"]  = best_p
-  _save_report(args.report, report)
+  save_report(args.report, report)
 
   if tst_rows:
     keep = (args.cache / model_cache_key(args.model) / ".keep").exists()
@@ -443,7 +425,7 @@ def main():
       torch.cuda.empty_cache()
     _print_eval(f"TEST (start_threshold={best_p:.2f})", test_res)
     report["test"] = test_res
-    _save_report(args.report, report)
+    save_report(args.report, report)
 
   clean_cache_dirs(args.cache, args.model, ("train_shard0", "train_shard1"))
   print(f"done! report saved to {args.report}", flush=True)

@@ -20,14 +20,15 @@ from scripts.build_cache import (
   DATASET_DIR, build_cache, clean_cache_dirs, load_split_rows,
 )
 from scripts.train_r_locator import (
-  LEN_BUCKETS, _print_eval, _save_report, eval_split,
+  LEN_BUCKETS, _print_eval, eval_split,
 )
-from train.r_locator.eval import THRESHOLDS, sweep_thresholds
+from train.r_locator.eval import sweep_thresholds
 from train.r_locator.train import make_r_item
-from train.utils.common import CACHE_DIR, SEED, save_checkpoint
-from train.utils.data import LocatorDataset
-from train.utils.features import encode_inputs, locator_device
-from train.utils.runner import GRAD_CLIP, backward_chunks
+from train.utils.common import (
+  CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, model_device, save_checkpoint,
+  save_report,
+)
+from train.utils.locator import LocatorDataset, backward_chunks, encode_inputs
 
 def neg_focus_loss(locator, x, labels, q):
   min_copy = locator.params.spec.min_copy
@@ -125,7 +126,7 @@ def run_finetune(loss_fn, default_output, default_report, default_epochs):
     torch.load(args.init, map_location="cpu", weights_only=True),
   )
 
-  dev         = locator_device(locator)
+  dev         = model_device(locator)
   min_copy    = params.spec.min_copy
   cost_ratio  = params.scheduler.max_seqs * params.spec.verify_cost
   batch_limit = params.r_locator.label_batch_size
@@ -164,7 +165,7 @@ def run_finetune(loss_fn, default_output, default_report, default_epochs):
     "best_epoch":     0,
     "best_speedup":   best_sp,
   }
-  _save_report(args.report, report)
+  save_report(args.report, report)
 
   step, t_start = 0, time.perf_counter()
 
@@ -248,7 +249,7 @@ def run_finetune(loss_fn, default_output, default_report, default_epochs):
       save_checkpoint(locator, args.output)
     report["best_epoch"]   = best_ep
     report["best_speedup"] = best_sp
-    _save_report(args.report, report)
+    save_report(args.report, report)
 
   clean_cache_dirs(args.cache, args.model, ("train_shard0", "train_shard1"))
   print(

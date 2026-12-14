@@ -15,7 +15,8 @@ import torch
 
 from evo_infer.params import Spec
 from train.utils.common import CACHE_DIR, load_jsonl
-from train.utils.features import HiddenExtractor, load_hidden, token_ids
+from train.utils.data import token_ids
+from train.utils.features import HiddenExtractor, load_cached
 
 DATASET_DIR = ROOT / "dataset"
 SOURCES     = (
@@ -118,7 +119,7 @@ def build_cache(rows, model, cache_dir, subdir, clean_dirs=()):
     del extractor
     torch.cuda.empty_cache()
 
-  d_model = load_hidden(paths[0])[0].size(-1) if paths else 0
+  d_model = load_cached(paths[0], mmap=True)[0].size(-1) if paths else 0
   return list(zip(rows, paths)), d_model
 
 def main():

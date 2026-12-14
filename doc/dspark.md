@@ -385,7 +385,7 @@ class DSparkDraft(nn.Module):
 
 ## 5. DSpark 训练数据、蒸馏方案与训练代码
 
-从仓库根目录运行 `PYTHONPATH=. python -m train.dspark`。
+在仓库根目录运行 `python -m scripts.train_dspark --help` 查看训练参数。
 下文保留原始设计方案。
 
 ### 5.1 两种训练模式对比（推荐先跑「单卡在线蒸馏」）

@@ -18,7 +18,8 @@ from scripts.build_cache import (
   DATASET_DIR, cache_subdir_name, load_split_rows, model_cache_key,
 )
 from train.utils.common import CACHE_DIR
-from train.utils.features import HiddenExtractor, token_ids
+from train.utils.data import token_ids
+from train.utils.features import HiddenExtractor
 
 DEFAULT_FS_ROOT  = Path("/root/autodl-fs/evolution-infer")
 DEFAULT_SHM_ROOT = Path("/dev/shm/evo_cache")

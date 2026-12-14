@@ -1,3 +1,4 @@
+import math
 import random
 import sys
 import unittest
@@ -17,13 +18,17 @@ from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sampling import verify_draft
 from evo_infer.mix import MixDraft
 from evo_infer.model.qwen import Qwen
-from train.dspark import (
-  dspark_loss, fit_sts_temperatures, forward_train, train_loss,
-  training_example,
-)
 from evo_infer.params import (
   Cache, DSpark, Model, Params, Runtime, Scheduler, Spec,
 )
+from scripts.dataset.dp import mark_interval
+from train.dspark.data import (
+  branch_prefix_spans, strided_anchors, training_example,
+)
+from train.dspark.forward import FrozenHeads, blocks_hidden, score_blocks
+from train.dspark.loss import dspark_loss, fit_sts_temperatures
+from train.dspark.train import backward_dual_loss
+from train.utils.common import prefill_hidden
 
 def model_cfg():
   return Model(
@@ -282,6 +287,17 @@ def _commit_kv(drafter, hiddens):
   dspark.commit(drafter, cache, hiddens, pos, pos)
   return cache, list(range(pages)), n
 
+def _forward_train(
+  drafter, prefix_hiddens, starts, start_tokens, target_tokens,
+  embed_tokens, lm_head,
+):
+  ctx_pos = torch.arange(len(prefix_hiddens[0]), device=starts.device)
+  ctx_kvs = drafter.encode(prefix_hiddens, ctx_pos)
+  h       = blocks_hidden(drafter, ctx_kvs, starts, start_tokens, embed_tokens)
+  return score_blocks(
+    drafter, h, start_tokens, target_tokens, embed_tokens, lm_head(h),
+  )
+
 class ModelTest(unittest.TestCase):
   @torch.inference_mode()
   def test_greedy_drafts_match_forward_train(self):
@@ -303,7 +319,7 @@ class ModelTest(unittest.TestCase):
       embed_tokens, lm_head, 0.0,
     )
     self.assertIsNone(probs)
-    logits, expected_conf = forward_train(
+    logits, expected_conf = _forward_train(
       drafter, prefix, starts, start_toks, torch.tensor(tokens),
       embed_tokens, lm_head,
     )
@@ -329,10 +345,10 @@ class ModelTest(unittest.TestCase):
     anchors = torch.tensor([4, 6])
     toks = torch.tensor([1, 2])
     tgt = torch.tensor([[3, 4, 5, 6], [7, 8, 9, 10]])
-    l1, c1 = forward_train(
+    l1, c1 = _forward_train(
       drafter, prefix, anchors, toks, tgt, embed_tokens, lm_head,
     )
-    l2, c2 = forward_train(
+    l2, c2 = _forward_train(
       drafter, perturbed, anchors, toks, tgt, embed_tokens, lm_head,
     )
     torch.testing.assert_close(l1[0], l2[0], rtol=1e-5, atol=1e-5)
@@ -370,7 +386,7 @@ class ModelTest(unittest.TestCase):
     before = torch.nn.functional.binary_cross_entropy(
       logits.sigmoid().cumprod(dim=1), surv,
     )
-    temps = fit_sts_temperatures(logits, accepts, steps=150, lr=0.1)
+    temps = fit_sts_temperatures(logits, accepts)
     after = torch.nn.functional.binary_cross_entropy(
       (logits / temps).sigmoid().cumprod(dim=1).clamp(1e-6, 1 - 1e-6), surv,
     )
@@ -378,21 +394,40 @@ class ModelTest(unittest.TestCase):
     self.assertLess(after.item(), before.item())
 
 class TrainTest(unittest.TestCase):
-  def test_distillation_gradients_reach_all_draft_parameters(self):
-    torch.manual_seed(12)
+  def _target(self):
     target = Qwen(Params(
-      runtime=Runtime(device="cpu"), model=model_cfg(),
+      runtime=Runtime(device="cpu", dtype=torch.float32), model=model_cfg(),
       spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )).eval()
     target.requires_grad_(False)
+    heads = FrozenHeads(
+      target.model.embed_tokens, target.model.norm, target.lm_head,
+    )
+    return target, heads
+
+  def test_distillation_gradients_reach_all_draft_parameters(self):
+    torch.manual_seed(12)
+    target, heads = self._target()
     drafter = MixDraft(draft_params())
     row = {
-      "prompt_ids": [1, 2], "cot_ids": [3, 4], "output_ids": list(range(5, 14)),
+      "prompt_ids": [1, 2, 10, 11, 12, 13, 14, 20, 10, 11, 12, 13, 14, 21],
+      "cot_ids":    [3, 4],
+      "output_ids": [10, 11, 12, 13, 14, 21, 22, 23, 24, 25, 26],
     }
-    example = training_example(row, drafter.params.dspark.normal_size)
-    loss = train_loss(target, drafter, example, random.Random(43), 2)
-    self.assertTrue(loss.isfinite().item())
-    loss.backward()
+    mark_interval([row])
+    tokens, anchors, segs = training_example(row, drafter.normal_size)
+    with torch.no_grad():
+      _, selected = prefill_hidden(target, torch.tensor(tokens[:-1]))
+    item = {
+      "tokens": tokens, "anchors": anchors, "copy_segs": segs,
+      "selected": selected,
+    }
+    result = backward_dual_loss(
+      drafter, heads, [item], random.Random(43), stride=1, offset=0,
+      chunk_anchors=2, chunk_prefix_tokens=8,
+    )
+    self.assertGreater(result["num_branches"], 0)
+    self.assertTrue(math.isfinite(result["total"]))
     for name, param in drafter.named_parameters():
       with self.subTest(param=name):
         self.assertTrue(param.grad.isfinite().all().item())
@@ -402,22 +437,137 @@ class TrainTest(unittest.TestCase):
   def test_weighted_loss_and_detached_confidence_label(self):
     params = draft_params(tv_weight=0)
     logits = torch.tensor([[[1.0, 0.0], [1.0, 0.0]]], requires_grad=True)
-    labels = torch.tensor([[0, 0]])
     conf = torch.full((1, 2), 0.8, requires_grad=True)
     teacher = torch.zeros_like(logits, requires_grad=True)
-    baseline = dspark_loss(logits, conf, teacher, labels, params)
+    baseline = dspark_loss(logits, conf, teacher, params)
     grad, conf_grad, teacher_grad = torch.autograd.grad(
       baseline, (logits, conf, teacher), allow_unused=True,
     )
     self.assertTrue(conf_grad.isfinite().all().item())
     self.assertTrue((conf_grad != 0).all().item())
     self.assertIsNone(teacher_grad)
-    params.dspark.conf_weight = 0
-    ce = dspark_loss(logits, conf, teacher, labels, params)
+    q = teacher.softmax(dim=-1)
+    ce_step = -(q * logits.log_softmax(dim=-1)).sum(-1)
+    w = (-torch.arange(2).float() / params.dspark.loss_decay_gamma).exp()
+    ce = (ce_step * (w / w.sum())).sum(1).mean()
     ce_grad, = torch.autograd.grad(ce, (logits,))
     torch.testing.assert_close(ce_grad, grad, atol=0, rtol=0)
     decay = torch.tensor(-1 / params.dspark.loss_decay_gamma).exp()
     torch.testing.assert_close(ce_grad[:, 1], ce_grad[:, 0] * decay)
+
+  def test_strided_anchors_and_chunked_backward_exact(self):
+    pool = list(range(10, 27))
+    covered = [a for off in range(4) for a in strided_anchors(pool, 4, off)]
+    self.assertEqual(sorted(covered), pool)
+    self.assertEqual(strided_anchors([5, 6], 4, 3), [5])
+
+    torch.manual_seed(21)
+    params = draft_params()
+    target, heads = self._target()
+    row = {
+      "prompt_ids": [
+        1, 2,
+        10, 11, 12, 13, 14, 30,
+        10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 31,
+      ],
+      "cot_ids": [3, 4],
+      "output_ids": [
+        10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 32,
+        10, 11, 12, 13, 14, 15, 16, 33, 34, 35,
+      ],
+    }
+    mark_interval([row])
+    tokens, anchors, copy_segs = training_example(
+      row, params.dspark.normal_size,
+    )
+    min_c = params.spec.min_copy
+    b_s, b_l, b_w = branch_prefix_spans(
+      tokens, copy_segs, min_c, params.dspark.mix_size, random.Random(1120),
+    )
+    self.assertGreaterEqual(len(b_s), 2)
+    for st, ln, wt in zip(b_s, b_l, b_w):
+      r = st + ln
+      self.assertGreaterEqual(ln, min_c)
+      self.assertLessEqual(ln, params.dspark.mix_size)
+      self.assertNotEqual(wt, tokens[r])
+      # Must lie inside a DP copy interval [seg_start, seg_end].
+      self.assertTrue(any(
+        start <= st and r <= start + (right - left)
+        for start, left, right, _ in copy_segs
+      ))
+
+    ids = torch.tensor(tokens[:-1], dtype=torch.long)
+    with torch.no_grad():
+      _, sel = prefill_hidden(target, ids)
+
+    d_full  = MixDraft(params)
+    d_chunk = MixDraft(params)
+    d_chunk.load_state_dict(d_full.state_dict())
+
+    short_item = {
+      "selected":  sel,
+      "tokens":    tokens,
+      "anchors":   anchors[:8],
+      "copy_segs": [],
+    }
+    full_item = {
+      "selected":  sel,
+      "tokens":    tokens,
+      "anchors":   anchors,
+      "copy_segs": copy_segs,
+    }
+    batch = [short_item, full_item]
+
+    res_full = backward_dual_loss(
+      d_full, heads, batch, random.Random(1120), stride=4, offset=1,
+      chunk_anchors=64, chunk_prefix_tokens=512,
+    )
+    res_chunk = backward_dual_loss(
+      d_chunk, heads, batch, random.Random(1120), stride=4, offset=1,
+      chunk_anchors=2, chunk_prefix_tokens=8,
+    )
+    self.assertEqual(res_full["num_anchors"], res_chunk["num_anchors"])
+    self.assertEqual(res_full["num_prefix"], res_chunk["num_prefix"])
+    self.assertEqual(res_full["num_branches"], res_chunk["num_branches"])
+    self.assertAlmostEqual(res_full["total"], res_chunk["total"], places=4)
+    for (n1, p1), (_, p2) in zip(
+      d_full.named_parameters(), d_chunk.named_parameters(),
+    ):
+      with self.subTest(param=n1):
+        torch.testing.assert_close(p1.grad, p2.grad, rtol=1e-4, atol=1e-5)
+
+    # Batch token-mean check: unequal-length Mode A items weight by token count.
+    long_no_copy = {**full_item, "copy_segs": []}
+    d_s, d_l, d_both = MixDraft(params), MixDraft(params), MixDraft(params)
+    d_s.load_state_dict(d_full.state_dict())
+    d_l.load_state_dict(d_full.state_dict())
+    d_both.load_state_dict(d_full.state_dict())
+    r_s = backward_dual_loss(
+      d_s, heads, [short_item], random.Random(1120), stride=4, offset=1,
+      chunk_anchors=64, chunk_prefix_tokens=512,
+    )
+    r_l = backward_dual_loss(
+      d_l, heads, [long_no_copy], random.Random(1120), stride=4, offset=1,
+      chunk_anchors=64, chunk_prefix_tokens=512,
+    )
+    r_b = backward_dual_loss(
+      d_both, heads, [short_item, long_no_copy], random.Random(1120),
+      stride=4, offset=1, chunk_anchors=64, chunk_prefix_tokens=512,
+    )
+    na_s, na_l = r_s["num_anchors"], r_l["num_anchors"]
+    self.assertLess(na_s, na_l)
+    ws, wl = na_s / (na_s + na_l), na_l / (na_s + na_l)
+    self.assertAlmostEqual(
+      r_b["total"], ws * r_s["total"] + wl * r_l["total"], places=4,
+    )
+    for (n1, pb), (_, ps), (_, pl) in zip(
+      d_both.named_parameters(), d_s.named_parameters(), d_l.named_parameters(),
+    ):
+      if pb.grad is not None:
+        with self.subTest(token_mean_param=n1):
+          torch.testing.assert_close(
+            pb.grad, ws * ps.grad + wl * pl.grad, rtol=1e-4, atol=1e-5,
+          )
 
 if __name__ == "__main__":
   torch.set_num_threads(1)

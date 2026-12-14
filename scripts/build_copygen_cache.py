@@ -21,7 +21,7 @@ from scripts.build_cache import (
   DATASET_DIR, DOMAINS, load_split_rows, model_cache_key,
 )
 from train.utils.common import CACHE_DIR, load_backbone, prefill_hidden
-from train.utils.features import token_ids
+from train.utils.data import token_ids
 
 SAVE_WORKERS  = 2
 MAX_IN_FLIGHT = 4
@@ -104,7 +104,7 @@ def build_copygen_cache(rows, model, cache_dir, subdir, clean_dirs=()):
 
   if missing:
     cg_root.mkdir(parents=True, exist_ok=True)
-    backbone      = load_backbone(model)
+    backbone      = load_backbone(model, device="cuda")
     t0, done_toks = time.perf_counter(), 0
     with (
       TemporaryDirectory(dir=cache_dir) as staging,

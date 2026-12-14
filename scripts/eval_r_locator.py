@@ -13,8 +13,8 @@ from evo_infer.params import Model, Params
 from evo_infer.r_locator import RLocator
 from scripts.build_cache import DATASET_DIR, build_cache, load_split_rows
 from scripts.finetune_r_locator_v1 import _print_delta
-from scripts.train_r_locator import _print_eval, _save_report, eval_split
-from train.utils.common import CACHE_DIR
+from scripts.train_r_locator import _print_eval, eval_split
+from train.utils.common import CACHE_DIR, save_report
 
 def _resolve_threshold(args, params):
   if args.threshold is not None:
@@ -86,7 +86,7 @@ def main():
     },
     args.split: res,
   }
-  _save_report(args.output, report)
+  save_report(args.output, report)
   print(f"saved {args.output}", flush=True)
 
 if __name__ == "__main__":

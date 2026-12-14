@@ -1,19 +1,30 @@
-from itertools import islice
+from contextlib import nullcontext
 import json
 from pathlib import Path
 
 import torch
 
-ROOT        = Path(__file__).resolve().parents[2]
-CACHE_DIR   = ROOT / "cache"
-DATASET_DIR = ROOT / "dataset/copygen"
-SEED        = 1120
+ROOT       = Path(__file__).resolve().parents[2]
+CACHE_DIR  = ROOT / "cache"
+SEED       = 1120
+GRAD_CLIP  = 1.0
+THRESHOLDS = (
+  0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98,
+)
 
-def load_jsonl(path, limit=None):
+def model_device(model):
+  return next(model.parameters()).device
+
+def gpu_autocast(device):
+  if device.type == "cuda":
+    return torch.autocast("cuda", dtype=torch.bfloat16)
+  return nullcontext()
+
+def load_jsonl(path):
   with path.open(encoding="utf-8") as stream:
-    return list(islice(map(json.loads, stream), limit))
+    return list(map(json.loads, stream))
 
-def load_backbone(path, device="cuda"):
+def load_backbone(path, device):
   from evo_infer.model.qwen import load_qwen
   from evo_infer.params import Params, Runtime, Scheduler
 
@@ -47,3 +58,9 @@ def save_checkpoint(model, path):
   torch.save(model.state_dict(), tmp)
   tmp.replace(path)
   print(f"saved {path}", flush=True)
+
+def save_report(path, report):
+  path.parent.mkdir(parents=True, exist_ok=True)
+  tmp = path.with_suffix(".json.tmp")
+  tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+  tmp.replace(path)

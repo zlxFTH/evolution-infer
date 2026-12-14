@@ -20,7 +20,7 @@ from evo_infer.params import (
   Scheduler, Spec,
 )
 from evo_infer.r_locator import RLocator
-from train.copygen import copygen_labels
+from train.copygen.train import copygen_labels
 
 def model_cfg():
   return Model(

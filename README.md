@@ -25,11 +25,20 @@ evo_infer/
   model/             Qwen 主干模型
   ops/               attention / GDN / RoPE 等算子
 train/
-  utils/             特征缓存、anchor 采样与训练公共流程
-  l_locator/         左 locator 训练与评估入口
-  r_locator/         右 locator 训练与评估入口
-  copygen.py         CopyGen 训练入口
-  dspark.py          DSpark 训练入口
+  utils/
+    data.py          多轮对话、助手回复区间、DP 复制标注与定位器采样
+    features.py      特征提取、读取与预取
+    locator.py       定位器数据集、编码与分块反传
+    common.py        公共配置、主模型加载与训练结果保存
+  l_locator/         左定位器采样、损失反传与阈值评估
+  r_locator/         右定位器采样、损失反传与阈值评估
+  copygen/           CopyGen 标签、损失与评估
+  dspark/
+    data.py          锚点、分歧前缀与分块
+    forward.py       冻结层加载与两种模式的前向
+    loss.py          蒸馏、验证头损失与温度标定
+    train.py         整批按 token 加权、分块反传
+scripts/             构建缓存、训练、微调与评估的命令行入口
 ```
 
 ### 推理
@@ -63,13 +72,16 @@ llm = LLM("model/qwen", params)
 
 ### 训练与评估入口
 
-在仓库根目录运行，使用 `--help` 查看参数：
+激活虚拟环境后，在仓库根目录用 `--help` 查看参数。
+左定位器的评估随训练执行，右定位器也支持单独评估。
 
 ```sh
-PYTHONPATH=. .venv/bin/python -m train.copygen --help
-PYTHONPATH=. .venv/bin/python -m train.dspark --help
-PYTHONPATH=. .venv/bin/python -m train.l_locator.train --help
-PYTHONPATH=. .venv/bin/python -m train.l_locator.eval --help
-PYTHONPATH=. .venv/bin/python -m train.r_locator.train --help
-PYTHONPATH=. .venv/bin/python -m train.r_locator.eval --help
+python -m scripts.build_cache --help
+python -m scripts.train_copygen --help
+python -m scripts.train_l_locator --help
+python -m scripts.train_r_locator --help
+python -m scripts.finetune_r_locator_v1 --help
+python -m scripts.finetune_r_locator_v2 --help
+python -m scripts.eval_r_locator --help
+python -m scripts.train_dspark --help
 ```

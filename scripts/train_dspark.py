@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader
 
 from evo_infer import dspark
 from evo_infer.mix import MixDraft
@@ -21,44 +21,23 @@ from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
   load_split_rows, model_cache_key,
 )
-from train.dspark import (
-  blocks_hidden, dspark_loss, dual_loss_from_hidden, fit_sts_temperatures,
-  load_frozen_heads, markov_features, prefix_distill_loss, prefix_hidden,
-  sample_ctx_neg, sample_prefix_spans, training_example, verify_head_loss,
+from train.dspark.data import (
+  DSparkDataset, block_positions, branch_prefix_spans, chunk_prefix_spans,
+  prefix_positions, strided_anchors, training_example,
 )
-from train.utils.common import CACHE_DIR, SEED, save_checkpoint
-from train.utils.features import (
-  HiddenExtractor, gpu_autocast, load_hidden, prefetch_items,
+from train.dspark.forward import (
+  blocks_hidden, load_frozen_heads, prefix_hidden, score_blocks, verify_pair,
 )
-from train.utils.runner import GRAD_CLIP
-
-class DSparkDataset(Dataset):
-  def __init__(self, items, normal_size):
-    self.items       = items
-    self.normal_size = normal_size
-
-  def __len__(self):
-    return len(self.items)
-
-  def __getitem__(self, idx):
-    row, path = self.items[idx]
-    ex = training_example(row, self.normal_size)
-    if ex is None:
-      return None
-    tokens, anchors, spans = ex
-    selected = load_hidden(path, mmap=False)
-    return {
-      "tokens":   tokens,
-      "anchors":  anchors,
-      "spans":    spans,
-      "selected": selected,
-    }
-
-def _save_report(path, report):
-  path.parent.mkdir(parents=True, exist_ok=True)
-  tmp = path.with_suffix(".json.tmp")
-  tmp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-  tmp.replace(path)
+from train.dspark.loss import (
+  dspark_loss, fit_sts_temperatures, mean_losses, prefix_distill_loss,
+  verify_head_loss,
+)
+from train.dspark.train import backward_dual_loss
+from train.utils.common import (
+  CACHE_DIR, GRAD_CLIP, SEED, gpu_autocast, model_device, save_checkpoint,
+  save_report,
+)
+from train.utils.features import HiddenExtractor, load_hidden, prefetch_items
 
 def _to_bf16_eval(drafter):
   bf16 = MixDraft(drafter.params).cuda().bfloat16().eval()
@@ -66,27 +45,30 @@ def _to_bf16_eval(drafter):
   return bf16
 
 def _summarize_eval(c, normal_size):
-  num_a = max(1, int(c["num_anchors"]))
-  num_p = max(1, int(c["num_prefix"]))
-  num_r = max(1, int(c["num_rows"]))
-  acc  = [round(c[f"acc_{k}"] / num_a, 4) for k in range(normal_size)]
-  surv = [round(c[f"surv_{k}"] / num_a, 4) for k in range(normal_size)]
+  num_a   = max(1, int(c["num_anchors"]))
+  num_p   = int(c["num_prefix"])
+  num_b   = int(c["num_branches"])
+  total, block, prefix, verify = mean_losses(
+    c["block_loss_sum"], c["prefix_loss_sum"], c["pos_bce_sum"],
+    c["neg_bce_sum"], num_a * normal_size, num_p, num_b,
+  )
+  acc     = [round(c[f"acc_{k}"] / num_a, 4) for k in range(normal_size)]
+  surv    = [round(c[f"surv_{k}"] / num_a, 4) for k in range(normal_size)]
   return {
     "rows":         int(c["num_rows"]),
     "anchors":      int(c["num_anchors"]),
-    "loss":         round(c["total_loss"] / num_r, 6),
-    "block_loss":   round(c["block_loss"] / num_r, 6),
-    "prefix_loss":  round(c["prefix_loss"] / num_r, 6),
-    "verify_loss":  round(c["verify_loss"] / num_r, 6),
+    "loss":         round(total, 6),
+    "block_loss":   round(block, 6),
+    "prefix_loss":  round(prefix, 6),
+    "verify_loss":  round(verify, 6),
     "mat":          round(1.0 + c["full_accept"] / num_a, 4),
     "sched_mat":    round(c["sched_emit"] / num_a, 4),
     "sched_spd":    round(c["sched_emit"] / max(1e-9, c["sched_cost"]), 4),
     "acc_by_step":  acc,
     "surv_by_step": surv,
-    "prefix_acc1":  round(c["prefix_hit"] / num_p, 4),
-    "verify_tpr":   round(c["v_tp"] / num_p, 4),
-    "verify_fpr2":  round(c["v_fp_rk2"] / num_p, 4),
-    "verify_fpr_c": round(c["v_fp_ctx"] / num_p, 4),
+    "prefix_acc1":  round(c["prefix_hit"] / max(1, num_p), 4),
+    "verify_tpr":   round(c["v_tp"] / max(1, num_p), 4),
+    "verify_fpr":   round(c["v_fp"] / max(1, num_b), 4),
   }
 
 def _format_eval_row(name, s):
@@ -95,13 +77,12 @@ def _format_eval_row(name, s):
     f"pre={s['prefix_loss']:.4f} ver={s['verify_loss']:.4f}) "
     f"mat={s['mat']:.2f} spd={s['sched_spd']:.2f}x "
     f"acc1={s['acc_by_step'][0]:.3f} pre1={s['prefix_acc1']:.3f} "
-    f"vTPR={s['verify_tpr']:.3f} vFPR2={s['verify_fpr2']:.3f} "
-    f"vFPRc={s['verify_fpr_c']:.3f}"
+    f"vTPR={s['verify_tpr']:.3f} vFPR={s['verify_fpr']:.3f}"
   )
 
 @torch.no_grad()
 def _measure_bf16_latency(drafter, heads):
-  dev  = next(drafter.parameters()).device
+  dev  = model_device(drafter)
   cfg  = drafter.params.dspark
   ctx  = 2048
   bs   = drafter.params.cache.block_size
@@ -140,17 +121,18 @@ def _measure_bf16_latency(drafter, heads):
 
 @torch.no_grad()
 def eval_split(
-  drafter, heads, items, num_anchors, num_prefixes,
+  drafter, heads, items, stride, chunk_anchors, chunk_prefix_tokens,
   collect_sts=False, measure_latency=False,
 ):
   drafter.eval()
-  params = drafter.params
-  s      = params.spec
-  d      = params.dspark
-  k      = d.normal_size
-  dev    = next(drafter.parameters()).device
-  sched  = dspark.Scheduler(params)
-  rng    = random.Random(SEED)
+  params   = drafter.params
+  s        = params.spec
+  d        = params.dspark
+  k        = d.normal_size
+  max_seqs = params.scheduler.max_seqs
+  dev      = model_device(drafter)
+  sched    = dspark.Scheduler(params)
+  rng      = random.Random(SEED)
 
   by_dom, overall = defaultdict(Counter), Counter()
   sts_logits, sts_acc = [], []
@@ -159,137 +141,132 @@ def eval_split(
     ex = training_example(row, k)
     if ex is None:
       continue
-    tokens, anchors_pool, spans = ex
+    tokens, anchors_pool, copy_segs = ex
     selected = load_hidden(source, tokens[:-1])
     dom      = DISPLAY_NAMES[row["_domain"]]
 
-    picked_a = rng.sample(anchors_pool, min(num_anchors, len(anchors_pool)))
-    p_starts, p_lens = sample_prefix_spans(
-      spans, d.mix_size, num_prefixes, rng,
+    picked_a = strided_anchors(anchors_pool, stride, 0)
+    p_starts, p_lens, p_wrongs = branch_prefix_spans(
+      tokens, copy_segs, s.min_copy, d.mix_size, rng,
     )
+    total_a  = len(picked_a)
     max_a    = max(picked_a) + k
-    max_p    = max((s + l for s, l in zip(p_starts, p_lens)), default=0)
+    max_p    = max((st + ln for st, ln in zip(p_starts, p_lens)), default=0)
     need_len = max(max_a, max_p)
     sel_dev  = tuple(h[:need_len].to(dev, non_blocking=True) for h in selected)
     ids      = torch.tensor(tokens[:need_len + 1], dtype=torch.long, device=dev)
 
-    anchors = torch.tensor(picked_a, dtype=torch.long, device=dev)
-    steps   = anchors[:, None] + torch.arange(k, device=dev)
-    a_toks  = ids[anchors]
-    t_toks  = ids[steps + 1]
-
     with gpu_autocast(dev):
-      t_logits_a = heads.target_logits(sel_dev[-1][steps])
-      t_arg_a    = t_logits_a.argmax(dim=-1)
-      ctx_pos    = torch.arange(need_len, device=dev)
-      ctx_kvs    = drafter.encode(sel_dev, ctx_pos)
+      ctx_pos = torch.arange(need_len, device=dev)
+      ctx_kvs = drafter.encode(sel_dev, ctx_pos)
 
-      # Mode A: teacher-forced loss + greedy rollout acceptance.
-      h_blk = blocks_hidden(
-        drafter, ctx_kvs, anchors, a_toks, heads.embed_tokens,
-      )
-      base_logits = heads.lm_head(h_blk)
-      prev_tf  = torch.cat((a_toks[:, None], t_toks[:, :-1]), dim=1)
-      m_tf     = markov_features(
-        drafter.markov, h_blk, heads.embed_tokens(prev_tf),
-      )
-      d_logits = base_logits + drafter.markov.w2(m_tf)
-      conf_tf  = drafter.conf_head.logits(h_blk, m_tf).sigmoid()
-      picks, m_roll, _ = drafter.rollout(
-        h_blk, base_logits, a_toks, heads.embed_tokens, 0.0,
-      )
-      c_logits = drafter.conf_head.logits(h_blk, m_roll)
-      c_probs  = drafter.conf_head(h_blk, m_roll)
-      acc_mat  = (picks == t_arg_a).float()
-      surv_mat = acc_mat.cumprod(dim=1)
+      # Mode A: chunked strided teacher-forced loss + greedy rollout acceptance.
+      blk_loss_sum = full_acc = sched_emit = sched_cost = 0.0
+      acc_sum      = [0.0] * k
+      surv_sum     = [0.0] * k
+      for i in range(0, total_a, chunk_anchors):
+        chunk_a     = picked_a[i : i + chunk_anchors]
+        anchors, steps = block_positions(chunk_a, k, dev)
+        a_toks      = ids[anchors]
+        t_toks      = ids[steps + 1]
+        t_logits_a  = heads.target_logits(sel_dev[-1][steps])
+        t_arg_a     = t_logits_a.argmax(dim=-1)
+        h_blk       = blocks_hidden(
+          drafter, ctx_kvs, anchors, a_toks, heads.embed_tokens,
+        )
+        base_logits = heads.lm_head(h_blk)
+        d_logits, conf_tf = score_blocks(
+          drafter, h_blk, a_toks, t_toks, heads.embed_tokens, base_logits,
+        )
+        with torch.autocast(dev.type, enabled=False):
+          loss_c = float(
+            dspark_loss(d_logits, conf_tf, t_logits_a, params).item(),
+          )
+        blk_loss_sum += loss_c * len(chunk_a) * k
 
-      if collect_sts:
-        sts_logits.append(c_logits.cpu())
-        sts_acc.append(acc_mat.cpu())
+        picks, m_roll, _ = drafter.rollout(
+          h_blk, base_logits, a_toks, heads.embed_tokens, 0.0,
+        )
+        c_probs  = drafter.conf_head(h_blk, m_roll)
+        acc_mat  = (picks == t_arg_a).float()
+        surv_mat = acc_mat.cumprod(dim=1)
+        full_acc += float(surv_mat.sum().item())
+        for j in range(k):
+          acc_sum[j]  += float(acc_mat[:, j].sum().item())
+          surv_sum[j] += float(surv_mat[:, j].sum().item())
 
-      # Batch GDN-aware schedule speedup across the sampled anchors.
-      num_a      = len(picked_a)
-      draft_lens = sched.schedule(c_probs, [k] * num_a)
-      sched_emit = float(num_a)
-      num_failed = 0
-      for r, draft_len in enumerate(draft_lens):
-        if draft_len > 0:
-          got = float(surv_mat[r, :draft_len].sum().item())
-          sched_emit += got
-          if got < draft_len:
-            num_failed += 1
-      step_cost  = (
-        1.0 + s.verify_cost * sum(draft_lens) + s.undo_cost * num_failed
-      )
-      sched_cost = num_a * step_cost
+        if collect_sts:
+          sts_logits.append(drafter.conf_head.logits(h_blk, m_roll).cpu())
+          sts_acc.append(acc_mat.cpu())
 
-      # Mode B: known-prefix causal + VerifyHead metrics.
-      if p_starts:
-        p_pos = torch.cat([
-          torch.arange(s, s + l, dtype=torch.long, device=dev)
-          for s, l in zip(p_starts, p_lens)
-        ])
+        # Batch GDN-aware schedule speedup in realistic max_seqs-sized batches.
+        for b0 in range(0, len(chunk_a), max_seqs):
+          sub_p = c_probs[b0 : b0 + max_seqs]
+          sub_s = surv_mat[b0 : b0 + max_seqs]
+          bs    = sub_p.size(0)
+          d_lens     = sched.schedule(sub_p, [k] * bs)
+          num_failed = 0
+          sched_emit += float(bs)
+          for r, dl in enumerate(d_lens):
+            if dl > 0:
+              got = float(sub_s[r, :dl].sum().item())
+              sched_emit += got
+              if got < dl:
+                num_failed += 1
+          step_cost   = (
+            1.0 + s.verify_cost * sum(d_lens) + s.undo_cost * num_failed
+          )
+          sched_cost += bs * step_cost
+
+      # Mode B: known-prefix causal + real-branch VerifyHead metrics.
+      num_p = sum(p_lens)
+      num_b = len(p_starts)
+      pre_loss_sum = pos_bce_sum = neg_bce_sum = p_hit = v_tp = v_fp = 0.0
+      for cs, cl, cw in chunk_prefix_spans(
+        p_starts, p_lens, p_wrongs, chunk_prefix_tokens,
+      ):
+        c_tok = sum(cl)
+        c_n   = len(cs)
+        p_pos, div_idx, wrong_t = prefix_positions(cs, cl, cw, dev)
         p_in       = ids[p_pos]
         p_tgt      = ids[p_pos + 1]
         t_logits_p = heads.target_logits(sel_dev[-1][p_pos])
         h_pref     = prefix_hidden(
-          drafter, ctx_kvs, p_starts, p_in, p_lens, heads.embed_tokens,
+          drafter, ctx_kvs, cs, p_in, cl, heads.embed_tokens,
         )
-        p_logits = heads.lm_head(h_pref)
-        loss_pre = float(
-          prefix_distill_loss(p_logits, t_logits_p, p_tgt, params).item(),
+        p_logits   = heads.lm_head(h_pref)
+        l_pre_c    = float(
+          prefix_distill_loss(p_logits, t_logits_p, params).item(),
         )
-        loss_ver = float(
-          verify_head_loss(
-            drafter, h_pref, t_logits_p, p_in, tokens[:need_len + 1],
-            heads, rng,
-          ).item(),
+        pos_z, neg_z = verify_pair(
+          drafter, heads, h_pref, p_tgt, div_idx, wrong_t,
         )
-        top2    = t_logits_p.topk(2, dim=-1).indices
-        pos_tok = top2[:, 0]
-        rk2_tok = top2[:, 1]
-        num_p   = pos_tok.numel()
-        p_hit   = float((p_logits.argmax(dim=-1) == pos_tok).sum().item())
-        neg_ctx = sample_ctx_neg(
-          p_in, pos_tok, tokens[:need_len + 1], params.model.vocab_size, rng,
-        )
-        v_tp  = float((drafter.verify_logits(
-          h_pref, pos_tok, heads.embed_tokens, heads.lm_head,
-        ) > 0.0).sum().item())
-        v_fp2 = float((drafter.verify_logits(
-          h_pref, rk2_tok, heads.embed_tokens, heads.lm_head,
-        ) > 0.0).sum().item())
-        v_fpc = float((drafter.verify_logits(
-          h_pref, neg_ctx, heads.embed_tokens, heads.lm_head,
-        ) > 0.0).sum().item())
-      else:
-        loss_pre = loss_ver = p_hit = v_tp = v_fp2 = v_fpc = 0.0
-        num_p = 0
+        bp_c, bn_c = verify_head_loss(pos_z, neg_z)
+        pre_loss_sum += l_pre_c * c_tok
+        pos_bce_sum  += float(bp_c.item()) * c_tok
+        neg_bce_sum  += float(bn_c.item()) * c_n
+        p_hit        += float((p_logits.argmax(dim=-1) == p_tgt).sum().item())
+        v_tp         += (pos_z > 0.0).sum().item()
+        v_fp         += (neg_z > 0.0).sum().item()
 
-    loss_blk = float(
-      dspark_loss(d_logits, conf_tf, t_logits_a, t_toks, params).item(),
-    )
-    tot_loss = (
-      loss_blk + d.prefix_weight * loss_pre + d.verify_weight * loss_ver
-    )
     for c in (by_dom[dom], overall):
-      c["num_rows"]    += 1
-      c["num_anchors"] += len(picked_a)
-      c["num_prefix"]  += num_p
-      c["total_loss"]  += tot_loss
-      c["block_loss"]  += loss_blk
-      c["prefix_loss"] += loss_pre
-      c["verify_loss"] += loss_ver
-      c["full_accept"] += float(surv_mat.sum().item())
-      c["sched_emit"]  += sched_emit
-      c["sched_cost"]  += sched_cost
-      c["prefix_hit"]  += p_hit
-      c["v_tp"]        += v_tp
-      c["v_fp_rk2"]    += v_fp2
-      c["v_fp_ctx"]    += v_fpc
+      c["num_rows"]        += 1
+      c["num_anchors"]     += total_a
+      c["num_prefix"]      += num_p
+      c["num_branches"]    += num_b
+      c["block_loss_sum"]  += blk_loss_sum
+      c["prefix_loss_sum"] += pre_loss_sum
+      c["pos_bce_sum"]     += pos_bce_sum
+      c["neg_bce_sum"]     += neg_bce_sum
+      c["full_accept"]     += full_acc
+      c["sched_emit"]      += sched_emit
+      c["sched_cost"]      += sched_cost
+      c["prefix_hit"]      += p_hit
+      c["v_tp"]            += v_tp
+      c["v_fp"]            += v_fp
       for j in range(k):
-        c[f"acc_{j}"]  += float(acc_mat[:, j].sum().item())
-        c[f"surv_{j}"] += float(surv_mat[:, j].sum().item())
+        c[f"acc_{j}"]  += acc_sum[j]
+        c[f"surv_{j}"] += surv_sum[j]
 
   dom_sum = {}
   for dom in DOMAINS:
@@ -318,13 +295,15 @@ def main():
   p.add_argument("--epochs", type=int, default=6)
   p.add_argument("--patience", type=int, default=2)
   p.add_argument("--grad-accum", type=int, default=8)
-  p.add_argument("--anchors", type=int, default=16)
-  p.add_argument("--prefixes", type=int, default=4)
+  p.add_argument("--stride", type=int, default=4)
+  p.add_argument("--chunk-anchors", type=int, default=128)
+  p.add_argument("--chunk-prefix-tokens", type=int, default=1024)
   p.add_argument("--workers", type=int, default=6)
   p.add_argument("--lr", type=float, default=1e-4)
   p.add_argument("--weight-decay", type=float, default=0.01)
   p.add_argument("--limit", type=int)
   p.add_argument("--skip-test", action="store_true")
+  p.add_argument("--resume", action="store_true")
   args = p.parse_args()
 
   torch.manual_seed(SEED)
@@ -352,7 +331,6 @@ def main():
   opt   = torch.optim.AdamW(
     drafter.parameters(), lr=args.lr, weight_decay=args.weight_decay,
   )
-  sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, total_steps)
 
   d = params.dspark
   report = {
@@ -370,68 +348,92 @@ def main():
       "epochs":        args.epochs,
       "patience":      args.patience,
       "grad_accum":    args.grad_accum,
-      "anchors":       args.anchors,
-      "prefixes":      args.prefixes,
-      "lr":            args.lr,
+      "stride":              args.stride,
+      "chunk_anchors":       args.chunk_anchors,
+      "chunk_prefix_tokens": args.chunk_prefix_tokens,
+      "lr":                  args.lr,
       "weight_decay":  args.weight_decay,
     },
     "train_steps": [],
     "val_epochs":  [],
   }
-  _save_report(args.report, report)
+  start_ep, step, stale, best, best_ep, t_offset = 0, 0, 0, math.inf, 0, 0.0
+  if args.resume:
+    prev     = json.loads(args.report.read_text(encoding="utf-8"))
+    start_ep = len(prev["val_epochs"])
+    assert start_ep > 0 and prev["best_epoch"] == start_ep
+    drafter.load_state_dict(
+      torch.load(args.output, map_location="cpu", weights_only=True),
+    )
+    report["train_steps"] = [
+      s for s in prev["train_steps"] if s["epoch"] <= start_ep
+    ]
+    report["val_epochs"]    = prev["val_epochs"]
+    report["best_epoch"]    = best_ep = prev["best_epoch"]
+    report["best_val_loss"] = best    = prev["best_val_loss"]
+    step     = report["train_steps"][-1]["step"]
+    t_offset = report["train_steps"][-1]["elapsed_s"]
+    for pg in opt.param_groups:
+      pg["initial_lr"] = args.lr
+  def lr_factor(s):
+    return 0.5 * (1.0 + math.cos(math.pi * min(s, total_steps) / total_steps))
+
+  sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor, last_epoch=step - 1)
+  save_report(args.report, report)
   print(
     f"[init] DSpark params={num_params / 1e6:.2f}M steps={total_steps} "
     f"train={len(train0)}+{len(train1)} valid={len(val_rows)} "
-    f"test={len(tst_rows)}",
+    f"test={len(tst_rows)} start_ep={start_ep} step={step}",
     flush=True,
   )
 
-  step, stale, best, best_ep = 0, 0, math.inf, 0
   t_start = time.perf_counter()
 
-  def flush(batch, epoch, shard_id, rng):
+  def flush(batch, epoch, shard_id, offset, rng):
     nonlocal step
     items = [it for it in batch if it is not None]
     if not items:
       return
     opt.zero_grad(set_to_none=True)
-    sums = Counter()
-    for it in items:
-      losses = dual_loss_from_hidden(
-        drafter, heads, it["selected"], it["tokens"], it["anchors"],
-        it["spans"], rng, args.anchors, args.prefixes,
-      )
-      (losses["total"] / len(items)).backward()
-      for k_name, val in losses.items():
-        sums[k_name] += float(val.item())
+    res = backward_dual_loss(
+      drafter, heads, items, rng, args.stride, offset,
+      args.chunk_anchors, args.chunk_prefix_tokens,
+    )
     torch.nn.utils.clip_grad_norm_(drafter.parameters(), GRAD_CLIP)
     lr = opt.param_groups[0]["lr"]
     opt.step()
     sched.step()
     step += 1
 
-    m_tot = sums["total"] / len(items)
-    m_blk = sums["block"] / len(items)
-    m_pre = sums["prefix"] / len(items)
-    m_ver = sums["verify"] / len(items)
-    elapsed = time.perf_counter() - t_start
+    m_tot = res["total"]
+    m_blk = res["block"]
+    m_pre = res["prefix"]
+    m_ver = res["verify"]
+    n_anc = int(res["num_anchors"])
+    n_pre = int(res["num_prefix"])
+    elapsed = t_offset + (time.perf_counter() - t_start)
     report["train_steps"].append({
-      "step": step, "epoch": epoch + 1, "shard": shard_id,
-      "loss": round(m_tot, 6), "block": round(m_blk, 6),
-      "prefix": round(m_pre, 6), "verify": round(m_ver, 6),
-      "lr": lr, "elapsed_s": round(elapsed, 2),
+      "step": step, "epoch": epoch + 1, "shard": shard_id, "offset": offset,
+      "anchors": n_anc, "prefix_tokens": n_pre, "loss": round(m_tot, 6),
+      "block": round(m_blk, 6), "prefix": round(m_pre, 6),
+      "verify": round(m_ver, 6), "lr": lr, "elapsed_s": round(elapsed, 2),
     })
     if step == 1 or step % 10 == 0 or step == total_steps:
       print(
-        f"[ep {epoch + 1}/{args.epochs} s{shard_id}] "
-        f"step {step}/{total_steps} loss={m_tot:.4f} "
-        f"(blk={m_blk:.4f} pre={m_pre:.4f} ver={m_ver:.4f}) lr={lr:.2e}",
+        f"[ep {epoch + 1}/{args.epochs} s{shard_id} off={offset}] "
+        f"step {step}/{total_steps} anc={n_anc} pre={n_pre} "
+        f"loss={m_tot:.4f} (blk={m_blk:.4f} pre={m_pre:.4f} "
+        f"ver={m_ver:.4f}) lr={lr:.2e}",
         flush=True,
       )
 
-  for epoch in range(args.epochs):
-    ep_t0 = time.perf_counter()
-    order = (0, 1) if epoch % 2 == 0 else (1, 0)
+  ep_rng = random.Random(SEED)
+  for _ in range(start_ep):
+    ep_rng.randrange(args.stride)
+  for epoch in range(start_ep, args.epochs):
+    ep_t0  = time.perf_counter()
+    offset = ep_rng.randrange(args.stride)
+    order  = (0, 1) if epoch % 2 == 0 else (1, 0)
     for shard_id in order:
       shard_items, _ = build_cache(
         shards[shard_id], args.model, args.cache, f"train_shard{shard_id}",
@@ -448,13 +450,14 @@ def main():
       for item in loader:
         buf.append(item)
         if len(buf) == args.grad_accum:
-          flush(buf, epoch, shard_id, rng)
+          flush(buf, epoch, shard_id, offset, rng)
           buf.clear()
       if buf:
-        flush(buf, epoch, shard_id, rng)
+        flush(buf, epoch, shard_id, offset, rng)
 
     val_res  = eval_split(
-      _to_bf16_eval(drafter), heads, val_items, args.anchors, args.prefixes,
+      _to_bf16_eval(drafter), heads, val_items, args.stride,
+      args.chunk_anchors, args.chunk_prefix_tokens,
     )
     overall  = val_res["by_domain"]["Overall"]
     val_loss = overall["loss"]
@@ -476,7 +479,7 @@ def main():
 
     report["best_epoch"]    = best_ep
     report["best_val_loss"] = best
-    _save_report(args.report, report)
+    save_report(args.report, report)
 
     if stale >= args.patience:
       print(
@@ -492,7 +495,8 @@ def main():
 
   print("--- STS calibration on valid ---", flush=True)
   cal_res = eval_split(
-    bf16, heads, val_items, args.anchors, args.prefixes, collect_sts=True,
+    bf16, heads, val_items, args.stride, args.chunk_anchors,
+    args.chunk_prefix_tokens, collect_sts=True,
   )
   sts_logits, sts_acc = cal_res.pop("_sts")
   temps = fit_sts_temperatures(sts_logits.cuda(), sts_acc.cuda())
@@ -503,7 +507,8 @@ def main():
   print(f"sts_temps={report['sts_temps']}", flush=True)
 
   val_cal = eval_split(
-    bf16, heads, val_items, args.anchors, args.prefixes, measure_latency=True,
+    bf16, heads, val_items, args.stride, args.chunk_anchors,
+    args.chunk_prefix_tokens, measure_latency=True,
   )
   report["valid_calibrated"] = val_cal
   print("=== VALID (calibrated) ===", flush=True)
@@ -511,7 +516,7 @@ def main():
     print(_format_eval_row(name, s), flush=True)
   if "latency_ms" in val_cal:
     print(f"latency_ms={val_cal['latency_ms']}", flush=True)
-  _save_report(args.report, report)
+  save_report(args.report, report)
 
   if tst_rows:
     keep = (args.cache / model_cache_key(args.model) / ".keep").exists()
@@ -525,8 +530,8 @@ def main():
         clean_dirs=("train_shard0", "train_shard1"),
       )
     test_res = eval_split(
-      bf16, heads, test_items, args.anchors, args.prefixes,
-      measure_latency=True,
+      bf16, heads, test_items, args.stride, args.chunk_anchors,
+      args.chunk_prefix_tokens, measure_latency=True,
     )
     if extractor is not None:
       del extractor
@@ -535,7 +540,7 @@ def main():
     for name, s in test_res["by_domain"].items():
       print(_format_eval_row(name, s), flush=True)
     report["test"] = test_res
-    _save_report(args.report, report)
+    save_report(args.report, report)
 
   clean_cache_dirs(args.cache, args.model, ("train_shard0", "train_shard1"))
   print(f"done! report saved to {args.report}", flush=True)

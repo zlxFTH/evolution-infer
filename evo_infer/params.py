@@ -77,9 +77,6 @@ class DSpark:
   markov_rank     : int   = 128
   loss_decay_gamma: float = 4.0
   tv_weight       : float = 1.0
-  conf_weight     : float = 1.0
-  prefix_weight   : float = 0.5
-  verify_weight   : float = 1.0
 
 @dataclass
 class Mix:
