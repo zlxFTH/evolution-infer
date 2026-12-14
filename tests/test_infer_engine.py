@@ -10,9 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
+from evo_infer.cache.batch import Batch
 from evo_infer.cache.block_manager import BlockManager, auto_num_blocks
-from evo_infer.cache.cache import PagedCache, single_ctx
+from evo_infer.cache.cache import PagedCache
 from evo_infer.ops.attention.kv_store import store_kvcache
+from evo_infer.ops.gdn.chunk_gdn import CHUNK_SIZE, build_gdn_chunks
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence, SequenceStatus
 from evo_infer.model.qwen import Qwen
@@ -111,20 +113,69 @@ class InferEngineTest(unittest.TestCase):
     self.assertCountEqual(manager.free_block_ids, range(8))
     self.assertCountEqual(manager.free_gdn_ids, [0, 1])
 
+  def test_batch_packs_cached_prefix_and_traces_only_verification(self):
+    params = self.params(block_size=4)
+    seq = Sequence([2, 3, 5, 7, 11], 4, params)
+    seq.num_cached_tokens    = 3
+    seq.num_scheduled_tokens = 2
+    seq.gdn_id               = 1
+    seq.block_table          = [2, 0]
+    prefill = Batch.from_seqs(
+      [seq], params, is_prefill=True, need_selected=True,
+    )
+    self.assertEqual(prefill.input_ids.tolist(), [7, 11])
+    self.assertEqual(prefill.positions.tolist(), [3, 4])
+    self.assertEqual(prefill.kv_slots.tolist(), [11, 0])
+    self.assertEqual(prefill.q_lens, [2])
+    self.assertEqual(prefill.kv_lens, [5])
+    self.assertTrue(prefill.need_selected)
+    self.assertIsNone(prefill.gdn_trace)
+
+    verify = Batch.from_seqs(
+      [seq], params, is_prefill=False, need_selected=False,
+    )
+    self.assertEqual(verify.gdn_trace, [None] * params.model.num_layers)
+    self.assertFalse(verify.need_selected)
+    seq.num_cached_tokens    = 4
+    seq.num_scheduled_tokens = 1
+    decode = Batch.from_seqs(
+      [seq], params, is_prefill=False, need_selected=False,
+    )
+    self.assertIsNone(decode.gdn_trace)
+
+  def test_gdn_only_keeps_boundaries_without_attention(self):
+    batch = Batch.gdn_only([2, 3], [2, 0], torch.device("cpu"))
+    self.assertEqual(batch.q_offsets, [0, 2, 5])
+    self.assertEqual(batch.q_offsets_t.tolist(), batch.q_offsets)
+    self.assertEqual(batch.gdn_ids_t.tolist(), [2, 0])
+    self.assertEqual(batch.max_q_len, 3)
+    self.assertIsNone(batch.input_ids)
+    self.assertIsNone(batch.positions)
+    self.assertIsNone(batch.kv_lens)
+    self.assertIsNone(batch.kv_slots)
+    self.assertIsNone(batch.block_tables)
+    self.assertIsNone(batch.attn_plan)
+    self.assertIsNone(batch.gdn_trace)
+
+  def test_gdn_chunks_restart_at_sequence_boundaries(self):
+    end = CHUNK_SIZE + 2
+    count, starts, lens, offsets = build_gdn_chunks(
+      [0, end, end + 3], torch.device("cpu"),
+    )
+    self.assertEqual(count, 3)
+    self.assertEqual(starts.tolist(), [0, CHUNK_SIZE, end])
+    self.assertEqual(lens.tolist(), [CHUNK_SIZE, 2, 3])
+    self.assertEqual(offsets.tolist(), [0, 2, 3])
+
   def reference(self, prompt, count, eos=None):
     ids = list(prompt)
     output = []
-    block_size = self.model.params.cache.block_size
     with torch.inference_mode():
       for _ in range(count):
-        n = len(ids)
-        pages = (n + block_size - 1) // block_size
-        cache = PagedCache(pages, self.model.params)
+        batch = Batch.single(torch.tensor(ids), self.model.params)
+        cache = PagedCache(len(batch.block_tables[0]), self.model.params)
         cache.reset_gdn(0)
-        ctx = single_ctx(n, block_size, self.model.params.runtime.device)
-        logits, _, _ = self.model(
-          torch.arange(n), torch.tensor(ids), cache, True, ctx,
-        )
+        logits, _, _ = self.model(batch, cache, last_only=True)
         token = logits[-1].argmax().item()
         ids.append(token)
         output.append(token)
@@ -155,9 +206,9 @@ class InferEngineTest(unittest.TestCase):
 
     forward = self.model.forward
 
-    def record(positions, ids, cache, last_only, batch_ctx):
-      batches.append((batch_ctx.is_prefill, batch_ctx.q_lens))
-      return forward(positions, ids, cache, last_only, batch_ctx)
+    def record(batch, cache, last_only):
+      batches.append((batch.is_prefill, batch.q_lens))
+      return forward(batch, cache, last_only)
 
     with patch.object(self.model, "forward", side_effect=record):
       while not engine.scheduler.is_finished():
@@ -172,6 +223,18 @@ class InferEngineTest(unittest.TestCase):
     for seq, prompt, count in zip(seqs, self.prompts, limits):
       self.assertEqual(seq.gen_token_ids, self.reference(prompt, count))
     self.assert_released(engine, 16, 3)
+
+  def test_ar_releases_unused_page_for_waiting_request(self):
+    engine = self.engine(num_blocks=2, max_seqs=2)
+    first = engine.add_request([2, 7, 9], 5)
+    other = engine.add_request([4, 10, 6], 5)
+    engine.step()
+    engine.step()
+    self.assertEqual(first.num_cached_tokens, 4)
+    self.assertEqual(len(first.block_table), 1)
+    self.assertEqual(other.status, SequenceStatus.WAITING)
+    engine.step()
+    self.assertEqual(other.status, SequenceStatus.RUNNING)
 
   def test_preemption_replays_and_releases_resources(self):
     prompts = [[2, 7, 9], [4, 10, 6]]

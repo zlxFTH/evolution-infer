@@ -28,14 +28,16 @@ from train.copygen.eval import (
   record_length_buckets, record_rollout, summarize_copygen,
   summarize_len_bucket,
 )
-from train.copygen.train import CopyGenDataset, copygen_labels, copygen_loss
+from train.copygen.train import (
+  COPYGEN_DROPOUT, CopyGenDataset, copygen_labels, copygen_loss,
+)
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
   save_checkpoint, save_report,
 )
 
 def _to_bf16_eval(heads):
-  bf16 = CopyGenHeads(heads.params).cuda().bfloat16().eval()
+  bf16 = CopyGenHeads(heads.params, dropout=0.0).cuda().bfloat16().eval()
   bf16.load_state_dict(heads.state_dict())
   return bf16
 
@@ -238,7 +240,7 @@ def main():
   cfg        = params.copygen
   min_copy   = params.spec.min_copy
   cost_ratio = params.scheduler.max_seqs * params.spec.verify_cost
-  heads      = CopyGenHeads(params).cuda()
+  heads      = CopyGenHeads(params, dropout=COPYGEN_DROPOUT).cuda()
   dev        = model_device(heads)
   val_nw_dev = val_nw.to(dev) if val_nw is not None else None
   tr_nw_dev  = tr_nw.to(dev) if tr_nw is not None else None
@@ -264,7 +266,7 @@ def main():
       "len_weight": args.len_weight,
       "min_match":  cfg.min_match,
       "min_copy":   min_copy,
-      "dropout":    cfg.dropout,
+      "dropout":    COPYGEN_DROPOUT,
       "cost_ratio": cost_ratio,
     },
     "dataset_stats": stats,

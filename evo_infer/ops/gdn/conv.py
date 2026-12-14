@@ -7,14 +7,14 @@ import torch.nn.functional as F
 from ..cuda_ext import load_cuda
 
 def _ext():
-  src = Path(__file__).resolve().parents[3] / "csrc" / "causal_conv1d.cu"
-  return load_cuda("evo_infer_causal_conv1d", src)
+  src = Path(__file__).resolve().parents[3] / "csrc" / "conv.cu"
+  return load_cuda("evo_infer_conv", src)
 
-def _cpu_causal_conv1d(qkv, weight, states, ctx):
+def _cpu_conv(qkv, weight, states, batch):
   out = torch.empty_like(qkv)
   w0, w1, w2, w3 = (w.float() for w in weight)
-  for i, (start, end) in enumerate(pairwise(ctx.q_offsets)):
-    slot = ctx.gdn_ids[i]
+  for i, (start, end) in enumerate(pairwise(batch.q_offsets)):
+    slot = batch.gdn_ids[i]
     if slot < 0 or start >= end:
       continue
     state = states[slot]
@@ -30,9 +30,9 @@ def _cpu_causal_conv1d(qkv, weight, states, ctx):
     state[0], state[1], state[2] = r0, r1, r2
   return out
 
-def batch_causal_conv1d(qkv, weight, states, ctx):
+def conv(qkv, weight, states, batch):
   if qkv.is_cuda:
-    return _ext().causal_conv1d(
-      qkv, weight, states, ctx.q_offsets_t, ctx.gdn_ids_t, ctx.max_q_len,
+    return _ext().conv(
+      qkv, weight, states, batch.q_offsets_t, batch.gdn_ids_t, batch.max_q_len,
     )
-  return _cpu_causal_conv1d(qkv, weight, states, ctx)
+  return _cpu_conv(qkv, weight, states, batch)

@@ -4,11 +4,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..cache.cache import BatchContext
+from ..cache.batch import Batch
 from ..ops.activation import silu_and_mul
 from ..ops.gdn import (
-  batch_causal_conv1d, can_use_fused_gdn_decode, fused_chunk_gdn,
-  fused_gdn_decode, gated_delta_recur,
+  can_use_fused_gdn_decode, conv, fused_chunk_gdn, fused_gdn_decode,
+  gated_delta_recur,
 )
 from ..ops.norm import fused_add_rms_norm
 from .mlp import GatedMLP
@@ -22,14 +22,9 @@ def _weight_key(tensors):
     (t.data_ptr(), -1 if t.is_inference() else t._version) for t in tensors
   )
 
-# 给底层 GDN 融合算子造一个「单条序列、长度为 s」的轻量 BatchContext 包装器
 @lru_cache(maxsize=64)
-def _single_ctx(s, dev):
-  q_off_t = torch.tensor([0, s], dtype=torch.int32, device=dev)
-  gdn_t   = torch.zeros(1, dtype=torch.int32, device=dev)
-  return BatchContext(
-    True, [0, s], [s], [s], gdn_t, [[]], [0], q_off_t, gdn_t, s,
-  )
+def _single_batch(length, device):
+  return Batch.gdn_only([length], [0], device)
 
 class GDN(nn.Module):
   def __init__(self, d, num_heads):
@@ -86,27 +81,25 @@ class GDN(nn.Module):
   def _fused_gdn(self, qkv, z, a, b, conv_state, recur_state):
     s, d  = z.shape
     h, hd = self.num_heads, self.head_dim
-    ctx   = _single_ctx(s, z.device)
+    batch = _single_batch(s, z.device)
 
-    conv = (
-      qkv.new_zeros((1, CONV_WIDTH, 3 * d))
-      if conv_state is None else conv_state
-    )
+    if conv_state is None:
+      conv_state = qkv.new_zeros((1, CONV_WIDTH, 3 * d))
     recur = (
       z.new_zeros((1, h, hd, hd), dtype=torch.float32)
       if recur_state is None else recur_state.unsqueeze(0)
     )
 
-    qkv = batch_causal_conv1d(qkv, self._packed_conv_w(), conv, ctx)
+    qkv = conv(qkv, self._packed_conv_w(), conv_state, batch)
     fn = (
       fused_gdn_decode
-      if can_use_fused_gdn_decode(qkv, hd, ctx) else fused_chunk_gdn
+      if can_use_fused_gdn_decode(qkv, hd, batch) else fused_chunk_gdn
     )
     out = fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm_gated.weight,
-      recur, ctx, h, h, RMS_NORM_EPS,
+      recur, batch, h, h, RMS_NORM_EPS,
     )
-    return out, conv, recur[0]
+    return out, conv_state, recur[0]
 
   def _torch_gdn(self, qkv, z, a, b, conv_state, recur_state):
     s, d  = z.shape

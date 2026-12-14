@@ -5,8 +5,9 @@ from evo_infer.utils.index import build_candidates
 from ..utils.data import conversation_spans, copy_positions, row_turns
 from ..utils.locator import backward_chunks
 
-MAX_POS_PER_ROW = 48
-MIN_NEG_PER_ROW = 16
+MAX_POS_PER_ROW    = 48
+MIN_NEG_PER_ROW    = 16
+L_LABEL_BATCH_SIZE = 16
 
 def prompt_length(row):
   return len(row_turns(row)[0]["prompt_ids"])

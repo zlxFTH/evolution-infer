@@ -11,7 +11,9 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer import LLM, Params, dspark
-from evo_infer.engine.drafter import ChainDrafter, MixDrafter, _reserve
+from evo_infer.engine.drafter import (
+  ChainDrafter, MixDrafter, NGramDrafter, _reserve,
+)
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.l_locator import LLocator
 from evo_infer.mix import Mix
@@ -50,6 +52,7 @@ class LLMTest(unittest.TestCase):
     self.r_locator = RLocator(loc_params).eval()
     dspark_params = Params(
       model=self.model_cfg,
+      cache=self.model.params.cache,
       spec=Spec(hidden_layers=LAYERS, locator_dim=16),
       dspark=DSpark(
         normal_size=4, mix_size=16, num_layers=2, num_heads=4,
@@ -112,7 +115,6 @@ class LLMTest(unittest.TestCase):
       with self.subTest(mode=mode):
         engine = self.llm(mode).engine
         self.assertIsInstance(engine, LLMEngine)
-        self.assertEqual(engine.mode, mode)
         self.assertEqual(engine.drafter is None, mode == "none")
         self.assertEqual(isinstance(engine.drafter, MixDrafter), mode == "mix")
         self.assertEqual(isinstance(engine.drafter, ChainDrafter), "+" in mode)
@@ -144,7 +146,11 @@ class LLMTest(unittest.TestCase):
     params = self.params(max_gen_tokens=3)
     params.spec.mode = "ngram"
     engine = self.llm(params=params).engine
-    self.assertEqual(engine.mode, "ngram")
+    self.assertIsInstance(engine.drafter, NGramDrafter)
+
+  def test_engine_uses_drafter_feature_requirement(self):
+    with patch.object(NGramDrafter, "need_selected", True):
+      self.assertTrue(self.llm("ngram").engine.need_selected)
 
   def test_drafts_match_ar(self):
     prompts = ["ABCABC", "DE", "FGH"]

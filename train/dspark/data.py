@@ -36,7 +36,7 @@ def _mark_branches(sub, length, dp_start, marks):
         if other != tok:
           wrongs.add(other)
 
-# Mode B 按分歧右端点去重，再为每个端点抽取一个前缀和一个历史错词。
+# Mode B 收集分歧右端点，随机抽取互不重叠的前缀与历史错词。
 def branch_prefix_spans(tokens, copy_segs, min_copy, max_len, rng):
   n = len(tokens)
   if n <= min_copy or not copy_segs:
@@ -75,19 +75,28 @@ def branch_prefix_spans(tokens, copy_segs, min_copy, max_len, rng):
         _mark_branches(sub, length, dp_start, marks)
     active = nxt
 
-  # 固定遍历顺序，保证相同随机种子下的起点和错词可复现。
-  starts, lens, wrongs = [], [], []
-  for r in sorted(marks):
+  # 打乱右端点并按不重叠区间保留，再按起点排序以减小分块历史长度。
+  order  = sorted(marks)
+  rng.shuffle(order)
+  used   = bytearray(n)
+  picked = []
+  for r in order:
     seg_start = dp_start[r]
     max_d     = min(max_len, r - seg_start)
     if seg_start < 0 or max_d < min_copy:
       continue
     d     = rng.randint(min_copy, max_d)
+    start = r - d
+    if any(used[start:r]):
+      continue
+    used[start:r] = b"\x01" * d
     cands = sorted(marks[r])
-    starts.append(r - d)
-    lens.append(d)
-    wrongs.append(cands[rng.randrange(len(cands))])
-  return starts, lens, wrongs
+    picked.append((start, d, cands[rng.randrange(len(cands))]))
+  picked.sort()
+  if not picked:
+    return [], [], []
+  starts, lens, wrongs = zip(*picked)
+  return list(starts), list(lens), list(wrongs)
 
 # 将 Mode B 的多个前缀 span 按 token 上限贪心打包分块，控制单次反传显存。
 def chunk_prefix_spans(starts, lens, wrongs, max_tokens):

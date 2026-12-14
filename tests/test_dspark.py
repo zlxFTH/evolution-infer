@@ -13,7 +13,8 @@ if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer import dspark
-from evo_infer.cache.cache import PagedCache, single_ctx
+from evo_infer.cache.batch import Batch
+from evo_infer.cache.cache import PagedCache
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sampling import verify_draft
 from evo_infer.mix import MixDraft
@@ -26,8 +27,10 @@ from train.dspark.data import (
   branch_prefix_spans, strided_anchors, training_example,
 )
 from train.dspark.forward import FrozenHeads, blocks_hidden, score_blocks
-from train.dspark.loss import dspark_loss, fit_sts_temperatures
-from train.dspark.train import backward_dual_loss
+from train.dspark.loss import (
+  DSPARK_LOSS_DECAY_GAMMA, fenbu_loss, mode_a_loss,
+)
+from train.dspark.train import backward_dual_loss, fit_sts_temperatures
 from train.utils.common import prefill_hidden
 
 def model_cfg():
@@ -38,14 +41,14 @@ def model_cfg():
     vocab_size=64, num_layers=4,
   )
 
-def draft_params(**overrides):
+def draft_params():
   return Params(
     runtime=Runtime(device="cpu"),
     model=model_cfg(),
     spec=Spec(hidden_layers=(0, 1, 2, 3)),
     dspark=DSpark(
       normal_size=4, mix_size=16, num_layers=2, num_heads=4,
-      num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8, **overrides,
+      num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
     ),
   )
 
@@ -138,8 +141,10 @@ class EngineTest(unittest.TestCase):
     seqs, is_prefill = engine.scheduler.schedule()
 
     def forward(last_only):
-      positions, ids, ctx = engine._pack(seqs, is_prefill)
-      return model(positions, ids, engine.cache, last_only, ctx)
+      for seq in seqs:
+        engine.cache.reset_gdn(seq.gdn_id)
+      batch = Batch.from_seqs(seqs, params, is_prefill, need_selected=True)
+      return model(batch, engine.cache, last_only)
 
     full, hidden, selected = forward(False)
     last, hidden_last, hiddens = forward(True)
@@ -150,16 +155,12 @@ class EngineTest(unittest.TestCase):
     torch.testing.assert_close(hidden_last, hidden, rtol=0, atol=0)
     torch.testing.assert_close(selected, hiddens, rtol=0, atol=0)
     start = 0
-    block_size = params.cache.block_size
     for prompt in self.prompts:
       n = len(prompt)
-      pages = (n + block_size - 1) // block_size
-      cache = PagedCache(pages, params)
+      batch = Batch.single(torch.tensor(prompt), params)
+      cache = PagedCache(len(batch.block_tables[0]), params)
       cache.reset_gdn(0)
-      ctx = single_ctx(n, block_size, params.runtime.device)
-      _, _, single = model(
-        torch.arange(n), torch.tensor(prompt), cache, False, ctx,
-      )
+      _, _, single = model(batch, cache, last_only=False)
       packed = tuple(h[start:start + n] for h in selected)
       torch.testing.assert_close(packed, single)
       start += n
@@ -191,12 +192,12 @@ class EngineTest(unittest.TestCase):
     ):
       self.assertEqual(engine.step(), [])
     self.assertEqual([
-      (c.args[4].q_lens, c.args[3])
+      (c.args[0].q_lens, c.args[2])
       for c in forward.call_args_list
     ], [([3, 5, 1], False)])
     # GDN-only replay skips full-backbone re-forward completely.
     self.assertEqual(
-      [c.args[3].q_lens for c in backbone.call_args_list],
+      [c.args[0].q_lens for c in backbone.call_args_list],
       [[3, 5, 1]],
     )
     restore.assert_called_once()
@@ -435,25 +436,23 @@ class TrainTest(unittest.TestCase):
     self.assertTrue(all(p.grad is None for p in target.parameters()))
 
   def test_weighted_loss_and_detached_confidence_label(self):
-    params = draft_params(tv_weight=0)
     logits = torch.tensor([[[1.0, 0.0], [1.0, 0.0]]], requires_grad=True)
     conf = torch.full((1, 2), 0.8, requires_grad=True)
     teacher = torch.zeros_like(logits, requires_grad=True)
-    baseline = dspark_loss(logits, conf, teacher, params)
+    baseline = mode_a_loss(logits, teacher, conf)
     grad, conf_grad, teacher_grad = torch.autograd.grad(
       baseline, (logits, conf, teacher), allow_unused=True,
     )
     self.assertTrue(conf_grad.isfinite().all().item())
     self.assertTrue((conf_grad != 0).all().item())
     self.assertIsNone(teacher_grad)
-    q = teacher.softmax(dim=-1)
-    ce_step = -(q * logits.log_softmax(dim=-1)).sum(-1)
-    w = (-torch.arange(2).float() / params.dspark.loss_decay_gamma).exp()
-    ce = (ce_step * (w / w.sum())).sum(1).mean()
-    ce_grad, = torch.autograd.grad(ce, (logits,))
-    torch.testing.assert_close(ce_grad, grad, atol=0, rtol=0)
-    decay = torch.tensor(-1 / params.dspark.loss_decay_gamma).exp()
-    torch.testing.assert_close(ce_grad[:, 1], ce_grad[:, 0] * decay)
+    ce, tv = fenbu_loss(logits, teacher)
+    w = (-torch.arange(2).float() / DSPARK_LOSS_DECAY_GAMMA).exp()
+    distill = ((ce + tv) * (w / w.sum())).sum(1).mean()
+    expected, = torch.autograd.grad(distill, (logits,))
+    torch.testing.assert_close(grad, expected, atol=0, rtol=0)
+    decay = torch.tensor(-1 / DSPARK_LOSS_DECAY_GAMMA).exp()
+    torch.testing.assert_close(grad[:, 1], grad[:, 0] * decay)
 
   def test_strided_anchors_and_chunked_backward_exact(self):
     pool = list(range(10, 27))
@@ -485,8 +484,11 @@ class TrainTest(unittest.TestCase):
       tokens, copy_segs, min_c, params.dspark.mix_size, random.Random(1120),
     )
     self.assertGreaterEqual(len(b_s), 2)
+    prev_end = 0
     for st, ln, wt in zip(b_s, b_l, b_w):
       r = st + ln
+      self.assertGreaterEqual(st, prev_end)
+      prev_end = r
       self.assertGreaterEqual(ln, min_c)
       self.assertLessEqual(ln, params.dspark.mix_size)
       self.assertNotEqual(wt, tokens[r])

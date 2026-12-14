@@ -63,14 +63,6 @@ def _load_module(module, path, device, dtype):
     module.load_state_dict(state)
   return module.to(device=device, dtype=dtype).eval()
 
-def _load_dspark(params, path, device, dtype):
-  module = dspark.Model(params)
-  if path is not None:
-    state = torch.load(path, map_location='cpu', weights_only=True)
-    state = {k: v for k, v in state.items() if not k.startswith('verify_head.')}
-    module.load_state_dict(state)
-  return module.to(device=device, dtype=dtype).eval()
-
 def _load_optional(path):
   if path is None:
     return None
@@ -88,6 +80,8 @@ class _StateDrafter:
     self.states.pop(seq_id, None)
 
 class CopyGenDrafter(_StateDrafter):
+  need_selected = False
+
   def __init__(self, heads):
     self.heads    = heads
     self.states   = {}
@@ -123,6 +117,8 @@ class CopyGenDrafter(_StateDrafter):
     return extras, {}, budget
 
 class CopyLocatorDrafter(_StateDrafter):
+  need_selected = True
+
   def __init__(self, l_locator, r_locator):
     self.l_locator = l_locator
     self.r_locator = r_locator
@@ -186,6 +182,8 @@ class CopyLocatorDrafter(_StateDrafter):
     return extras, {}, budget
 
 class NGramDrafter(_StateDrafter):
+  need_selected = False
+
   def __init__(self, ngram_size, draft_len):
     self.ngram_size = ngram_size
     self.draft_len  = draft_len
@@ -216,6 +214,8 @@ class NGramDrafter(_StateDrafter):
     return extras, {}, budget
 
 class DSparkDrafter(_StateDrafter):
+  need_selected = True
+
   def __init__(self, model, embed_tokens, lm_head):
     self.model          = model
     self.embed_tokens   = embed_tokens
@@ -264,6 +264,8 @@ class DSparkDrafter(_StateDrafter):
     return extras, draft_probs, budget
 
 class MixDrafter(_StateDrafter):
+  need_selected = True
+
   def __init__(self, model, embed_tokens, lm_head):
     self.model        = model
     self.embed_tokens = embed_tokens
@@ -308,8 +310,9 @@ class MixDrafter(_StateDrafter):
 
 class ChainDrafter:
   def __init__(self, first, second):
-    self.first  = first
-    self.second = second
+    self.first         = first
+    self.second        = second
+    self.need_selected = first.need_selected or second.need_selected
 
   def init_cache(self, num_blocks):
     self.first.init_cache(num_blocks)
@@ -367,7 +370,7 @@ def build_drafter(model, params):
   for name in mode.split('+'):
     if name == 'copygen':
       heads = _load_module(
-        CopyGenHeads(params), spec.copygen_ckpt, device, dtype,
+        CopyGenHeads(params, dropout=0.0), spec.copygen_ckpt, device, dtype,
       )
       drafters.append(CopyGenDrafter(heads))
     elif name == 'copy_locator':
@@ -377,7 +380,7 @@ def build_drafter(model, params):
     elif name == 'ngram':
       drafters.append(NGramDrafter(spec.ngram_size, spec.ngram_draft))
     elif name == 'dspark':
-      ds = _load_dspark(params, spec.dspark_ckpt, device, dtype)
+      ds = _load_module(dspark.Model(params), spec.dspark_ckpt, device, dtype)
       drafters.append(DSparkDrafter(
         ds, model.model.embed_tokens, model.lm_head,
       ))

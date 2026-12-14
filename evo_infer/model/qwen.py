@@ -22,10 +22,10 @@ class Qwen(nn.Module):
 
     self.eval()
 
-  def forward(self, positions, input_ids, cache, last_only, batch_ctx):
-    hidden, selected = self.model(positions, input_ids, cache, batch_ctx)
+  def forward(self, batch, cache, last_only):
+    hidden, selected = self.model(batch, cache)
     if last_only:
-      last = [end - 1 for end in batch_ctx.q_offsets[1:]]
+      last = [end - 1 for end in batch.q_offsets[1:]]
       logits = self.lm_head(hidden[last])
     else:
       logits = self.lm_head(hidden)

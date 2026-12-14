@@ -22,7 +22,9 @@ from scripts.build_cache import (
 from train.l_locator.eval import (
   candidate_stats, format_row, record, summarize, sweep_thresholds,
 )
-from train.l_locator.train import backward_l, l_labels, make_l_item
+from train.l_locator.train import (
+  L_LABEL_BATCH_SIZE, backward_l, l_labels, make_l_item,
+)
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
   save_checkpoint, save_report,
@@ -236,7 +238,6 @@ def main():
 
   min_copy     = params.spec.min_copy
   l_cfg        = params.l_locator
-  batch_limit  = l_cfg.label_batch_size
   make_item    = make_l_item(min_copy, l_cfg.right_window)
   shards       = (train0, train1)
   steps_ep     = (
@@ -299,7 +300,7 @@ def main():
     for it in items:
       labels = it["labels"]
       x, q   = encode_inputs(locator, it["hidden_source"], it["tokens"], labels)
-      bs     = min(batch_limit, len(labels))
+      bs     = min(L_LABEL_BATCH_SIZE, len(labels))
       totals.update(
         backward_l(locator, x, q, labels, it["candidates"], n, bs),
       )

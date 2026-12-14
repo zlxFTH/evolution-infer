@@ -16,7 +16,7 @@ from torch.utils.data import DataLoader
 
 from evo_infer import dspark
 from evo_infer.mix import MixDraft
-from evo_infer.params import DSpark, Model, Params
+from evo_infer.params import Model, Params
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,
   load_split_rows, model_cache_key,
@@ -26,13 +26,10 @@ from train.dspark.data import (
   prefix_positions, strided_anchors, training_example,
 )
 from train.dspark.forward import (
-  blocks_hidden, load_frozen_heads, prefix_hidden, score_blocks, verify_pair,
+  blocks_hidden, load_frozen_heads, prefix_hidden, score_blocks,
 )
-from train.dspark.loss import (
-  dspark_loss, fit_sts_temperatures, mean_losses, prefix_distill_loss,
-  verify_head_loss,
-)
-from train.dspark.train import backward_dual_loss
+from train.dspark.loss import mean_losses, mode_a_loss, mode_b_loss
+from train.dspark.train import backward_dual_loss, fit_sts_temperatures
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, gpu_autocast, model_device, save_checkpoint,
   save_report,
@@ -48,9 +45,8 @@ def _summarize_eval(c, normal_size):
   num_a   = max(1, int(c["num_anchors"]))
   num_p   = int(c["num_prefix"])
   num_b   = int(c["num_branches"])
-  total, block, prefix, verify = mean_losses(
-    c["block_loss_sum"], c["prefix_loss_sum"], c["pos_bce_sum"],
-    c["neg_bce_sum"], num_a * normal_size, num_p, num_b,
+  total, block, prefix = mean_losses(
+    c["block_loss_sum"], c["prefix_loss_sum"], num_a * normal_size, num_p,
   )
   acc     = [round(c[f"acc_{k}"] / num_a, 4) for k in range(normal_size)]
   surv    = [round(c[f"surv_{k}"] / num_a, 4) for k in range(normal_size)]
@@ -60,24 +56,23 @@ def _summarize_eval(c, normal_size):
     "loss":         round(total, 6),
     "block_loss":   round(block, 6),
     "prefix_loss":  round(prefix, 6),
-    "verify_loss":  round(verify, 6),
     "mat":          round(1.0 + c["full_accept"] / num_a, 4),
     "sched_mat":    round(c["sched_emit"] / num_a, 4),
     "sched_spd":    round(c["sched_emit"] / max(1e-9, c["sched_cost"]), 4),
     "acc_by_step":  acc,
     "surv_by_step": surv,
     "prefix_acc1":  round(c["prefix_hit"] / max(1, num_p), 4),
-    "verify_tpr":   round(c["v_tp"] / max(1, num_p), 4),
-    "verify_fpr":   round(c["v_fp"] / max(1, num_b), 4),
+    "branch_acc":   round(c["br_win"] / max(1, num_b), 4),
+    "branch_fpr":   round(c["br_fp"] / max(1, num_b), 4),
   }
 
 def _format_eval_row(name, s):
   return (
     f"{name:<18} loss={s['loss']:.4f} (blk={s['block_loss']:.4f} "
-    f"pre={s['prefix_loss']:.4f} ver={s['verify_loss']:.4f}) "
+    f"pre={s['prefix_loss']:.4f}) "
     f"mat={s['mat']:.2f} spd={s['sched_spd']:.2f}x "
     f"acc1={s['acc_by_step'][0]:.3f} pre1={s['prefix_acc1']:.3f} "
-    f"vTPR={s['verify_tpr']:.3f} vFPR={s['verify_fpr']:.3f}"
+    f"brAcc={s['branch_acc']:.3f} brFPR={s['branch_fpr']:.3f}"
   )
 
 @torch.no_grad()
@@ -180,7 +175,7 @@ def eval_split(
         )
         with torch.autocast(dev.type, enabled=False):
           loss_c = float(
-            dspark_loss(d_logits, conf_tf, t_logits_a, params).item(),
+            mode_a_loss(d_logits, t_logits_a, conf_tf).item(),
           )
         blk_loss_sum += loss_c * len(chunk_a) * k
 
@@ -218,15 +213,14 @@ def eval_split(
           )
           sched_cost += bs * step_cost
 
-      # Mode B: known-prefix causal + real-branch VerifyHead metrics.
+      # Mode B: known-prefix causal + lm_head branch/overshoot metrics.
       num_p = sum(p_lens)
       num_b = len(p_starts)
-      pre_loss_sum = pos_bce_sum = neg_bce_sum = p_hit = v_tp = v_fp = 0.0
+      pre_loss_sum = p_hit = br_win = br_fp = 0.0
       for cs, cl, cw in chunk_prefix_spans(
         p_starts, p_lens, p_wrongs, chunk_prefix_tokens,
       ):
         c_tok = sum(cl)
-        c_n   = len(cs)
         p_pos, div_idx, wrong_t = prefix_positions(cs, cl, cw, dev)
         p_in       = ids[p_pos]
         p_tgt      = ids[p_pos + 1]
@@ -235,19 +229,16 @@ def eval_split(
           drafter, ctx_kvs, cs, p_in, cl, heads.embed_tokens,
         )
         p_logits   = heads.lm_head(h_pref)
-        l_pre_c    = float(
-          prefix_distill_loss(p_logits, t_logits_p, params).item(),
-        )
-        pos_z, neg_z = verify_pair(
-          drafter, heads, h_pref, p_tgt, div_idx, wrong_t,
-        )
-        bp_c, bn_c = verify_head_loss(pos_z, neg_z)
-        pre_loss_sum += l_pre_c * c_tok
-        pos_bce_sum  += float(bp_c.item()) * c_tok
-        neg_bce_sum  += float(bn_c.item()) * c_n
+        loss_p     = mode_b_loss(p_logits, t_logits_p)
+        end_logits = p_logits[div_idx].float()
+        end_probs  = end_logits.softmax(dim=-1)
+        pos_l      = end_logits.gather(-1, p_tgt[div_idx, None]).squeeze(-1)
+        neg_l      = end_logits.gather(-1, wrong_t[:, None]).squeeze(-1)
+        neg_p      = end_probs.gather(-1, wrong_t[:, None]).squeeze(-1)
+        pre_loss_sum += loss_p.item() * c_tok
         p_hit        += float((p_logits.argmax(dim=-1) == p_tgt).sum().item())
-        v_tp         += (pos_z > 0.0).sum().item()
-        v_fp         += (neg_z > 0.0).sum().item()
+        br_win       += float((pos_l > neg_l).sum().item())
+        br_fp        += float((neg_p >= 0.5).sum().item())
 
     for c in (by_dom[dom], overall):
       c["num_rows"]        += 1
@@ -256,14 +247,12 @@ def eval_split(
       c["num_branches"]    += num_b
       c["block_loss_sum"]  += blk_loss_sum
       c["prefix_loss_sum"] += pre_loss_sum
-      c["pos_bce_sum"]     += pos_bce_sum
-      c["neg_bce_sum"]     += neg_bce_sum
       c["full_accept"]     += full_acc
       c["sched_emit"]      += sched_emit
       c["sched_cost"]      += sched_cost
       c["prefix_hit"]      += p_hit
-      c["v_tp"]            += v_tp
-      c["v_fp"]            += v_fp
+      c["br_win"]          += br_win
+      c["br_fp"]           += br_fp
       for j in range(k):
         c[f"acc_{j}"]  += acc_sum[j]
         c[f"surv_{j}"] += surv_sum[j]
@@ -318,7 +307,7 @@ def main():
 
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   heads   = load_frozen_heads(args.model, device="cuda", dtype=torch.bfloat16)
-  params     = Params(model=Model(hidden_size=d_model), dspark=DSpark())
+  params     = Params(model=Model(hidden_size=d_model))
   drafter    = MixDraft(params).cuda()
   num_params = sum(x.numel() for x in drafter.parameters())
 
@@ -408,7 +397,6 @@ def main():
     m_tot = res["total"]
     m_blk = res["block"]
     m_pre = res["prefix"]
-    m_ver = res["verify"]
     n_anc = int(res["num_anchors"])
     n_pre = int(res["num_prefix"])
     elapsed = t_offset + (time.perf_counter() - t_start)
@@ -416,14 +404,13 @@ def main():
       "step": step, "epoch": epoch + 1, "shard": shard_id, "offset": offset,
       "anchors": n_anc, "prefix_tokens": n_pre, "loss": round(m_tot, 6),
       "block": round(m_blk, 6), "prefix": round(m_pre, 6),
-      "verify": round(m_ver, 6), "lr": lr, "elapsed_s": round(elapsed, 2),
+      "lr": lr, "elapsed_s": round(elapsed, 2),
     })
     if step == 1 or step % 10 == 0 or step == total_steps:
       print(
         f"[ep {epoch + 1}/{args.epochs} s{shard_id} off={offset}] "
         f"step {step}/{total_steps} anc={n_anc} pre={n_pre} "
-        f"loss={m_tot:.4f} (blk={m_blk:.4f} pre={m_pre:.4f} "
-        f"ver={m_ver:.4f}) lr={lr:.2e}",
+        f"loss={m_tot:.4f} (blk={m_blk:.4f} pre={m_pre:.4f}) lr={lr:.2e}",
         flush=True,
       )
 

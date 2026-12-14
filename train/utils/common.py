@@ -35,22 +35,20 @@ def load_backbone(path, device):
   return load_qwen(path, params).requires_grad_(False)
 
 def prefill_hidden(backbone, tokens):
-  from evo_infer.cache.cache import PagedCache, single_ctx
+  from evo_infer.cache.batch import Batch
+  from evo_infer.cache.cache import PagedCache
 
-  n          = tokens.numel()
-  positions  = torch.arange(n, device=tokens.device)
-  params     = backbone.params
-  block_size = params.cache.block_size
-  pages      = (n + block_size - 1) // block_size
-  cache      = getattr(backbone, "_cache", None)
+  params = backbone.params
+  batch  = Batch.single(tokens, params)
+  pages  = len(batch.block_tables[0])
+  cache  = getattr(backbone, "_cache", None)
 
   if cache is None or cache.num_blocks < pages:
     cache           = PagedCache(pages, params)
     backbone._cache = cache
 
   cache.reset_gdn(0)
-  ctx = single_ctx(n, block_size, tokens.device)
-  return backbone.model(positions, tokens, cache, ctx)
+  return backbone.model(batch, cache)
 
 def save_checkpoint(model, path):
   path.parent.mkdir(parents=True, exist_ok=True)

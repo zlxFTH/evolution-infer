@@ -23,7 +23,7 @@ from scripts.train_r_locator import (
   LEN_BUCKETS, _print_eval, eval_split,
 )
 from train.r_locator.eval import sweep_thresholds
-from train.r_locator.train import make_r_item
+from train.r_locator.train import R_LABEL_BATCH_SIZE, make_r_item
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, model_device, save_checkpoint,
   save_report,
@@ -129,7 +129,6 @@ def run_finetune(loss_fn, default_output, default_report, default_epochs):
   dev         = model_device(locator)
   min_copy    = params.spec.min_copy
   cost_ratio  = params.scheduler.max_seqs * params.spec.verify_cost
-  batch_limit = params.r_locator.label_batch_size
   make_item   = make_r_item(min_copy)
   shards      = (train0, train1)
   steps_ep    = (
@@ -181,7 +180,7 @@ def run_finetune(loss_fn, default_output, default_report, default_epochs):
     for it in items:
       labels = it["labels"]
       x, q   = encode_inputs(locator, it["hidden_source"], it["tokens"], labels)
-      bs     = min(batch_limit, len(labels))
+      bs     = min(R_LABEL_BATCH_SIZE, len(labels))
       totals.update(backward_ft(loss_fn, locator, x, labels, n, bs, q))
 
     if not totals:

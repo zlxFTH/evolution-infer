@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
-from evo_infer.cache.cache import BatchContext, PagedCache
+from evo_infer.cache.batch import Batch
+from evo_infer.cache.cache import PagedCache
 from evo_infer.model.attention import Attention
 from evo_infer.ops.attention import paged_attn, paged_attention
 from evo_infer.params import Cache as CacheParams, Model, Params, Runtime
@@ -59,6 +60,15 @@ class AttnOpsTest(unittest.TestCase):
     torch.manual_seed(7)
     paged_attn._WORKSPACES.clear()
     paged_attn._WRAPPERS.clear()
+    self.params = Params(
+      runtime=Runtime(device='cpu', dtype=torch.float32),
+      model=Model(
+        hidden_size=16, intermediate_size=24, max_positions=32, rotary_dim=4,
+        num_heads=self.heads, num_kv_heads=self.kv_heads, head_dim=self.dim,
+        block=4, vocab_size=16, num_layers=4,
+      ),
+      cache=CacheParams(block_size=self.block_size),
+    )
 
   def make_case(self, q_lens, ctx_lens, *, is_prefill):
     shape = (32, self.block_size, self.kv_heads, self.dim)
@@ -89,22 +99,19 @@ class AttnOpsTest(unittest.TestCase):
       new_v.append(v[-q_len:])
       off += ctx_len
 
-    cu = [0]
-    for n in q_lens:
-      cu.append(cu[-1] + n)
-    gdn_ids = list(range(len(q_lens)))
-    ctx = BatchContext(
-      is_prefill=is_prefill, q_offsets=cu, q_lens=list(q_lens),
-      kv_lens=list(ctx_lens), kv_slots=torch.cat(slots),
-      block_tables=tables, gdn_ids=gdn_ids,
-      q_offsets_t=torch.tensor(cu, dtype=torch.int32),
-      gdn_ids_t=torch.tensor(gdn_ids, dtype=torch.int32),
-      max_q_len=max(q_lens),
-    )
+    seqs = [
+      SimpleNamespace(
+        num_cached_tokens=kv - q, num_scheduled_tokens=q,
+        token_ids=list(range(kv)), block_table=tables[i], gdn_id=i,
+      )
+      for i, (q, kv) in enumerate(zip(q_lens, ctx_lens))
+    ]
+    batch = Batch.from_seqs(seqs, self.params, is_prefill, need_selected=False)
+    torch.testing.assert_close(batch.kv_slots, torch.cat(slots))
     return {
       'q': torch.randn(sum(q_lens), self.heads, self.dim),
       'k': torch.cat(new_k), 'v': torch.cat(new_v),
-      'k_cache': k_cache, 'v_cache': v_cache, 'ctx': ctx,
+      'k_cache': k_cache, 'v_cache': v_cache, 'batch': batch,
       'keys': keys, 'values': values,
     }
 
@@ -126,11 +133,11 @@ class AttnOpsTest(unittest.TestCase):
       with self.subTest(case=name):
         c = self.make_case(q_lens, ctx_lens, is_prefill=is_prefill)
         out = paged_attention(
-          c['q'], c['k'], c['v'], c['k_cache'], c['v_cache'], c['ctx'],
+          c['q'], c['k'], c['v'], c['k_cache'], c['v_cache'], c['batch'],
         )
         self.assertEqual(out.shape, c['q'].shape)
         for i, (q_len, ctx_len) in enumerate(zip(q_lens, ctx_lens)):
-          start = c['ctx'].q_offsets[i]
+          start = c['batch'].q_offsets[i]
           end = start + q_len
           expect = self.reference(
             c['q'][start:end], c['keys'][i], c['values'][i],
@@ -138,20 +145,30 @@ class AttnOpsTest(unittest.TestCase):
           )
           self.assertTrue(torch.allclose(out[start:end], expect))
 
-  def run_flashinfer(self, stub, c):
-    with patch.dict(sys.modules, {'flashinfer': stub.module()}):
-      return paged_attn._flashinfer_attention(
-        c['q'], c['k'], c['v'], c['k_cache'], c['v_cache'], c['ctx'],
-      )
+  def flashinfer_case(self, q_lens, kv_lens, is_prefill):
+    stub = FlashInferStub()
+    self.params.runtime.dtype = torch.bfloat16
+    with (
+      patch.dict(sys.modules, {'flashinfer': stub.module()}),
+      patch.object(paged_attn, '_use_flashinfer', return_value=True),
+    ):
+      c = self.make_case(q_lens, kv_lens, is_prefill=is_prefill)
+    return stub, c
+
+  def run_flashinfer(self, c):
+    return paged_attention(
+      c['q'], c['k'], c['v'], c['k_cache'], c['v_cache'], c['batch'],
+    )
 
   def test_flashinfer_prefill_and_plan_reuse(self):
-    c = self.make_case([3, 2], [3, 2], is_prefill=True)
-    stub = FlashInferStub()
-    out1 = self.run_flashinfer(stub, c)
-    out2 = self.run_flashinfer(stub, c)
+    stub, c = self.flashinfer_case([3, 2], [3, 2], is_prefill=True)
+    w = stub.wrappers['ragged']
+    self.assertEqual(len(w.plans), 1)
+    self.assertFalse(w.runs)
+    out1 = self.run_flashinfer(c)
+    out2 = self.run_flashinfer(c)
     self.assertEqual(out1.shape, c['q'].shape)
     self.assertEqual(out2.shape, c['q'].shape)
-    w = stub.wrappers['ragged']
     self.assertEqual(w.layout, 'NHD')
     self.assertEqual(len(w.plans), 1)
     self.assertEqual(len(w.runs), 2)
@@ -161,9 +178,8 @@ class AttnOpsTest(unittest.TestCase):
     self.assertTrue(kw['causal'])
 
   def test_flashinfer_decode(self):
-    c = self.make_case([1, 1], [5, 3], is_prefill=False)
-    stub = FlashInferStub()
-    out = self.run_flashinfer(stub, c)
+    stub, c = self.flashinfer_case([1, 1], [5, 3], is_prefill=False)
+    out = self.run_flashinfer(c)
     self.assertEqual(out.shape, c['q'].shape)
     w = stub.wrappers['decode']
     self.assertEqual(w.init_kw, {'use_tensor_cores': True})
@@ -180,9 +196,8 @@ class AttnOpsTest(unittest.TestCase):
     for name, is_prefill in (('verify', False), ('chunked', True)):
       with self.subTest(case=name):
         paged_attn._WRAPPERS.clear()
-        c = self.make_case([2, 3], [5, 6], is_prefill=is_prefill)
-        stub = FlashInferStub()
-        out = self.run_flashinfer(stub, c)
+        stub, c = self.flashinfer_case([2, 3], [5, 6], is_prefill)
+        out = self.run_flashinfer(c)
         self.assertEqual(out.shape, c['q'].shape)
         w = stub.wrappers['paged']
         args, kw = w.plans[-1]
@@ -193,29 +208,12 @@ class AttnOpsTest(unittest.TestCase):
         self.assertTrue(kw['causal'])
 
   def test_attention_forward(self):
-    cfg = Model(
-      hidden_size=16, intermediate_size=24, max_positions=32, rotary_dim=4,
-      num_heads=self.heads, num_kv_heads=self.kv_heads, head_dim=self.dim,
-      block=4, vocab_size=16, num_layers=4,
-    )
-    params = Params(
-      runtime=Runtime(device='cpu', dtype=torch.float32), model=cfg,
-      cache=CacheParams(block_size=self.block_size),
-    )
-    attn = Attention(3, params).eval()
-    positions = torch.arange(5)
-    x = torch.randn(5, cfg.hidden_size)
-    ctx = BatchContext(
-      is_prefill=True, q_offsets=[0, 3, 5], q_lens=[3, 2],
-      kv_lens=[3, 2], kv_slots=torch.tensor([0, 1, 2, 4, 5]),
-      block_tables=[[0], [1]], gdn_ids=[0, 1],
-      q_offsets_t=torch.tensor([0, 3, 5], dtype=torch.int32),
-      gdn_ids_t=torch.tensor([0, 1], dtype=torch.int32),
-      max_q_len=3,
-    )
-    cache = PagedCache(2, params)
+    attn = Attention(3, self.params).eval()
+    x = torch.randn(5, self.params.model.hidden_size)
+    batch = self.make_case([3, 2], [3, 2], is_prefill=True)['batch']
+    cache = PagedCache(2, self.params)
     with torch.inference_mode():
-      out = attn(positions, x, cache, ctx)
+      out = attn(x, cache, batch)
     self.assertEqual(out.shape, x.shape)
     self.assertGreater(out.abs().sum().item(), 0)
 

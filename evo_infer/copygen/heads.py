@@ -11,11 +11,10 @@ def _mlp(in_dim, mid_dim, out_dim, dropout):
   )
 
 class CopyGenHeads(nn.Module):
-  def __init__(self, params):
+  def __init__(self, params, dropout):
     super().__init__()
-    dim     = params.model.hidden_size
-    in_dim  = dim + 1
-    dropout = params.copygen.dropout
+    dim    = params.model.hidden_size
+    in_dim = dim + 1
 
     self.params       = params
     self.ln           = nn.LayerNorm(in_dim)

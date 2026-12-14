@@ -61,51 +61,54 @@ def _paged_meta(ctx, block_size, device):
     torch.tensor(last_len, dtype=torch.int32, device=device),
   )
 
-def _plan(q, k_cache, ctx):
-  if ctx.attn_plan is not None:
-    return ctx.attn_plan
-  h_q, d = q.shape[1], q.shape[2]
-  block_size, h_kv = k_cache.shape[1], k_cache.shape[2]
-  device, q_dtype, kv_dtype = q.device, q.dtype, k_cache.dtype
-  if ctx.is_prefill and ctx.q_lens == ctx.kv_lens:
+def _use_flashinfer(device, dtype):
+  return device.type == "cuda" and dtype in (torch.bfloat16, torch.float16)
+
+def plan_attention(batch, params):
+  device     = batch.q_offsets_t.device
+  dtype      = params.runtime.dtype
+  if not _use_flashinfer(device, dtype):
+    return None
+  block_size = params.cache.block_size
+  m          = params.model
+  h_q, h_kv, d = m.num_heads, m.num_kv_heads, m.head_dim
+  if batch.is_prefill and batch.q_lens == batch.kv_lens:
     w = _wrapper(device, "ragged")
     w.plan(
-      ctx.q_offsets_t, ctx.q_offsets_t, h_q, h_kv, d,
-      causal=True, q_data_type=q_dtype, kv_data_type=kv_dtype,
+      batch.q_offsets_t, batch.q_offsets_t, h_q, h_kv, d,
+      causal=True, q_data_type=dtype, kv_data_type=dtype,
     )
-    ctx.attn_plan = ("ragged", w)
-  elif ctx.max_q_len == 1:
-    indptr, indices, last_len = _paged_meta(ctx, block_size, device)
+    return "ragged", w
+
+  indptr, indices, last_len = _paged_meta(batch, block_size, device)
+  if batch.max_q_len == 1:
     w = _wrapper(device, "decode")
     w.plan(
       indptr, indices, last_len, h_q, h_kv, d, block_size,
-      q_data_type=q_dtype, kv_data_type=kv_dtype,
+      q_data_type=dtype, kv_data_type=dtype,
     )
-    ctx.attn_plan = ("paged", w)
   else:
-    indptr, indices, last_len = _paged_meta(ctx, block_size, device)
     w = _wrapper(device, "paged")
     w.plan(
-      ctx.q_offsets_t, indptr, indices, last_len, h_q, h_kv, d, block_size,
-      causal=True, q_data_type=q_dtype, kv_data_type=kv_dtype,
+      batch.q_offsets_t, indptr, indices, last_len, h_q, h_kv, d, block_size,
+      causal=True, q_data_type=dtype, kv_data_type=dtype,
     )
-    ctx.attn_plan = ("paged", w)
-  return ctx.attn_plan
+  return "paged", w
 
-def _flashinfer_attention(q, k, v, k_cache, v_cache, ctx):
-  kind, wrapper = _plan(q, k_cache, ctx)
+def _flashinfer_attention(q, k, v, k_cache, v_cache, batch):
+  kind, wrapper = batch.attn_plan
   if kind == "ragged":
     return wrapper.run(q, k, v)
   return wrapper.run(q, (k_cache, v_cache))
 
-def _cpu_paged_attention(q, k_cache, v_cache, ctx):
+def _cpu_paged_attention(q, k_cache, v_cache, batch):
   out = torch.empty_like(q)
   block_size = k_cache.shape[1]
-  for i, (start, end) in enumerate(pairwise(ctx.q_offsets)):
-    q_len, kv_len = end - start, ctx.kv_lens[i]
+  for i, (start, end) in enumerate(pairwise(batch.q_offsets)):
+    q_len, kv_len = end - start, batch.kv_lens[i]
     pages = (kv_len + block_size - 1) // block_size
     ids = torch.tensor(
-      ctx.block_tables[i][:pages], dtype=torch.long, device=k_cache.device,
+      batch.block_tables[i][:pages], dtype=torch.long, device=k_cache.device,
     )
     k_i = k_cache.index_select(0, ids).flatten(0, 1)[:kv_len]
     v_i = v_cache.index_select(0, ids).flatten(0, 1)[:kv_len]
@@ -119,11 +122,11 @@ def _cpu_paged_attention(q, k_cache, v_cache, ctx):
     out[start:end] = o.squeeze(0).transpose(0, 1)
   return out
 
-def paged_attention(q, k, v, k_cache, v_cache, ctx):
-  store_kvcache(k, v, k_cache, v_cache, ctx.kv_slots)
-  if q.is_cuda and q.dtype in (torch.bfloat16, torch.float16):
-    return _flashinfer_attention(q, k, v, k_cache, v_cache, ctx)
-  return _cpu_paged_attention(q, k_cache, v_cache, ctx)
+def paged_attention(q, k, v, k_cache, v_cache, batch):
+  store_kvcache(k, v, k_cache, v_cache, batch.kv_slots)
+  if batch.attn_plan is not None:
+    return _flashinfer_attention(q, k, v, k_cache, v_cache, batch)
+  return _cpu_paged_attention(q, k_cache, v_cache, batch)
 
 def _local_block_attn(q, k_blk, v_blk, q_offsets, intra_mask):
   total, h_q, d = q.shape

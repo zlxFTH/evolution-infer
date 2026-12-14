@@ -1,14 +1,13 @@
 import torch
+import torch.nn.functional as F
 
 from ..utils.common import model_device
 from .data import (
   block_positions, branch_prefix_spans, chunk_prefix_spans, prefix_positions,
   strided_anchors,
 )
-from .forward import blocks_hidden, prefix_hidden, score_blocks, verify_pair
-from .loss import (
-  dspark_loss, mean_losses, prefix_distill_loss, verify_head_loss,
-)
+from .forward import blocks_hidden, prefix_hidden, score_blocks
+from .loss import mean_losses, mode_a_loss, mode_b_loss
 
 def _autocast(device, heads):
   dt = heads.lm_head.weight.dtype
@@ -39,23 +38,20 @@ def _block_loss(drafter, heads, item, chunk):
     logits, conf = score_blocks(
       drafter, h, starts, ids[steps + 1], heads.embed_tokens, heads.lm_head(h),
     )
-  return dspark_loss(logits, conf, target, drafter.params)
+  return mode_a_loss(logits, target, conf)
 
 def _prefix_loss(drafter, heads, item, starts, lens, wrongs):
   dev    = model_device(drafter)
   length = max(s + n for s, n in zip(starts, lens))
-  pos, ends, wrong = prefix_positions(starts, lens, wrongs, dev)
+  pos, _, _ = prefix_positions(starts, lens, wrongs, dev)
   ids, hidden, target = _prepare_chunk(heads, item, length, pos)
-  tokens = ids[pos]
   with _autocast(dev, heads):
     ctx = drafter.encode(hidden, torch.arange(length, device=dev))
-    h   = prefix_hidden(drafter, ctx, starts, tokens, lens, heads.embed_tokens)
+    h   = prefix_hidden(
+      drafter, ctx, starts, ids[pos], lens, heads.embed_tokens,
+    )
     logits = heads.lm_head(h)
-  loss = prefix_distill_loss(logits, target, drafter.params)
-  with _autocast(dev, heads):
-    pos_z, neg_z = verify_pair(drafter, heads, h, ids[pos + 1], ends, wrong)
-    pos_loss, neg_loss = verify_head_loss(pos_z, neg_z)
-  return loss, pos_loss, neg_loss
+  return mode_b_loss(logits, target)
 
 def backward_dual_loss(
   drafter, heads, items, rng, stride, offset,
@@ -79,7 +75,7 @@ def backward_dual_loss(
 
   n_block = n_anchors * d.normal_size
   n_total = n_block + n_prefix
-  blk_sum = pre_sum = pos_sum = neg_sum = 0.0
+  blk_sum = pre_sum = 0.0
 
   for item, anchors, spans in plans:
     # Mode A 按分块内的草稿 token 数加权，块内保留位置衰减。
@@ -90,27 +86,44 @@ def backward_dual_loss(
       (loss * (count / n_total)).backward()
       blk_sum += loss.item() * count
 
-    # Mode B 每个前缀 token 对应一个正例，每个分歧点对应一个负例。
+    # Mode B 按分块内的前缀 token 数加权。
     for starts, lens, wrongs in chunk_prefix_spans(*spans, chunk_prefix_tokens):
       count = sum(lens)
-      pre, pos, neg = _prefix_loss(drafter, heads, item, starts, lens, wrongs)
-      w_pre = count / n_total
-      w_pos = 0.5 * (count / n_prefix)
-      w_neg = 0.5 * (len(starts) / n_spans)
-      (w_pre * pre + w_pos * pos + w_neg * neg).backward()
-      pre_sum += pre.item() * count
-      pos_sum += pos.item() * count
-      neg_sum += neg.item() * len(starts)
+      loss  = _prefix_loss(drafter, heads, item, starts, lens, wrongs)
+      (loss * (count / n_total)).backward()
+      pre_sum += loss.item() * count
 
-  total, block, prefix, verify = mean_losses(
-    blk_sum, pre_sum, pos_sum, neg_sum, n_block, n_prefix, n_spans,
-  )
+  total, block, prefix = mean_losses(blk_sum, pre_sum, n_block, n_prefix)
   return {
     "total":        total,
     "block":        block,
     "prefix":       prefix,
-    "verify":       verify,
     "num_anchors":  n_anchors,
     "num_prefix":   n_prefix,
     "num_branches": n_spans,
   }
+
+STS_STEPS = 200
+STS_LR    = 0.05
+
+# 逐位温度标定（Sequential Temperature Scaling）：
+# 固定前 k-1 位标定后的累积存活概率，拟合第 k 位温度以校准前缀存活估计。
+def fit_sts_temperatures(conf_logits, accept_labels):
+  logits, labels = conf_logits.float(), accept_labels.float()
+  dev = logits.device
+  temps = torch.ones(logits.size(1), device=dev)
+  prefix_surv = labels.cumprod(1)
+  prev = torch.ones_like(prefix_surv[:, 0])
+  for k in range(logits.size(1)):
+    log_t = torch.zeros((), device=dev, requires_grad=True)
+    opt = torch.optim.Adam([log_t], lr=STS_LR)
+    for _ in range(STS_STEPS):
+      opt.zero_grad()
+      surv = (prev * (logits[:, k] / log_t.exp()).sigmoid()).clamp(
+        1e-6, 1.0 - 1e-6,
+      )
+      F.binary_cross_entropy(surv, prefix_surv[:, k]).backward()
+      opt.step()
+    temps[k] = log_t.exp().detach()
+    prev = prev * (logits[:, k] / temps[k]).sigmoid()
+  return temps

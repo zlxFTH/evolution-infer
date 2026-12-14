@@ -1,429 +1,553 @@
-[cache:valid] total=1250 cached=1250 missing=0 free_disk=35.0GB
+[cache:valid] total=1250 cached=1250 missing=0 free_disk=32.9GB
 [init] DSpark params=565.92M steps=3876 train=2583+2581 valid=1250 test=0
-[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=35.0GB
-[ep 1/6 s0] step 1/3876 loss=21.7583 (blk=14.2407 pre=13.6462 ver=0.6945) lr=1.00e-04
-[ep 1/6 s0] step 10/3876 loss=14.7973 (blk=9.3970 pre=9.4160 ver=0.6923) lr=1.00e-04
-[ep 1/6 s0] step 20/3876 loss=14.7861 (blk=9.3851 pre=9.4203 ver=0.6909) lr=1.00e-04
-[ep 1/6 s0] step 30/3876 loss=12.7895 (blk=8.1597 pre=7.8937 ver=0.6830) lr=1.00e-04
-[ep 1/6 s0] step 40/3876 loss=12.0509 (blk=7.9775 pre=6.8093 ver=0.6688) lr=1.00e-04
-[ep 1/6 s0] step 50/3876 loss=14.2253 (blk=9.0956 pre=8.8895 ver=0.6850) lr=1.00e-04
-[ep 1/6 s0] step 60/3876 loss=14.3439 (blk=9.3430 pre=8.6330 ver=0.6844) lr=9.99e-05
-[ep 1/6 s0] step 70/3876 loss=11.6377 (blk=7.6981 pre=6.5669 ver=0.6562) lr=9.99e-05
-[ep 1/6 s0] step 80/3876 loss=10.6813 (blk=7.1818 pre=5.7669 ver=0.6161) lr=9.99e-05
-[ep 1/6 s0] step 90/3876 loss=10.4029 (blk=6.8226 pre=5.8754 ver=0.6425) lr=9.99e-05
-[ep 1/6 s0] step 100/3876 loss=11.9941 (blk=7.7452 pre=7.1706 ver=0.6636) lr=9.98e-05
-[ep 1/6 s0] step 110/3876 loss=10.6094 (blk=7.0924 pre=5.7704 ver=0.6318) lr=9.98e-05
-[ep 1/6 s0] step 120/3876 loss=12.7948 (blk=8.4793 pre=7.3191 ver=0.6559) lr=9.98e-05
-[ep 1/6 s0] step 130/3876 loss=11.6673 (blk=7.6529 pre=6.7626 ver=0.6331) lr=9.97e-05
-[ep 1/6 s0] step 140/3876 loss=12.2583 (blk=8.2125 pre=6.7848 ver=0.6534) lr=9.97e-05
-[ep 1/6 s0] step 150/3876 loss=10.1976 (blk=6.7382 pre=5.6729 ver=0.6230) lr=9.96e-05
-[ep 1/6 s0] step 160/3876 loss=10.0695 (blk=6.7039 pre=5.4781 ver=0.6266) lr=9.96e-05
-[ep 1/6 s0] step 170/3876 loss=10.1562 (blk=6.8570 pre=5.4040 ver=0.5972) lr=9.95e-05
-[ep 1/6 s0] step 180/3876 loss=10.2617 (blk=6.9775 pre=5.3714 ver=0.5985) lr=9.95e-05
-[ep 1/6 s0] step 190/3876 loss=9.8150 (blk=6.4479 pre=5.5401 ver=0.5971) lr=9.94e-05
-[ep 1/6 s0] step 200/3876 loss=8.8080 (blk=5.8955 pre=4.6478 ver=0.5886) lr=9.94e-05
-[ep 1/6 s0] step 210/3876 loss=10.5659 (blk=7.0970 pre=5.7067 ver=0.6155) lr=9.93e-05
-[ep 1/6 s0] step 220/3876 loss=9.3564 (blk=6.0668 pre=5.3835 ver=0.5979) lr=9.92e-05
-[ep 1/6 s0] step 230/3876 loss=9.7885 (blk=6.7298 pre=4.9575 ver=0.5800) lr=9.91e-05
-[ep 1/6 s0] step 240/3876 loss=8.1216 (blk=5.4579 pre=4.2485 ver=0.5394) lr=9.91e-05
-[ep 1/6 s0] step 250/3876 loss=10.5814 (blk=6.8183 pre=6.2810 ver=0.6226) lr=9.90e-05
-[ep 1/6 s0] step 260/3876 loss=10.9409 (blk=7.1101 pre=6.4187 ver=0.6214) lr=9.89e-05
-[ep 1/6 s0] step 270/3876 loss=10.7971 (blk=7.1918 pre=5.9911 ver=0.6097) lr=9.88e-05
-[ep 1/6 s0] step 280/3876 loss=8.7244 (blk=5.7469 pre=4.8315 ver=0.5618) lr=9.87e-05
-[ep 1/6 s0] step 290/3876 loss=9.9889 (blk=6.7260 pre=5.4086 ver=0.5587) lr=9.86e-05
-[ep 1/6 s0] step 300/3876 loss=10.1175 (blk=6.7164 pre=5.6146 ver=0.5938) lr=9.85e-05
-[ep 1/6 s0] step 310/3876 loss=12.1204 (blk=7.8799 pre=7.2091 ver=0.6359) lr=9.84e-05
-[ep 1/6 s0] step 320/3876 loss=10.4288 (blk=6.7421 pre=6.1604 ver=0.6065) lr=9.83e-05
-[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=35.0GB
-[ep 1/6 s1] step 330/3876 loss=9.7118 (blk=6.4243 pre=5.3966 ver=0.5892) lr=9.82e-05
-[ep 1/6 s1] step 340/3876 loss=10.7539 (blk=7.0262 pre=6.1954 ver=0.6301) lr=9.81e-05
-[ep 1/6 s1] step 350/3876 loss=8.7107 (blk=5.7818 pre=4.7239 ver=0.5670) lr=9.80e-05
-[ep 1/6 s1] step 360/3876 loss=8.6769 (blk=5.7509 pre=4.7342 ver=0.5588) lr=9.79e-05
-[ep 1/6 s1] step 370/3876 loss=8.0541 (blk=5.3591 pre=4.3123 ver=0.5388) lr=9.78e-05
-[ep 1/6 s1] step 380/3876 loss=9.0351 (blk=5.8745 pre=5.1676 ver=0.5768) lr=9.77e-05
-[ep 1/6 s1] step 390/3876 loss=8.1893 (blk=5.7366 pre=3.8969 ver=0.5042) lr=9.75e-05
-[ep 1/6 s1] step 400/3876 loss=8.9771 (blk=6.1034 pre=4.6750 ver=0.5362) lr=9.74e-05
-[ep 1/6 s1] step 410/3876 loss=8.5701 (blk=5.6500 pre=4.7569 ver=0.5416) lr=9.73e-05
-[ep 1/6 s1] step 420/3876 loss=10.9854 (blk=7.3150 pre=6.1248 ver=0.6080) lr=9.71e-05
-[ep 1/6 s1] step 430/3876 loss=9.5865 (blk=6.5207 pre=5.0041 ver=0.5637) lr=9.70e-05
-[ep 1/6 s1] step 440/3876 loss=8.5138 (blk=5.6636 pre=4.5517 ver=0.5743) lr=9.69e-05
-[ep 1/6 s1] step 450/3876 loss=8.9311 (blk=5.8295 pre=5.0801 ver=0.5615) lr=9.67e-05
-[ep 1/6 s1] step 460/3876 loss=9.7852 (blk=6.3776 pre=5.6124 ver=0.6014) lr=9.66e-05
-[ep 1/6 s1] step 470/3876 loss=6.5508 (blk=4.3308 pre=3.4898 ver=0.4751) lr=9.64e-05
-[ep 1/6 s1] step 480/3876 loss=8.0885 (blk=5.5317 pre=4.1350 ver=0.4893) lr=9.63e-05
-[ep 1/6 s1] step 490/3876 loss=9.7553 (blk=6.2570 pre=5.7853 ver=0.6057) lr=9.61e-05
-[ep 1/6 s1] step 500/3876 loss=6.6756 (blk=4.2397 pre=3.8408 ver=0.5155) lr=9.60e-05
-[ep 1/6 s1] step 510/3876 loss=6.8061 (blk=4.5740 pre=3.5022 ver=0.4809) lr=9.58e-05
-[ep 1/6 s1] step 520/3876 loss=8.0678 (blk=5.2669 pre=4.5297 ver=0.5361) lr=9.56e-05
-[ep 1/6 s1] step 530/3876 loss=9.6955 (blk=6.2368 pre=5.7762 ver=0.5706) lr=9.55e-05
-[ep 1/6 s1] step 540/3876 loss=8.8227 (blk=5.9038 pre=4.7493 ver=0.5442) lr=9.53e-05
-[ep 1/6 s1] step 550/3876 loss=8.9686 (blk=5.9463 pre=4.9888 ver=0.5279) lr=9.51e-05
-[ep 1/6 s1] step 560/3876 loss=5.8355 (blk=3.9112 pre=2.9891 ver=0.4297) lr=9.50e-05
-[ep 1/6 s1] step 570/3876 loss=7.5273 (blk=4.9251 pre=4.1640 ver=0.5202) lr=9.48e-05
-[ep 1/6 s1] step 580/3876 loss=8.1681 (blk=5.3771 pre=4.4606 ver=0.5607) lr=9.46e-05
-[ep 1/6 s1] step 590/3876 loss=8.4747 (blk=5.5654 pre=4.7566 ver=0.5310) lr=9.44e-05
-[ep 1/6 s1] step 600/3876 loss=8.2073 (blk=5.4385 pre=4.4534 ver=0.5421) lr=9.42e-05
-[ep 1/6 s1] step 610/3876 loss=9.5582 (blk=6.2510 pre=5.4647 ver=0.5749) lr=9.40e-05
-[ep 1/6 s1] step 620/3876 loss=8.2160 (blk=5.4042 pre=4.5538 ver=0.5349) lr=9.38e-05
-[ep 1/6 s1] step 630/3876 loss=8.8914 (blk=5.8838 pre=4.8821 ver=0.5665) lr=9.36e-05
-[ep 1/6 s1] step 640/3876 loss=6.8607 (blk=4.6914 pre=3.3685 ver=0.4851) lr=9.34e-05
-[epoch 1/6] time=2246.8s VAL                loss=8.7705 (blk=5.7700 pre=4.9150 ver=0.5430) mat=2.23 spd=1.54x acc1=0.451 pre1=0.351 vTPR=0.693 vFPR2=0.357 vFPRc=0.310
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
+[ep 1/6 s0 off=0] step 1/3876 anc=1415 pre=5897 loss=14.8038 (blk=14.2598 pre=13.6777 ver=0.6946) lr=1.00e-04
+[ep 1/6 s0 off=0] step 10/3876 anc=567 pre=246 loss=10.1277 (blk=9.5473 pre=7.8760 ver=0.6070) lr=1.00e-04
+[ep 1/6 s0 off=0] step 20/3876 anc=3442 pre=20499 loss=9.7814 (blk=9.2293 pre=8.9199 ver=0.6922) lr=1.00e-04
+[ep 1/6 s0 off=0] step 30/3876 anc=732 pre=2800 loss=8.4515 (blk=8.0915 pre=7.5050 ver=0.6762) lr=1.00e-04
+[ep 1/6 s0 off=0] step 40/3876 anc=1103 pre=5196 loss=8.1209 (blk=7.8833 pre=6.8542 ver=0.6545) lr=1.00e-04
+[ep 1/6 s0 off=0] step 50/3876 anc=1388 pre=3418 loss=9.6591 (blk=9.1323 pre=6.8633 ver=0.5853) lr=1.00e-04
+[ep 1/6 s0 off=0] step 60/3876 anc=2141 pre=6851 loss=9.3741 (blk=8.9704 pre=7.9466 ver=0.6521) lr=9.99e-05
+[ep 1/6 s0 off=0] step 70/3876 anc=2362 pre=11594 loss=7.6496 (blk=7.8411 pre=5.9567 ver=0.6152) lr=9.99e-05
+[ep 1/6 s0 off=0] step 80/3876 anc=1489 pre=8829 loss=6.8008 (blk=6.9383 pre=5.1948 ver=0.5567) lr=9.99e-05
+[ep 1/6 s0 off=0] step 90/3876 anc=1229 pre=12015 loss=6.3267 (blk=6.8783 pre=4.1219 ver=0.5402) lr=9.99e-05
+[ep 1/6 s0 off=0] step 100/3876 anc=1350 pre=4096 loss=8.2137 (blk=7.9182 pre=7.0117 ver=0.6162) lr=9.98e-05
+[ep 1/6 s0 off=0] step 110/3876 anc=1523 pre=10945 loss=6.8118 (blk=6.8850 pre=5.1388 ver=0.5748) lr=9.98e-05
+[ep 1/6 s0 off=0] step 120/3876 anc=1063 pre=1603 loss=8.1285 (blk=7.9741 pre=7.1984 ver=0.5479) lr=9.98e-05
+[ep 1/6 s0 off=0] step 130/3876 anc=2476 pre=10161 loss=7.8982 (blk=7.5873 pre=6.5787 ver=0.5498) lr=9.97e-05
+[ep 1/6 s0 off=0] step 140/3876 anc=1760 pre=6013 loss=8.1274 (blk=8.0103 pre=5.7945 ver=0.4920) lr=9.97e-05
+[ep 1/6 s0 off=0] step 150/3876 anc=2014 pre=10737 loss=6.3978 (blk=6.6055 pre=4.1497 ver=0.4793) lr=9.96e-05
+[ep 1/6 s0 off=0] step 160/3876 anc=1560 pre=8799 loss=6.3772 (blk=6.4948 pre=4.0635 ver=0.5163) lr=9.96e-05
+[ep 1/6 s0 off=0] step 170/3876 anc=728 pre=2419 loss=6.5531 (blk=6.5951 pre=3.8685 ver=0.4295) lr=9.95e-05
+[ep 1/6 s0 off=0] step 180/3876 anc=1444 pre=4538 loss=6.7620 (blk=6.5929 pre=4.7372 ver=0.4268) lr=9.95e-05
+[ep 1/6 s0 off=0] step 190/3876 anc=1439 pre=4385 loss=6.4951 (blk=6.3942 pre=5.3526 ver=0.4786) lr=9.94e-05
+[ep 1/6 s0 off=0] step 200/3876 anc=1800 pre=13856 loss=5.7254 (blk=5.8189 pre=4.1475 ver=0.5072) lr=9.94e-05
+[ep 1/6 s0 off=0] step 210/3876 anc=2225 pre=12763 loss=6.4903 (blk=6.6411 pre=4.9634 ver=0.4790) lr=9.93e-05
+[ep 1/6 s0 off=0] step 220/3876 anc=1427 pre=8529 loss=5.8166 (blk=5.8178 pre=4.2842 ver=0.4321) lr=9.92e-05
+[ep 1/6 s0 off=0] step 230/3876 anc=2433 pre=22532 loss=6.1200 (blk=6.2533 pre=4.1666 ver=0.4357) lr=9.91e-05
+[ep 1/6 s0 off=0] step 240/3876 anc=520 pre=2768 loss=4.9035 (blk=5.0476 pre=2.6403 ver=0.3927) lr=9.91e-05
+[ep 1/6 s0 off=0] step 250/3876 anc=1479 pre=7678 loss=6.9247 (blk=6.7758 pre=5.8755 ver=0.5028) lr=9.90e-05
+[ep 1/6 s0 off=0] step 260/3876 anc=1650 pre=4752 loss=6.7595 (blk=6.6839 pre=5.5915 ver=0.5170) lr=9.89e-05
+[ep 1/6 s0 off=0] step 270/3876 anc=1244 pre=7273 loss=6.9503 (blk=6.7514 pre=4.9334 ver=0.4545) lr=9.88e-05
+[ep 1/6 s0 off=0] step 280/3876 anc=2727 pre=17184 loss=5.2494 (blk=5.4069 pre=3.8440 ver=0.5334) lr=9.87e-05
+[ep 1/6 s0 off=0] step 290/3876 anc=2558 pre=15191 loss=5.9852 (blk=6.1397 pre=4.0184 ver=0.4526) lr=9.86e-05
+[ep 1/6 s0 off=0] step 300/3876 anc=1091 pre=4508 loss=6.1677 (blk=6.0353 pre=5.0633 ver=0.4260) lr=9.85e-05
+[ep 1/6 s0 off=0] step 310/3876 anc=1854 pre=2126 loss=8.0847 (blk=7.6765 pre=6.5677 ver=0.5306) lr=9.84e-05
+[ep 1/6 s0 off=0] step 320/3876 anc=4616 pre=13988 loss=6.2431 (blk=6.2434 pre=4.7724 ver=0.5438) lr=9.83e-05
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=32.9GB
+[ep 1/6 s1 off=0] step 330/3876 anc=962 pre=2998 loss=6.1838 (blk=5.9994 pre=4.8211 ver=0.5128) lr=9.82e-05
+[ep 1/6 s1 off=0] step 340/3876 anc=3770 pre=13948 loss=6.6190 (blk=6.3847 pre=5.4601 ver=0.5530) lr=9.81e-05
+[ep 1/6 s1 off=0] step 350/3876 anc=2505 pre=13157 loss=4.9870 (blk=5.0254 pre=3.8789 ver=0.4727) lr=9.80e-05
+[ep 1/6 s1 off=0] step 360/3876 anc=1873 pre=9846 loss=4.7532 (blk=5.0344 pre=2.3529 ver=0.3914) lr=9.79e-05
+[ep 1/6 s1 off=0] step 370/3876 anc=2654 pre=18282 loss=4.7888 (blk=4.7848 pre=4.0036 ver=0.4565) lr=9.78e-05
+[ep 1/6 s1 off=0] step 380/3876 anc=1337 pre=6133 loss=5.5467 (blk=5.3813 pre=4.6227 ver=0.4868) lr=9.77e-05
+[ep 1/6 s1 off=0] step 390/3876 anc=1119 pre=4343 loss=4.6630 (blk=4.8358 pre=2.9271 ver=0.3909) lr=9.75e-05
+[ep 1/6 s1 off=0] step 400/3876 anc=6002 pre=32003 loss=5.4361 (blk=5.3887 pre=3.9393 ver=0.5016) lr=9.74e-05
+[ep 1/6 s1 off=0] step 410/3876 anc=2910 pre=25989 loss=4.7482 (blk=4.8929 pre=3.7438 ver=0.4345) lr=9.73e-05
+[ep 1/6 s1 off=0] step 420/3876 anc=2174 pre=7689 loss=6.4757 (blk=6.5163 pre=4.5811 ver=0.4388) lr=9.71e-05
+[ep 1/6 s1 off=0] step 430/3876 anc=990 pre=3095 loss=5.9424 (blk=5.8045 pre=4.7603 ver=0.4096) lr=9.70e-05
+[ep 1/6 s1 off=0] step 440/3876 anc=1870 pre=11558 loss=4.9513 (blk=5.0101 pre=2.7407 ver=0.3589) lr=9.69e-05
+[ep 1/6 s1 off=0] step 450/3876 anc=2056 pre=2222 loss=5.0955 (blk=5.0147 pre=3.2351 ver=0.3122) lr=9.67e-05
+[ep 1/6 s1 off=0] step 460/3876 anc=998 pre=6070 loss=6.0101 (blk=5.7190 pre=5.2897 ver=0.5184) lr=9.66e-05
+[ep 1/6 s1 off=0] step 470/3876 anc=1197 pre=6790 loss=3.3785 (blk=3.4537 pre=2.2958 ver=0.3832) lr=9.64e-05
+[ep 1/6 s1 off=0] step 480/3876 anc=2486 pre=4201 loss=5.1910 (blk=4.8989 pre=3.2768 ver=0.4246) lr=9.63e-05
+[ep 1/6 s1 off=0] step 490/3876 anc=1446 pre=5619 loss=6.0120 (blk=5.7653 pre=4.2899 ver=0.4443) lr=9.61e-05
+[ep 1/6 s1 off=0] step 500/3876 anc=1659 pre=13374 loss=3.6838 (blk=3.7537 pre=2.6998 ver=0.4517) lr=9.60e-05
+[ep 1/6 s1 off=0] step 510/3876 anc=2152 pre=20069 loss=3.6068 (blk=3.8569 pre=1.1829 ver=0.2632) lr=9.58e-05
+[ep 1/6 s1 off=0] step 520/3876 anc=4841 pre=39175 loss=4.3259 (blk=4.4429 pre=3.3770 ver=0.4714) lr=9.56e-05
+[ep 1/6 s1 off=0] step 530/3876 anc=1816 pre=9556 loss=5.5628 (blk=5.3644 pre=4.5464 ver=0.4446) lr=9.55e-05
+[ep 1/6 s1 off=0] step 540/3876 anc=2752 pre=12165 loss=5.2718 (blk=5.1340 pre=4.0957 ver=0.4581) lr=9.53e-05
+[ep 1/6 s1 off=0] step 550/3876 anc=977 pre=3753 loss=5.5607 (blk=5.1527 pre=5.0038 ver=0.4254) lr=9.51e-05
+[ep 1/6 s1 off=0] step 560/3876 anc=1092 pre=7856 loss=3.2180 (blk=3.4368 pre=1.9236 ver=0.3329) lr=9.50e-05
+[ep 1/6 s1 off=0] step 570/3876 anc=4836 pre=11731 loss=4.5291 (blk=4.3831 pre=3.6008 ver=0.4121) lr=9.48e-05
+[ep 1/6 s1 off=0] step 580/3876 anc=2684 pre=6719 loss=4.6436 (blk=4.5105 pre=3.2310 ver=0.4658) lr=9.46e-05
+[ep 1/6 s1 off=0] step 590/3876 anc=1456 pre=4806 loss=4.5392 (blk=4.5253 pre=2.9536 ver=0.3812) lr=9.44e-05
+[ep 1/6 s1 off=0] step 600/3876 anc=1322 pre=11119 loss=4.7606 (blk=4.6095 pre=3.9611 ver=0.4519) lr=9.42e-05
+[ep 1/6 s1 off=0] step 610/3876 anc=2588 pre=13945 loss=5.7519 (blk=5.5848 pre=4.4740 ver=0.4859) lr=9.40e-05
+[ep 1/6 s1 off=0] step 620/3876 anc=1174 pre=3702 loss=5.2383 (blk=4.9625 pre=3.9745 ver=0.4613) lr=9.38e-05
+[ep 1/6 s1 off=0] step 630/3876 anc=2100 pre=9684 loss=5.2562 (blk=5.1312 pre=4.0197 ver=0.4582) lr=9.36e-05
+[ep 1/6 s1 off=0] step 640/3876 anc=657 pre=5628 loss=4.1061 (blk=4.1451 pre=2.2033 ver=0.3233) lr=9.34e-05
+[epoch 1/6] time=7746.1s VAL                loss=5.2749 (blk=5.1347 pre=3.7658 ver=0.4063) mat=2.38 spd=1.87x acc1=0.533 pre1=0.685 vTPR=0.795 vFPR=0.198
 saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
 [cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=32.9GB
-[ep 2/6 s1] step 650/3876 loss=8.2913 (blk=5.4770 pre=4.5797 ver=0.5245) lr=9.32e-05
-[ep 2/6 s1] step 660/3876 loss=7.9862 (blk=5.3706 pre=4.1877 ver=0.5217) lr=9.30e-05
-[ep 2/6 s1] step 670/3876 loss=8.2963 (blk=5.5087 pre=4.5040 ver=0.5356) lr=9.28e-05
-[ep 2/6 s1] step 680/3876 loss=8.8223 (blk=5.7787 pre=5.0343 ver=0.5265) lr=9.26e-05
-[ep 2/6 s1] step 690/3876 loss=7.5916 (blk=5.1067 pre=4.0165 ver=0.4767) lr=9.24e-05
-[ep 2/6 s1] step 700/3876 loss=7.0965 (blk=4.8143 pre=3.6138 ver=0.4753) lr=9.22e-05
-[ep 2/6 s1] step 710/3876 loss=6.8707 (blk=4.4816 pre=3.7838 ver=0.4972) lr=9.20e-05
-[ep 2/6 s1] step 720/3876 loss=8.1058 (blk=5.2909 pre=4.5766 ver=0.5266) lr=9.17e-05
-[ep 2/6 s1] step 730/3876 loss=6.1527 (blk=3.9720 pre=3.4649 ver=0.4483) lr=9.15e-05
-[ep 2/6 s1] step 740/3876 loss=6.0492 (blk=4.0744 pre=3.0883 ver=0.4307) lr=9.13e-05
-[ep 2/6 s1] step 750/3876 loss=7.0159 (blk=4.6502 pre=3.7932 ver=0.4691) lr=9.11e-05
-[ep 2/6 s1] step 760/3876 loss=8.4683 (blk=5.4839 pre=4.8531 ver=0.5579) lr=9.08e-05
-[ep 2/6 s1] step 770/3876 loss=5.6511 (blk=3.7681 pre=2.9438 ver=0.4111) lr=9.06e-05
-[ep 2/6 s1] step 780/3876 loss=7.6018 (blk=4.9126 pre=4.3235 ver=0.5274) lr=9.04e-05
-[ep 2/6 s1] step 790/3876 loss=8.3496 (blk=5.4734 pre=4.7429 ver=0.5047) lr=9.01e-05
-[ep 2/6 s1] step 800/3876 loss=8.7714 (blk=5.7119 pre=5.0413 ver=0.5388) lr=8.99e-05
-[ep 2/6 s1] step 810/3876 loss=8.5769 (blk=5.6174 pre=4.8521 ver=0.5335) lr=8.96e-05
-[ep 2/6 s1] step 820/3876 loss=7.8932 (blk=5.1542 pre=4.4529 ver=0.5126) lr=8.94e-05
-[ep 2/6 s1] step 830/3876 loss=8.4103 (blk=5.5564 pre=4.6201 ver=0.5438) lr=8.91e-05
-[ep 2/6 s1] step 840/3876 loss=7.3753 (blk=5.0437 pre=3.7168 ver=0.4733) lr=8.89e-05
-[ep 2/6 s1] step 850/3876 loss=7.5718 (blk=5.0827 pre=4.0345 ver=0.4718) lr=8.86e-05
-[ep 2/6 s1] step 860/3876 loss=7.2848 (blk=4.9620 pre=3.7952 ver=0.4251) lr=8.84e-05
-[ep 2/6 s1] step 870/3876 loss=7.3564 (blk=4.8046 pre=4.1239 ver=0.4899) lr=8.81e-05
-[ep 2/6 s1] step 880/3876 loss=4.7537 (blk=3.2118 pre=2.3208 ver=0.3815) lr=8.78e-05
-[ep 2/6 s1] step 890/3876 loss=6.3066 (blk=4.0742 pre=3.5510 ver=0.4569) lr=8.76e-05
-[ep 2/6 s1] step 900/3876 loss=7.6484 (blk=5.0844 pre=4.1445 ver=0.4918) lr=8.73e-05
-[ep 2/6 s1] step 910/3876 loss=6.6275 (blk=4.3463 pre=3.6255 ver=0.4685) lr=8.70e-05
-[ep 2/6 s1] step 920/3876 loss=6.6689 (blk=4.3709 pre=3.6761 ver=0.4600) lr=8.68e-05
-[ep 2/6 s1] step 930/3876 loss=8.3834 (blk=5.4813 pre=4.7218 ver=0.5412) lr=8.65e-05
-[ep 2/6 s1] step 940/3876 loss=6.1030 (blk=4.1358 pre=3.0844 ver=0.4250) lr=8.62e-05
-[ep 2/6 s1] step 950/3876 loss=6.0045 (blk=4.1254 pre=2.9201 ver=0.4191) lr=8.59e-05
-[ep 2/6 s1] step 960/3876 loss=8.6540 (blk=5.6376 pre=4.9548 ver=0.5390) lr=8.56e-05
+[ep 2/6 s1 off=3] step 650/3876 anc=2098 pre=12148 loss=4.4744 (blk=4.4108 pre=3.1352 ver=0.3268) lr=9.32e-05
+[ep 2/6 s1 off=3] step 660/3876 anc=1227 pre=4574 loss=4.6510 (blk=4.4924 pre=3.1185 ver=0.3556) lr=9.30e-05
+[ep 2/6 s1 off=3] step 670/3876 anc=1671 pre=9373 loss=4.7180 (blk=4.5401 pre=3.5083 ver=0.4165) lr=9.28e-05
+[ep 2/6 s1 off=3] step 680/3876 anc=1153 pre=2139 loss=5.5142 (blk=5.3083 pre=4.0406 ver=0.4590) lr=9.26e-05
+[ep 2/6 s1 off=3] step 690/3876 anc=2322 pre=4076 loss=4.2887 (blk=4.1807 pre=3.0117 ver=0.3129) lr=9.24e-05
+[ep 2/6 s1 off=3] step 700/3876 anc=1507 pre=9912 loss=3.6761 (blk=3.7680 pre=2.5365 ver=0.3226) lr=9.22e-05
+[ep 2/6 s1 off=3] step 710/3876 anc=3323 pre=24523 loss=3.6238 (blk=3.8421 pre=2.1083 ver=0.3738) lr=9.20e-05
+[ep 2/6 s1 off=3] step 720/3876 anc=929 pre=2870 loss=4.8636 (blk=4.7286 pre=2.7354 ver=0.4335) lr=9.17e-05
+[ep 2/6 s1 off=3] step 730/3876 anc=1712 pre=11354 loss=3.4635 (blk=3.3388 pre=2.8523 ver=0.3871) lr=9.15e-05
+[ep 2/6 s1 off=3] step 740/3876 anc=1604 pre=16203 loss=3.0452 (blk=3.3084 pre=1.7159 ver=0.2572) lr=9.13e-05
+[ep 2/6 s1 off=3] step 750/3876 anc=1158 pre=6167 loss=4.0938 (blk=4.0345 pre=2.7702 ver=0.4181) lr=9.11e-05
+[ep 2/6 s1 off=3] step 760/3876 anc=998 pre=2694 loss=4.7788 (blk=4.5932 pre=3.6926 ver=0.3726) lr=9.08e-05
+[ep 2/6 s1 off=3] step 770/3876 anc=1155 pre=7254 loss=3.3816 (blk=3.3375 pre=2.0194 ver=0.3395) lr=9.06e-05
+[ep 2/6 s1 off=3] step 780/3876 anc=733 pre=1950 loss=4.6062 (blk=4.4949 pre=3.4199 ver=0.3353) lr=9.04e-05
+[ep 2/6 s1 off=3] step 790/3876 anc=1079 pre=4084 loss=4.6822 (blk=4.7895 pre=2.5036 ver=0.3201) lr=9.01e-05
+[ep 2/6 s1 off=3] step 800/3876 anc=1773 pre=1814 loss=5.4667 (blk=5.2165 pre=3.7954 ver=0.3974) lr=8.99e-05
+[ep 2/6 s1 off=3] step 810/3876 anc=2353 pre=2372 loss=4.9492 (blk=4.8618 pre=3.0720 ver=0.3135) lr=8.96e-05
+[ep 2/6 s1 off=3] step 820/3876 anc=1692 pre=4942 loss=4.8454 (blk=4.5481 pre=3.9557 ver=0.4195) lr=8.94e-05
+[ep 2/6 s1 off=3] step 830/3876 anc=2798 pre=9639 loss=4.5136 (blk=4.4609 pre=2.4524 ver=0.4047) lr=8.91e-05
+[ep 2/6 s1 off=3] step 840/3876 anc=2206 pre=10522 loss=3.9014 (blk=3.8969 pre=2.8415 ver=0.3811) lr=8.89e-05
+[ep 2/6 s1 off=3] step 850/3876 anc=1448 pre=6668 loss=4.3877 (blk=4.3795 pre=2.8938 ver=0.3396) lr=8.86e-05
+[ep 2/6 s1 off=3] step 860/3876 anc=1133 pre=6883 loss=4.0263 (blk=4.2722 pre=1.3712 ver=0.2081) lr=8.84e-05
+[ep 2/6 s1 off=3] step 870/3876 anc=2090 pre=8812 loss=4.2210 (blk=4.2738 pre=3.0006 ver=0.3162) lr=8.81e-05
+[ep 2/6 s1 off=3] step 880/3876 anc=1724 pre=10113 loss=2.3776 (blk=2.5887 pre=1.4870 ver=0.2747) lr=8.78e-05
+[ep 2/6 s1 off=3] step 890/3876 anc=2002 pre=8569 loss=3.5827 (blk=3.4358 pre=2.6894 ver=0.3782) lr=8.76e-05
+[ep 2/6 s1 off=3] step 900/3876 anc=1208 pre=5313 loss=4.4719 (blk=4.2874 pre=3.7695 ver=0.4047) lr=8.73e-05
+[ep 2/6 s1 off=3] step 910/3876 anc=2724 pre=8794 loss=3.8450 (blk=3.8037 pre=2.4672 ver=0.3860) lr=8.70e-05
+[ep 2/6 s1 off=3] step 920/3876 anc=2786 pre=7570 loss=3.6215 (blk=3.6088 pre=2.2285 ver=0.3531) lr=8.68e-05
+[ep 2/6 s1 off=3] step 930/3876 anc=2530 pre=12486 loss=4.7636 (blk=4.5684 pre=3.2227 ver=0.3913) lr=8.65e-05
+[ep 2/6 s1 off=3] step 940/3876 anc=499 pre=3824 loss=3.4138 (blk=3.3959 pre=2.0779 ver=0.3043) lr=8.62e-05
+[ep 2/6 s1 off=3] step 950/3876 anc=2783 pre=17356 loss=3.0921 (blk=3.2891 pre=2.0200 ver=0.3530) lr=8.59e-05
+[ep 2/6 s1 off=3] step 960/3876 anc=4231 pre=8124 loss=5.0071 (blk=4.8610 pre=3.3035 ver=0.3511) lr=8.56e-05
 [cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
-[ep 2/6 s0] step 970/3876 loss=6.1474 (blk=4.2581 pre=2.9128 ver=0.4329) lr=8.54e-05
-[ep 2/6 s0] step 980/3876 loss=7.2963 (blk=4.7299 pre=4.1950 ver=0.4690) lr=8.51e-05
-[ep 2/6 s0] step 990/3876 loss=7.2837 (blk=4.9505 pre=3.7170 ver=0.4747) lr=8.48e-05
-[ep 2/6 s0] step 1000/3876 loss=8.5459 (blk=5.5078 pre=4.9856 ver=0.5453) lr=8.45e-05
-[ep 2/6 s0] step 1010/3876 loss=7.4040 (blk=4.7598 pre=4.2878 ver=0.5003) lr=8.42e-05
-[ep 2/6 s0] step 1020/3876 loss=7.2197 (blk=4.7466 pre=4.0052 ver=0.4705) lr=8.39e-05
-[ep 2/6 s0] step 1030/3876 loss=6.6035 (blk=4.3749 pre=3.5773 ver=0.4400) lr=8.36e-05
-[ep 2/6 s0] step 1040/3876 loss=7.8159 (blk=4.9782 pre=4.5825 ver=0.5464) lr=8.33e-05
-[ep 2/6 s0] step 1050/3876 loss=7.9065 (blk=5.2111 pre=4.3695 ver=0.5107) lr=8.30e-05
-[ep 2/6 s0] step 1060/3876 loss=7.8854 (blk=5.0855 pre=4.5692 ver=0.5153) lr=8.27e-05
-[ep 2/6 s0] step 1070/3876 loss=7.4874 (blk=4.8757 pre=4.1576 ver=0.5328) lr=8.24e-05
-[ep 2/6 s0] step 1080/3876 loss=8.5815 (blk=5.5818 pre=4.8812 ver=0.5592) lr=8.21e-05
-[ep 2/6 s0] step 1090/3876 loss=7.6161 (blk=4.9858 pre=4.2580 ver=0.5014) lr=8.18e-05
-[ep 2/6 s0] step 1100/3876 loss=8.7609 (blk=5.7005 pre=5.0756 ver=0.5226) lr=8.14e-05
-[ep 2/6 s0] step 1110/3876 loss=5.0968 (blk=3.3979 pre=2.6391 ver=0.3794) lr=8.11e-05
-[ep 2/6 s0] step 1120/3876 loss=7.1197 (blk=4.9103 pre=3.4942 ver=0.4623) lr=8.08e-05
-[ep 2/6 s0] step 1130/3876 loss=7.8409 (blk=5.1854 pre=4.3010 ver=0.5050) lr=8.05e-05
-[ep 2/6 s0] step 1140/3876 loss=9.3994 (blk=6.0645 pre=5.5237 ver=0.5730) lr=8.02e-05
-[ep 2/6 s0] step 1150/3876 loss=6.0989 (blk=3.9311 pre=3.4581 ver=0.4388) lr=7.98e-05
-[ep 2/6 s0] step 1160/3876 loss=8.5611 (blk=5.3927 pre=5.2161 ver=0.5603) lr=7.95e-05
-[ep 2/6 s0] step 1170/3876 loss=7.0386 (blk=4.7431 pre=3.6218 ver=0.4846) lr=7.92e-05
-[ep 2/6 s0] step 1180/3876 loss=6.5621 (blk=4.3684 pre=3.5278 ver=0.4298) lr=7.89e-05
-[ep 2/6 s0] step 1190/3876 loss=6.9355 (blk=4.3412 pre=4.1395 ver=0.5246) lr=7.85e-05
-[ep 2/6 s0] step 1200/3876 loss=5.7786 (blk=3.8184 pre=3.1157 ver=0.4023) lr=7.82e-05
-[ep 2/6 s0] step 1210/3876 loss=6.0959 (blk=3.8765 pre=3.5491 ver=0.4449) lr=7.79e-05
-[ep 2/6 s0] step 1220/3876 loss=5.9204 (blk=4.0016 pre=3.1174 ver=0.3601) lr=7.75e-05
-[ep 2/6 s0] step 1230/3876 loss=5.1970 (blk=3.4664 pre=2.6995 ver=0.3809) lr=7.72e-05
-[ep 2/6 s0] step 1240/3876 loss=6.9571 (blk=4.5017 pre=3.9409 ver=0.4849) lr=7.68e-05
-[ep 2/6 s0] step 1250/3876 loss=7.4010 (blk=4.7849 pre=4.2504 ver=0.4909) lr=7.65e-05
-[ep 2/6 s0] step 1260/3876 loss=6.9768 (blk=4.5098 pre=4.0445 ver=0.4448) lr=7.61e-05
-[ep 2/6 s0] step 1270/3876 loss=8.1903 (blk=5.3831 pre=4.5679 ver=0.5233) lr=7.58e-05
-[ep 2/6 s0] step 1280/3876 loss=7.0467 (blk=4.5272 pre=4.0963 ver=0.4713) lr=7.55e-05
-[ep 2/6 s0] step 1290/3876 loss=6.4679 (blk=4.1889 pre=3.6366 ver=0.4607) lr=7.51e-05
-[epoch 2/6] time=2220.3s VAL                loss=7.6615 (blk=5.0152 pre=4.2999 ver=0.4963) mat=2.69 spd=1.87x acc1=0.555 pre1=0.418 vTPR=0.717 vFPR2=0.327 vFPRc=0.252
+[ep 2/6 s0 off=3] step 970/3876 anc=726 pre=3083 loss=3.7134 (blk=3.6863 pre=2.1994 ver=0.3100) lr=8.54e-05
+[ep 2/6 s0 off=3] step 980/3876 anc=1269 pre=5607 loss=3.7964 (blk=3.7956 pre=2.9228 ver=0.3259) lr=8.51e-05
+[ep 2/6 s0 off=3] step 990/3876 anc=2313 pre=16274 loss=4.3600 (blk=4.1479 pre=2.7062 ver=0.3819) lr=8.48e-05
+[ep 2/6 s0 off=3] step 1000/3876 anc=1126 pre=3150 loss=5.0769 (blk=4.7149 pre=4.2858 ver=0.3893) lr=8.45e-05
+[ep 2/6 s0 off=3] step 1010/3876 anc=1169 pre=6163 loss=4.4606 (blk=4.2202 pre=3.4583 ver=0.3670) lr=8.42e-05
+[ep 2/6 s0 off=3] step 1020/3876 anc=1406 pre=3342 loss=4.1285 (blk=4.0670 pre=1.9074 ver=0.3009) lr=8.39e-05
+[ep 2/6 s0 off=3] step 1030/3876 anc=817 pre=4477 loss=3.2687 (blk=3.2581 pre=2.4182 ver=0.3417) lr=8.36e-05
+[ep 2/6 s0 off=3] step 1040/3876 anc=2824 pre=16035 loss=4.0168 (blk=4.0564 pre=2.3372 ver=0.3248) lr=8.33e-05
+[ep 2/6 s0 off=3] step 1050/3876 anc=1495 pre=3378 loss=4.4161 (blk=4.3550 pre=2.2462 ver=0.3346) lr=8.30e-05
+[ep 2/6 s0 off=3] step 1060/3876 anc=701 pre=4687 loss=4.2479 (blk=4.1843 pre=3.1485 ver=0.3222) lr=8.27e-05
+[ep 2/6 s0 off=3] step 1070/3876 anc=3174 pre=11493 loss=4.1664 (blk=3.9595 pre=3.0903 ver=0.4293) lr=8.24e-05
+[ep 2/6 s0 off=3] step 1080/3876 anc=2649 pre=11508 loss=5.0694 (blk=4.7414 pre=3.9190 ver=0.4516) lr=8.21e-05
+[ep 2/6 s0 off=3] step 1090/3876 anc=1446 pre=2239 loss=4.3789 (blk=4.1712 pre=2.5951 ver=0.3475) lr=8.18e-05
+[ep 2/6 s0 off=3] step 1100/3876 anc=592 pre=1363 loss=5.4292 (blk=5.1233 pre=4.2577 ver=0.4213) lr=8.14e-05
+[ep 2/6 s0 off=3] step 1110/3876 anc=2248 pre=13145 loss=2.8198 (blk=3.0441 pre=1.4609 ver=0.2913) lr=8.11e-05
+[ep 2/6 s0 off=3] step 1120/3876 anc=1380 pre=9114 loss=4.1472 (blk=4.1632 pre=2.6958 ver=0.3578) lr=8.08e-05
+[ep 2/6 s0 off=3] step 1130/3876 anc=3919 pre=14765 loss=4.6880 (blk=4.4854 pre=3.5543 ver=0.4097) lr=8.05e-05
+[ep 2/6 s0 off=3] step 1140/3876 anc=1884 pre=13172 loss=5.2601 (blk=5.1896 pre=3.5329 ver=0.3902) lr=8.02e-05
+[ep 2/6 s0 off=3] step 1150/3876 anc=1342 pre=9899 loss=3.2378 (blk=3.2803 pre=2.5233 ver=0.2955) lr=7.98e-05
+[ep 2/6 s0 off=3] step 1160/3876 anc=4497 pre=14213 loss=4.7824 (blk=4.4895 pre=4.1681 ver=0.4049) lr=7.95e-05
+[ep 2/6 s0 off=3] step 1170/3876 anc=1782 pre=4748 loss=4.2260 (blk=4.1260 pre=2.8948 ver=0.3656) lr=7.92e-05
+[ep 2/6 s0 off=3] step 1180/3876 anc=2524 pre=17595 loss=3.8569 (blk=3.7871 pre=3.1154 ver=0.3228) lr=7.89e-05
+[ep 2/6 s0 off=3] step 1190/3876 anc=1534 pre=9936 loss=3.7686 (blk=3.5524 pre=3.0428 ver=0.4017) lr=7.85e-05
+[ep 2/6 s0 off=3] step 1200/3876 anc=1023 pre=5358 loss=3.2848 (blk=3.2598 pre=2.7380 ver=0.3010) lr=7.82e-05
+[ep 2/6 s0 off=3] step 1210/3876 anc=1946 pre=5354 loss=3.6013 (blk=3.4465 pre=2.9788 ver=0.3245) lr=7.79e-05
+[ep 2/6 s0 off=3] step 1220/3876 anc=1230 pre=9260 loss=3.3753 (blk=3.4964 pre=1.2262 ver=0.2025) lr=7.75e-05
+[ep 2/6 s0 off=3] step 1230/3876 anc=2707 pre=18454 loss=2.7651 (blk=2.8660 pre=1.8207 ver=0.3084) lr=7.72e-05
+[ep 2/6 s0 off=3] step 1240/3876 anc=2500 pre=13299 loss=3.2559 (blk=3.6224 pre=1.5212 ver=0.3124) lr=7.68e-05
+[ep 2/6 s0 off=3] step 1250/3876 anc=1879 pre=5692 loss=4.4388 (blk=4.1814 pre=3.3306 ver=0.3534) lr=7.65e-05
+[ep 2/6 s0 off=3] step 1260/3876 anc=1118 pre=2718 loss=4.1536 (blk=3.9936 pre=2.4476 ver=0.3259) lr=7.61e-05
+[ep 2/6 s0 off=3] step 1270/3876 anc=718 pre=1940 loss=4.8366 (blk=4.6392 pre=3.6873 ver=0.3179) lr=7.58e-05
+[ep 2/6 s0 off=3] step 1280/3876 anc=1177 pre=5378 loss=3.7572 (blk=3.6609 pre=2.8121 ver=0.3425) lr=7.55e-05
+[ep 2/6 s0 off=3] step 1290/3876 anc=1701 pre=7899 loss=3.5511 (blk=3.3203 pre=2.5672 ver=0.4157) lr=7.51e-05
+[epoch 2/6] time=7699.4s VAL                loss=4.4995 (blk=4.3775 pre=3.0803 ver=0.3505) mat=2.90 spd=2.25x acc1=0.625 pre1=0.763 vTPR=0.805 vFPR=0.102
 saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
 [cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
-[ep 3/6 s0] step 1300/3876 loss=6.3724 (blk=4.1549 pre=3.5824 ver=0.4263) lr=7.48e-05
-[ep 3/6 s0] step 1310/3876 loss=6.8107 (blk=4.4380 pre=3.7650 ver=0.4902) lr=7.44e-05
-[ep 3/6 s0] step 1320/3876 loss=7.2130 (blk=4.8326 pre=3.8373 ver=0.4617) lr=7.40e-05
-[ep 3/6 s0] step 1330/3876 loss=7.2168 (blk=4.7879 pre=3.9238 ver=0.4670) lr=7.37e-05
-[ep 3/6 s0] step 1340/3876 loss=6.9353 (blk=4.5644 pre=3.8739 ver=0.4340) lr=7.33e-05
-[ep 3/6 s0] step 1350/3876 loss=6.2047 (blk=4.0577 pre=3.3972 ver=0.4484) lr=7.30e-05
-[ep 3/6 s0] step 1360/3876 loss=5.3109 (blk=3.5667 pre=2.6838 ver=0.4023) lr=7.26e-05
-[ep 3/6 s0] step 1370/3876 loss=8.3834 (blk=5.4889 pre=4.7845 ver=0.5023) lr=7.23e-05
-[ep 3/6 s0] step 1380/3876 loss=7.0555 (blk=4.8159 pre=3.5573 ver=0.4609) lr=7.19e-05
-[ep 3/6 s0] step 1390/3876 loss=8.1373 (blk=5.4509 pre=4.3453 ver=0.5137) lr=7.15e-05
-[ep 3/6 s0] step 1400/3876 loss=7.0334 (blk=4.6428 pre=3.8552 ver=0.4630) lr=7.12e-05
-[ep 3/6 s0] step 1410/3876 loss=4.6230 (blk=3.0565 pre=2.4472 ver=0.3429) lr=7.08e-05
-[ep 3/6 s0] step 1420/3876 loss=6.9273 (blk=4.6150 pre=3.6696 ver=0.4774) lr=7.04e-05
-[ep 3/6 s0] step 1430/3876 loss=5.4033 (blk=3.6467 pre=2.7374 ver=0.3879) lr=7.00e-05
-[ep 3/6 s0] step 1440/3876 loss=6.6130 (blk=4.3350 pre=3.6567 ver=0.4496) lr=6.97e-05
-[ep 3/6 s0] step 1450/3876 loss=5.1242 (blk=3.3363 pre=2.7696 ver=0.4031) lr=6.93e-05
-[ep 3/6 s0] step 1460/3876 loss=6.1991 (blk=4.1575 pre=3.2337 ver=0.4248) lr=6.89e-05
-[ep 3/6 s0] step 1470/3876 loss=6.0843 (blk=4.1429 pre=3.0567 ver=0.4131) lr=6.86e-05
-[ep 3/6 s0] step 1480/3876 loss=4.0471 (blk=2.7239 pre=1.9684 ver=0.3390) lr=6.82e-05
-[ep 3/6 s0] step 1490/3876 loss=3.4928 (blk=2.3735 pre=1.7179 ver=0.2604) lr=6.78e-05
-[ep 3/6 s0] step 1500/3876 loss=5.3612 (blk=3.4354 pre=2.9844 ver=0.4336) lr=6.74e-05
-[ep 3/6 s0] step 1510/3876 loss=7.9112 (blk=5.1982 pre=4.4833 ver=0.4713) lr=6.70e-05
-[ep 3/6 s0] step 1520/3876 loss=7.8531 (blk=5.1756 pre=4.3334 ver=0.5108) lr=6.67e-05
-[ep 3/6 s0] step 1530/3876 loss=8.1210 (blk=5.2741 pre=4.6844 ver=0.5047) lr=6.63e-05
-[ep 3/6 s0] step 1540/3876 loss=4.1154 (blk=2.7769 pre=2.0373 ver=0.3198) lr=6.59e-05
-[ep 3/6 s0] step 1550/3876 loss=6.6603 (blk=4.3828 pre=3.6407 ver=0.4571) lr=6.55e-05
-[ep 3/6 s0] step 1560/3876 loss=6.8360 (blk=4.6125 pre=3.5413 ver=0.4529) lr=6.51e-05
-[ep 3/6 s0] step 1570/3876 loss=7.1701 (blk=4.5903 pre=4.1408 ver=0.5093) lr=6.47e-05
-[ep 3/6 s0] step 1580/3876 loss=6.3731 (blk=4.2250 pre=3.4164 ver=0.4398) lr=6.43e-05
-[ep 3/6 s0] step 1590/3876 loss=5.1119 (blk=3.3596 pre=2.6868 ver=0.4089) lr=6.40e-05
-[ep 3/6 s0] step 1600/3876 loss=5.9454 (blk=4.1787 pre=2.7360 ver=0.3987) lr=6.36e-05
-[ep 3/6 s0] step 1610/3876 loss=6.2009 (blk=4.1543 pre=3.2383 ver=0.4274) lr=6.32e-05
+[ep 3/6 s0 off=0] step 1300/3876 anc=1021 pre=6451 loss=3.5579 (blk=3.5193 pre=1.9463 ver=0.3084) lr=7.48e-05
+[ep 3/6 s0 off=0] step 1310/3876 anc=1494 pre=5223 loss=3.7112 (blk=3.6492 pre=2.1691 ver=0.3331) lr=7.44e-05
+[ep 3/6 s0 off=0] step 1320/3876 anc=668 pre=2699 loss=3.8144 (blk=3.7562 pre=3.1056 ver=0.3218) lr=7.40e-05
+[ep 3/6 s0 off=0] step 1330/3876 anc=1055 pre=3477 loss=4.0424 (blk=4.0411 pre=2.2769 ver=0.3379) lr=7.37e-05
+[ep 3/6 s0 off=0] step 1340/3876 anc=982 pre=5633 loss=3.9756 (blk=3.8889 pre=2.8858 ver=0.3304) lr=7.33e-05
+[ep 3/6 s0 off=0] step 1350/3876 anc=660 pre=1730 loss=3.3227 (blk=3.5050 pre=1.7532 ver=0.2704) lr=7.30e-05
+[ep 3/6 s0 off=0] step 1360/3876 anc=1129 pre=8178 loss=2.6808 (blk=2.6870 pre=1.1916 ver=0.2481) lr=7.26e-05
+[ep 3/6 s0 off=0] step 1370/3876 anc=1660 pre=7253 loss=4.4055 (blk=4.4367 pre=2.1579 ver=0.2512) lr=7.23e-05
+[ep 3/6 s0 off=0] step 1380/3876 anc=1002 pre=1601 loss=4.0661 (blk=4.0421 pre=1.9234 ver=0.2529) lr=7.19e-05
+[ep 3/6 s0 off=0] step 1390/3876 anc=6521 pre=15358 loss=4.4471 (blk=4.2523 pre=2.9351 ver=0.4343) lr=7.15e-05
+[ep 3/6 s0 off=0] step 1400/3876 anc=1394 pre=3861 loss=3.8732 (blk=3.7184 pre=2.8644 ver=0.3396) lr=7.12e-05
+[ep 3/6 s0 off=0] step 1410/3876 anc=1446 pre=17746 loss=1.8820 (blk=2.1286 pre=1.2936 ver=0.2264) lr=7.08e-05
+[ep 3/6 s0 off=0] step 1420/3876 anc=1871 pre=5673 loss=3.4726 (blk=3.5560 pre=1.6259 ver=0.2830) lr=7.04e-05
+[ep 3/6 s0 off=0] step 1430/3876 anc=1826 pre=17362 loss=2.8297 (blk=3.1175 pre=1.5883 ver=0.2977) lr=7.00e-05
+[ep 3/6 s0 off=0] step 1440/3876 anc=2149 pre=12340 loss=3.2766 (blk=3.2372 pre=2.2251 ver=0.3338) lr=6.97e-05
+[ep 3/6 s0 off=0] step 1450/3876 anc=2168 pre=9700 loss=2.4240 (blk=2.4567 pre=1.6615 ver=0.2884) lr=6.93e-05
+[ep 3/6 s0 off=0] step 1460/3876 anc=1434 pre=7905 loss=2.9330 (blk=2.9921 pre=1.9765 ver=0.2399) lr=6.89e-05
+[ep 3/6 s0 off=0] step 1470/3876 anc=1513 pre=10585 loss=3.4552 (blk=3.3561 pre=1.8963 ver=0.2731) lr=6.86e-05
+[ep 3/6 s0 off=0] step 1480/3876 anc=1296 pre=12130 loss=1.7697 (blk=2.0287 pre=0.8156 ver=0.2466) lr=6.82e-05
+[ep 3/6 s0 off=0] step 1490/3876 anc=605 pre=5724 loss=1.6971 (blk=1.9997 pre=0.9240 ver=0.2060) lr=6.78e-05
+[ep 3/6 s0 off=0] step 1500/3876 anc=2296 pre=12031 loss=2.8112 (blk=2.7661 pre=1.9261 ver=0.3250) lr=6.74e-05
+[ep 3/6 s0 off=0] step 1510/3876 anc=4800 pre=10418 loss=4.3601 (blk=4.2455 pre=3.1317 ver=0.3103) lr=6.70e-05
+[ep 3/6 s0 off=0] step 1520/3876 anc=1399 pre=4932 loss=4.1330 (blk=4.0548 pre=2.6300 ver=0.3670) lr=6.67e-05
+[ep 3/6 s0 off=0] step 1530/3876 anc=1847 pre=3771 loss=4.4335 (blk=4.3306 pre=3.0371 ver=0.3220) lr=6.63e-05
+[ep 3/6 s0 off=0] step 1540/3876 anc=2352 pre=13603 loss=1.9865 (blk=2.1573 pre=1.0452 ver=0.2251) lr=6.59e-05
+[ep 3/6 s0 off=0] step 1550/3876 anc=1198 pre=8178 loss=3.2636 (blk=3.4464 pre=2.0903 ver=0.3176) lr=6.55e-05
+[ep 3/6 s0 off=0] step 1560/3876 anc=566 pre=729 loss=3.9617 (blk=3.9027 pre=1.6748 ver=0.2937) lr=6.51e-05
+[ep 3/6 s0 off=0] step 1570/3876 anc=1738 pre=9263 loss=3.5913 (blk=3.5009 pre=2.5749 ver=0.4175) lr=6.47e-05
+[ep 3/6 s0 off=0] step 1580/3876 anc=2655 pre=15819 loss=3.3706 (blk=3.4927 pre=2.3008 ver=0.2506) lr=6.43e-05
+[ep 3/6 s0 off=0] step 1590/3876 anc=1157 pre=5247 loss=2.7499 (blk=2.6802 pre=1.8497 ver=0.3049) lr=6.40e-05
+[ep 3/6 s0 off=0] step 1600/3876 anc=970 pre=9075 loss=3.1913 (blk=3.3455 pre=1.5700 ver=0.3775) lr=6.36e-05
+[ep 3/6 s0 off=0] step 1610/3876 anc=2248 pre=10904 loss=3.1771 (blk=3.2041 pre=1.5058 ver=0.2225) lr=6.32e-05
 [cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=32.9GB
-[ep 3/6 s1] step 1620/3876 loss=7.2872 (blk=4.8104 pre=4.0050 ver=0.4743) lr=6.28e-05
-[ep 3/6 s1] step 1630/3876 loss=6.9746 (blk=4.5871 pre=3.8220 ver=0.4765) lr=6.24e-05
-[ep 3/6 s1] step 1640/3876 loss=5.9193 (blk=3.8098 pre=3.3665 ver=0.4262) lr=6.20e-05
-[ep 3/6 s1] step 1650/3876 loss=6.6974 (blk=4.2808 pre=3.9142 ver=0.4594) lr=6.16e-05
-[ep 3/6 s1] step 1660/3876 loss=7.0477 (blk=4.5170 pre=4.0055 ver=0.5280) lr=6.12e-05
-[ep 3/6 s1] step 1670/3876 loss=5.5054 (blk=3.7932 pre=2.6239 ver=0.4003) lr=6.08e-05
-[ep 3/6 s1] step 1680/3876 loss=6.8127 (blk=4.4787 pre=3.7630 ver=0.4525) lr=6.04e-05
-[ep 3/6 s1] step 1690/3876 loss=8.3070 (blk=5.4051 pre=4.7143 ver=0.5448) lr=6.00e-05
-[ep 3/6 s1] step 1700/3876 loss=6.9106 (blk=4.3296 pre=4.1866 ver=0.4877) lr=5.96e-05
-[ep 3/6 s1] step 1710/3876 loss=7.6504 (blk=4.9668 pre=4.3689 ver=0.4991) lr=5.92e-05
-[ep 3/6 s1] step 1720/3876 loss=5.2981 (blk=3.7191 pre=2.4813 ver=0.3383) lr=5.88e-05
-[ep 3/6 s1] step 1730/3876 loss=8.5874 (blk=5.5206 pre=5.0174 ver=0.5581) lr=5.84e-05
-[ep 3/6 s1] step 1740/3876 loss=5.5725 (blk=3.8234 pre=2.6790 ver=0.4096) lr=5.80e-05
-[ep 3/6 s1] step 1750/3876 loss=5.4068 (blk=3.5272 pre=2.9004 ver=0.4294) lr=5.76e-05
-[ep 3/6 s1] step 1760/3876 loss=4.7829 (blk=3.2481 pre=2.3729 ver=0.3483) lr=5.72e-05
-[ep 3/6 s1] step 1770/3876 loss=6.2931 (blk=4.2002 pre=3.2921 ver=0.4469) lr=5.68e-05
-[ep 3/6 s1] step 1780/3876 loss=4.7558 (blk=3.2178 pre=2.3929 ver=0.3415) lr=5.64e-05
-[ep 3/6 s1] step 1790/3876 loss=5.7744 (blk=3.7887 pre=3.2125 ver=0.3794) lr=5.60e-05
-[ep 3/6 s1] step 1800/3876 loss=5.8379 (blk=3.7657 pre=3.3516 ver=0.3965) lr=5.56e-05
-[ep 3/6 s1] step 1810/3876 loss=6.9049 (blk=4.5257 pre=3.8244 ver=0.4670) lr=5.52e-05
-[ep 3/6 s1] step 1820/3876 loss=4.9774 (blk=3.3417 pre=2.4945 ver=0.3885) lr=5.48e-05
-[ep 3/6 s1] step 1830/3876 loss=5.1637 (blk=3.5044 pre=2.5459 ver=0.3864) lr=5.44e-05
-[ep 3/6 s1] step 1840/3876 loss=6.7205 (blk=4.4383 pre=3.6464 ver=0.4589) lr=5.40e-05
-[ep 3/6 s1] step 1850/3876 loss=4.4629 (blk=3.1044 pre=2.0743 ver=0.3214) lr=5.36e-05
-[ep 3/6 s1] step 1860/3876 loss=6.7273 (blk=4.4217 pre=3.7228 ver=0.4442) lr=5.32e-05
-[ep 3/6 s1] step 1870/3876 loss=4.2175 (blk=3.0243 pre=1.8136 ver=0.2864) lr=5.28e-05
-[ep 3/6 s1] step 1880/3876 loss=5.3313 (blk=3.4955 pre=2.8842 ver=0.3937) lr=5.24e-05
-[ep 3/6 s1] step 1890/3876 loss=6.4394 (blk=4.2250 pre=3.5466 ver=0.4411) lr=5.20e-05
-[ep 3/6 s1] step 1900/3876 loss=5.4545 (blk=3.6435 pre=2.8208 ver=0.4006) lr=5.16e-05
-[ep 3/6 s1] step 1910/3876 loss=5.4116 (blk=3.4535 pre=3.1228 ver=0.3968) lr=5.12e-05
-[ep 3/6 s1] step 1920/3876 loss=7.0954 (blk=4.5622 pre=4.0481 ver=0.5092) lr=5.08e-05
-[ep 3/6 s1] step 1930/3876 loss=6.5920 (blk=4.3878 pre=3.5213 ver=0.4437) lr=5.04e-05
-[epoch 3/6] time=2274.3s VAL                loss=7.0728 (blk=4.6139 pre=3.9716 ver=0.4730) mat=2.95 spd=1.98x acc1=0.605 pre1=0.456 vTPR=0.761 vFPR2=0.351 vFPRc=0.247
-saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
-[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=32.9GB
-[ep 4/6 s1] step 1940/3876 loss=5.8812 (blk=3.9123 pre=3.0671 ver=0.4354) lr=5.00e-05
-[ep 4/6 s1] step 1950/3876 loss=4.8023 (blk=3.2149 pre=2.4520 ver=0.3614) lr=4.96e-05
-[ep 4/6 s1] step 1960/3876 loss=4.4705 (blk=3.1615 pre=1.9428 ver=0.3376) lr=4.91e-05
-[ep 4/6 s1] step 1970/3876 loss=7.6536 (blk=5.0385 pre=4.2411 ver=0.4945) lr=4.87e-05
-[ep 4/6 s1] step 1980/3876 loss=6.3668 (blk=4.2262 pre=3.4435 ver=0.4188) lr=4.83e-05
-[ep 4/6 s1] step 1990/3876 loss=4.9989 (blk=3.4782 pre=2.3824 ver=0.3294) lr=4.79e-05
-[ep 4/6 s1] step 2000/3876 loss=4.7202 (blk=3.3442 pre=2.0896 ver=0.3312) lr=4.75e-05
-[ep 4/6 s1] step 2010/3876 loss=4.7843 (blk=3.2740 pre=2.3498 ver=0.3354) lr=4.71e-05
-[ep 4/6 s1] step 2020/3876 loss=5.0440 (blk=3.4397 pre=2.5312 ver=0.3387) lr=4.67e-05
-[ep 4/6 s1] step 2030/3876 loss=6.0771 (blk=4.0406 pre=3.2621 ver=0.4055) lr=4.63e-05
-[ep 4/6 s1] step 2040/3876 loss=4.5693 (blk=3.0491 pre=2.3166 ver=0.3619) lr=4.59e-05
-[ep 4/6 s1] step 2050/3876 loss=6.6843 (blk=4.3224 pre=3.7300 ver=0.4969) lr=4.55e-05
-[ep 4/6 s1] step 2060/3876 loss=7.2316 (blk=4.7768 pre=3.9699 ver=0.4698) lr=4.51e-05
-[ep 4/6 s1] step 2070/3876 loss=5.9688 (blk=3.9319 pre=3.2238 ver=0.4250) lr=4.47e-05
-[ep 4/6 s1] step 2080/3876 loss=6.5548 (blk=4.3260 pre=3.5500 ver=0.4537) lr=4.43e-05
-[ep 4/6 s1] step 2090/3876 loss=3.6425 (blk=2.5439 pre=1.6545 ver=0.2714) lr=4.39e-05
-[ep 4/6 s1] step 2100/3876 loss=4.5228 (blk=3.0321 pre=2.2298 ver=0.3758) lr=4.35e-05
-[ep 4/6 s1] step 2110/3876 loss=6.8892 (blk=4.5272 pre=3.7875 ver=0.4682) lr=4.31e-05
-[ep 4/6 s1] step 2120/3876 loss=5.3575 (blk=3.5828 pre=2.8441 ver=0.3527) lr=4.27e-05
-[ep 4/6 s1] step 2130/3876 loss=6.5399 (blk=4.3780 pre=3.4479 ver=0.4380) lr=4.23e-05
-[ep 4/6 s1] step 2140/3876 loss=5.9260 (blk=3.8685 pre=3.2359 ver=0.4396) lr=4.19e-05
-[ep 4/6 s1] step 2150/3876 loss=4.5271 (blk=3.0762 pre=2.2442 ver=0.3288) lr=4.15e-05
-[ep 4/6 s1] step 2160/3876 loss=4.6075 (blk=3.2833 pre=2.0303 ver=0.3090) lr=4.11e-05
-[ep 4/6 s1] step 2170/3876 loss=3.9959 (blk=2.7230 pre=1.9523 ver=0.2967) lr=4.07e-05
-[ep 4/6 s1] step 2180/3876 loss=5.6993 (blk=3.6764 pre=3.2114 ver=0.4172) lr=4.03e-05
-[ep 4/6 s1] step 2190/3876 loss=5.5682 (blk=3.6794 pre=2.9737 ver=0.4019) lr=3.99e-05
-[ep 4/6 s1] step 2200/3876 loss=5.9040 (blk=3.8322 pre=3.3025 ver=0.4205) lr=3.95e-05
-[ep 4/6 s1] step 2210/3876 loss=7.0912 (blk=4.6321 pre=3.9170 ver=0.5006) lr=3.91e-05
-[ep 4/6 s1] step 2220/3876 loss=6.0467 (blk=3.9261 pre=3.3863 ver=0.4274) lr=3.87e-05
-[ep 4/6 s1] step 2230/3876 loss=6.6231 (blk=4.4989 pre=3.3838 ver=0.4323) lr=3.83e-05
-[ep 4/6 s1] step 2240/3876 loss=6.9734 (blk=4.5558 pre=3.8796 ver=0.4778) lr=3.79e-05
-[ep 4/6 s1] step 2250/3876 loss=5.6595 (blk=3.7285 pre=3.0353 ver=0.4134) lr=3.75e-05
-[ep 4/6 s1] step 2260/3876 loss=3.8059 (blk=2.7969 pre=1.4927 ver=0.2626) lr=3.71e-05
-[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
-[ep 4/6 s0] step 2270/3876 loss=5.4950 (blk=3.8205 pre=2.5597 ver=0.3947) lr=3.67e-05
-[ep 4/6 s0] step 2280/3876 loss=5.6447 (blk=3.8576 pre=2.7472 ver=0.4135) lr=3.64e-05
-[ep 4/6 s0] step 2290/3876 loss=4.9620 (blk=3.3470 pre=2.5184 ver=0.3558) lr=3.60e-05
-[ep 4/6 s0] step 2300/3876 loss=5.0716 (blk=3.2952 pre=2.7887 ver=0.3820) lr=3.56e-05
-[ep 4/6 s0] step 2310/3876 loss=7.3519 (blk=4.7811 pre=4.1887 ver=0.4765) lr=3.52e-05
-[ep 4/6 s0] step 2320/3876 loss=6.9413 (blk=4.7004 pre=3.5971 ver=0.4424) lr=3.48e-05
-[ep 4/6 s0] step 2330/3876 loss=6.5720 (blk=4.2859 pre=3.7227 ver=0.4248) lr=3.44e-05
-[ep 4/6 s0] step 2340/3876 loss=5.4702 (blk=3.5917 pre=2.9496 ver=0.4037) lr=3.40e-05
-[ep 4/6 s0] step 2350/3876 loss=6.9051 (blk=4.5475 pre=3.7996 ver=0.4578) lr=3.37e-05
-[ep 4/6 s0] step 2360/3876 loss=5.1819 (blk=3.5037 pre=2.6235 ver=0.3665) lr=3.33e-05
-[ep 4/6 s0] step 2370/3876 loss=5.3456 (blk=3.5103 pre=2.8583 ver=0.4062) lr=3.29e-05
-[ep 4/6 s0] step 2380/3876 loss=4.5823 (blk=3.2017 pre=2.1065 ver=0.3273) lr=3.25e-05
-[ep 4/6 s0] step 2390/3876 loss=5.4369 (blk=3.6414 pre=2.7930 ver=0.3991) lr=3.21e-05
-[ep 4/6 s0] step 2400/3876 loss=5.6834 (blk=3.6585 pre=3.1887 ver=0.4306) lr=3.17e-05
-[ep 4/6 s0] step 2410/3876 loss=5.5522 (blk=3.7058 pre=2.9467 ver=0.3731) lr=3.14e-05
-[ep 4/6 s0] step 2420/3876 loss=6.5446 (blk=4.1659 pre=3.8055 ver=0.4759) lr=3.10e-05
-[ep 4/6 s0] step 2430/3876 loss=5.0853 (blk=3.4579 pre=2.5344 ver=0.3602) lr=3.06e-05
-[ep 4/6 s0] step 2440/3876 loss=5.7111 (blk=3.8570 pre=2.9079 ver=0.4001) lr=3.02e-05
-[ep 4/6 s0] step 2450/3876 loss=4.7593 (blk=3.3464 pre=2.1691 ver=0.3284) lr=2.99e-05
-[ep 4/6 s0] step 2460/3876 loss=5.6333 (blk=3.8054 pre=2.9317 ver=0.3620) lr=2.95e-05
-[ep 4/6 s0] step 2470/3876 loss=4.9639 (blk=3.1190 pre=2.8467 ver=0.4215) lr=2.91e-05
-[ep 4/6 s0] step 2480/3876 loss=4.6762 (blk=3.3228 pre=2.0487 ver=0.3290) lr=2.88e-05
-[ep 4/6 s0] step 2490/3876 loss=4.8722 (blk=3.1599 pre=2.6595 ver=0.3826) lr=2.84e-05
-[ep 4/6 s0] step 2500/3876 loss=5.4746 (blk=3.7111 pre=2.7499 ver=0.3885) lr=2.80e-05
-[ep 4/6 s0] step 2510/3876 loss=5.6200 (blk=3.7602 pre=2.9459 ver=0.3869) lr=2.77e-05
-[ep 4/6 s0] step 2520/3876 loss=7.3379 (blk=4.7473 pre=4.1813 ver=0.5000) lr=2.73e-05
-[ep 4/6 s0] step 2530/3876 loss=3.9776 (blk=2.7358 pre=1.8917 ver=0.2960) lr=2.70e-05
-[ep 4/6 s0] step 2540/3876 loss=5.2474 (blk=3.4698 pre=2.7872 ver=0.3839) lr=2.66e-05
-[ep 4/6 s0] step 2550/3876 loss=4.6158 (blk=2.9754 pre=2.5403 ver=0.3703) lr=2.62e-05
-[ep 4/6 s0] step 2560/3876 loss=3.6272 (blk=2.3662 pre=1.9313 ver=0.2954) lr=2.59e-05
-[ep 4/6 s0] step 2570/3876 loss=5.5322 (blk=3.5699 pre=3.1304 ver=0.3971) lr=2.55e-05
-[ep 4/6 s0] step 2580/3876 loss=6.8741 (blk=4.4709 pre=3.8443 ver=0.4811) lr=2.52e-05
-[epoch 4/6] time=1886.1s VAL                loss=6.7129 (blk=4.3601 pre=3.7729 ver=0.4663) mat=3.18 spd=2.16x acc1=0.641 pre1=0.480 vTPR=0.699 vFPR2=0.261 vFPRc=0.175
-saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
-[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
-[ep 5/6 s0] step 2590/3876 loss=6.5026 (blk=4.2987 pre=3.5301 ver=0.4388) lr=2.48e-05
-[ep 5/6 s0] step 2600/3876 loss=5.1740 (blk=3.2340 pre=3.0657 ver=0.4072) lr=2.45e-05
-[ep 5/6 s0] step 2610/3876 loss=4.2342 (blk=2.8762 pre=2.1467 ver=0.2846) lr=2.41e-05
-[ep 5/6 s0] step 2620/3876 loss=4.4056 (blk=3.0773 pre=2.0537 ver=0.3015) lr=2.38e-05
-[ep 5/6 s0] step 2630/3876 loss=4.4598 (blk=3.0169 pre=2.2718 ver=0.3070) lr=2.34e-05
-[ep 5/6 s0] step 2640/3876 loss=5.8909 (blk=3.8488 pre=3.2356 ver=0.4243) lr=2.31e-05
-[ep 5/6 s0] step 2650/3876 loss=5.2511 (blk=3.3555 pre=2.9253 ver=0.4329) lr=2.28e-05
-[ep 5/6 s0] step 2660/3876 loss=4.3259 (blk=3.0116 pre=1.9660 ver=0.3313) lr=2.24e-05
-[ep 5/6 s0] step 2670/3876 loss=3.6344 (blk=2.5051 pre=1.7377 ver=0.2604) lr=2.21e-05
-[ep 5/6 s0] step 2680/3876 loss=3.5623 (blk=2.5547 pre=1.5304 ver=0.2424) lr=2.17e-05
-[ep 5/6 s0] step 2690/3876 loss=4.9024 (blk=3.2977 pre=2.4849 ver=0.3622) lr=2.14e-05
-[ep 5/6 s0] step 2700/3876 loss=5.0231 (blk=3.4261 pre=2.5157 ver=0.3391) lr=2.11e-05
-[ep 5/6 s0] step 2710/3876 loss=6.2590 (blk=4.1978 pre=3.2957 ver=0.4134) lr=2.07e-05
-[ep 5/6 s0] step 2720/3876 loss=4.6173 (blk=3.0682 pre=2.3899 ver=0.3542) lr=2.04e-05
-[ep 5/6 s0] step 2730/3876 loss=4.9230 (blk=3.4371 pre=2.3282 ver=0.3218) lr=2.01e-05
-[ep 5/6 s0] step 2740/3876 loss=6.5259 (blk=4.2415 pre=3.5902 ver=0.4893) lr=1.98e-05
-[ep 5/6 s0] step 2750/3876 loss=6.0822 (blk=3.9176 pre=3.3807 ver=0.4742) lr=1.94e-05
-[ep 5/6 s0] step 2760/3876 loss=5.0853 (blk=3.4315 pre=2.6383 ver=0.3347) lr=1.91e-05
-[ep 5/6 s0] step 2770/3876 loss=5.9242 (blk=3.9052 pre=3.1934 ver=0.4222) lr=1.88e-05
-[ep 5/6 s0] step 2780/3876 loss=4.8434 (blk=3.2611 pre=2.4675 ver=0.3486) lr=1.85e-05
-[ep 5/6 s0] step 2790/3876 loss=5.1327 (blk=3.3733 pre=2.7128 ver=0.4029) lr=1.82e-05
-[ep 5/6 s0] step 2800/3876 loss=4.6832 (blk=3.0984 pre=2.4718 ver=0.3489) lr=1.79e-05
-[ep 5/6 s0] step 2810/3876 loss=4.9602 (blk=3.3188 pre=2.5596 ver=0.3616) lr=1.76e-05
-[ep 5/6 s0] step 2820/3876 loss=6.6147 (blk=4.3273 pre=3.6678 ver=0.4534) lr=1.73e-05
-[ep 5/6 s0] step 2830/3876 loss=3.9791 (blk=2.6613 pre=1.9441 ver=0.3458) lr=1.69e-05
-[ep 5/6 s0] step 2840/3876 loss=4.7083 (blk=3.1683 pre=2.4173 ver=0.3313) lr=1.66e-05
-[ep 5/6 s0] step 2850/3876 loss=4.7840 (blk=3.2754 pre=2.3297 ver=0.3438) lr=1.63e-05
-[ep 5/6 s0] step 2860/3876 loss=6.2265 (blk=3.9533 pre=3.6776 ver=0.4343) lr=1.60e-05
-[ep 5/6 s0] step 2870/3876 loss=3.6707 (blk=2.4409 pre=1.8748 ver=0.2925) lr=1.58e-05
-[ep 5/6 s0] step 2880/3876 loss=5.1299 (blk=3.3510 pre=2.7555 ver=0.4012) lr=1.55e-05
-[ep 5/6 s0] step 2890/3876 loss=5.6204 (blk=3.7039 pre=2.9866 ver=0.4232) lr=1.52e-05
-[ep 5/6 s0] step 2900/3876 loss=4.3495 (blk=3.0062 pre=2.0420 ver=0.3223) lr=1.49e-05
-[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=32.9GB
-[ep 5/6 s1] step 2910/3876 loss=4.2161 (blk=2.7249 pre=2.3315 ver=0.3255) lr=1.46e-05
-[ep 5/6 s1] step 2920/3876 loss=4.0193 (blk=2.7606 pre=1.9022 ver=0.3075) lr=1.43e-05
-[ep 5/6 s1] step 2930/3876 loss=4.8089 (blk=3.0708 pre=2.7249 ver=0.3757) lr=1.40e-05
-[ep 5/6 s1] step 2940/3876 loss=6.0493 (blk=3.9489 pre=3.3787 ver=0.4110) lr=1.37e-05
-[ep 5/6 s1] step 2950/3876 loss=4.1849 (blk=2.8061 pre=2.0864 ver=0.3356) lr=1.35e-05
-[ep 5/6 s1] step 2960/3876 loss=4.0346 (blk=2.6683 pre=2.0855 ver=0.3235) lr=1.32e-05
-[ep 5/6 s1] step 2970/3876 loss=7.0212 (blk=4.5568 pre=3.9589 ver=0.4849) lr=1.29e-05
-[ep 5/6 s1] step 2980/3876 loss=6.1263 (blk=4.2165 pre=3.0444 ver=0.3876) lr=1.26e-05
-[ep 5/6 s1] step 2990/3876 loss=4.8372 (blk=3.2037 pre=2.5646 ver=0.3512) lr=1.24e-05
-[ep 5/6 s1] step 3000/3876 loss=4.2902 (blk=2.9865 pre=1.9917 ver=0.3078) lr=1.21e-05
-[ep 5/6 s1] step 3010/3876 loss=4.4296 (blk=3.0542 pre=2.0518 ver=0.3495) lr=1.18e-05
-[ep 5/6 s1] step 3020/3876 loss=6.1501 (blk=3.9491 pre=3.5211 ver=0.4405) lr=1.16e-05
-[ep 5/6 s1] step 3030/3876 loss=7.2336 (blk=4.7606 pre=3.9544 ver=0.4958) lr=1.13e-05
-[ep 5/6 s1] step 3040/3876 loss=3.5421 (blk=2.4552 pre=1.5529 ver=0.3105) lr=1.11e-05
-[ep 5/6 s1] step 3050/3876 loss=5.3231 (blk=3.5809 pre=2.6893 ver=0.3976) lr=1.08e-05
-[ep 5/6 s1] step 3060/3876 loss=5.4724 (blk=3.5397 pre=2.9950 ver=0.4352) lr=1.06e-05
-[ep 5/6 s1] step 3070/3876 loss=5.8416 (blk=4.1223 pre=2.7150 ver=0.3618) lr=1.03e-05
-[ep 5/6 s1] step 3080/3876 loss=6.3190 (blk=4.1624 pre=3.4594 ver=0.4268) lr=1.01e-05
-[ep 5/6 s1] step 3090/3876 loss=4.8987 (blk=3.3102 pre=2.5061 ver=0.3354) lr=9.83e-06
-[ep 5/6 s1] step 3100/3876 loss=6.9858 (blk=4.4618 pre=4.0031 ver=0.5224) lr=9.59e-06
-[ep 5/6 s1] step 3110/3876 loss=3.0194 (blk=2.1297 pre=1.2919 ver=0.2437) lr=9.35e-06
-[ep 5/6 s1] step 3120/3876 loss=4.8453 (blk=3.2244 pre=2.4911 ver=0.3754) lr=9.12e-06
-[ep 5/6 s1] step 3130/3876 loss=3.1176 (blk=2.1882 pre=1.3170 ver=0.2709) lr=8.89e-06
-[ep 5/6 s1] step 3140/3876 loss=5.9526 (blk=4.0248 pre=3.0095 ver=0.4230) lr=8.66e-06
-[ep 5/6 s1] step 3150/3876 loss=2.2793 (blk=1.7076 pre=0.7859 ver=0.1787) lr=8.43e-06
-[ep 5/6 s1] step 3160/3876 loss=6.0286 (blk=4.0006 pre=3.2713 ver=0.3923) lr=8.21e-06
-[ep 5/6 s1] step 3170/3876 loss=5.6553 (blk=3.6755 pre=3.0799 ver=0.4398) lr=7.99e-06
-[ep 5/6 s1] step 3180/3876 loss=6.3265 (blk=4.3054 pre=3.1224 ver=0.4598) lr=7.77e-06
-[ep 5/6 s1] step 3190/3876 loss=5.1544 (blk=3.3330 pre=2.8728 ver=0.3850) lr=7.55e-06
-[ep 5/6 s1] step 3200/3876 loss=5.4315 (blk=3.5140 pre=3.0261 ver=0.4044) lr=7.34e-06
-[ep 5/6 s1] step 3210/3876 loss=4.8368 (blk=3.2702 pre=2.4043 ver=0.3645) lr=7.13e-06
-[ep 5/6 s1] step 3220/3876 loss=5.0203 (blk=3.3505 pre=2.5451 ver=0.3973) lr=6.92e-06
-[ep 5/6 s1] step 3230/3876 loss=3.8709 (blk=2.7396 pre=1.6815 ver=0.2905) lr=6.72e-06
-[epoch 5/6] time=2141.4s VAL                loss=6.5335 (blk=4.2352 pre=3.6717 ver=0.4625) mat=3.32 spd=2.23x acc1=0.660 pre1=0.493 vTPR=0.709 vFPR2=0.266 vFPRc=0.173
+[ep 3/6 s1 off=0] step 1620/3876 anc=3187 pre=10343 loss=3.8936 (blk=3.7761 pre=2.3074 ver=0.3997) lr=6.28e-05
+[ep 3/6 s1 off=0] step 1630/3876 anc=1700 pre=6920 loss=3.5884 (blk=3.6698 pre=2.0227 ver=0.3447) lr=6.24e-05
+[ep 3/6 s1 off=0] step 1640/3876 anc=2322 pre=11063 loss=2.9754 (blk=3.1110 pre=1.9417 ver=0.2673) lr=6.20e-05
+[ep 3/6 s1 off=0] step 1650/3876 anc=1510 pre=7716 loss=3.4696 (blk=3.4136 pre=1.7671 ver=0.2900) lr=6.16e-05
+[ep 3/6 s1 off=0] step 1660/3876 anc=2127 pre=8421 loss=3.5319 (blk=3.6539 pre=2.2938 ver=0.3222) lr=6.12e-05
+[ep 3/6 s1 off=0] step 1670/3876 anc=2393 pre=14612 loss=2.5768 (blk=2.5896 pre=1.0973 ver=0.3453) lr=6.08e-05
+[ep 3/6 s1 off=0] step 1680/3876 anc=1457 pre=4867 loss=3.6467 (blk=3.5541 pre=2.6216 ver=0.3177) lr=6.04e-05
+[ep 3/6 s1 off=0] step 1690/3876 anc=1924 pre=2365 loss=4.6322 (blk=4.5035 pre=3.2765 ver=0.3734) lr=6.00e-05
+[ep 3/6 s1 off=0] step 1700/3876 anc=1042 pre=2198 loss=3.7556 (blk=3.6836 pre=2.1934 ver=0.2949) lr=5.96e-05
+[ep 3/6 s1 off=0] step 1710/3876 anc=1423 pre=2407 loss=4.4392 (blk=4.2193 pre=3.0199 ver=0.4238) lr=5.92e-05
+[ep 3/6 s1 off=0] step 1720/3876 anc=1029 pre=5086 loss=2.5971 (blk=2.6627 pre=1.3547 ver=0.2096) lr=5.88e-05
+[ep 3/6 s1 off=0] step 1730/3876 anc=1213 pre=1322 loss=4.8940 (blk=4.5633 pre=3.4437 ver=0.4327) lr=5.84e-05
+[ep 3/6 s1 off=0] step 1740/3876 anc=1345 pre=5025 loss=2.8102 (blk=2.8582 pre=1.0731 ver=0.2413) lr=5.80e-05
+[ep 3/6 s1 off=0] step 1750/3876 anc=1148 pre=10810 loss=2.7995 (blk=2.8937 pre=1.0595 ver=0.1335) lr=5.76e-05
+[ep 3/6 s1 off=0] step 1760/3876 anc=1609 pre=8490 loss=2.6556 (blk=2.6037 pre=1.7610 ver=0.2543) lr=5.72e-05
+[ep 3/6 s1 off=0] step 1770/3876 anc=2912 pre=12236 loss=3.3887 (blk=3.4170 pre=1.5555 ver=0.2581) lr=5.68e-05
+[ep 3/6 s1 off=0] step 1780/3876 anc=1341 pre=7923 loss=2.2222 (blk=2.2422 pre=1.4086 ver=0.2847) lr=5.64e-05
+[ep 3/6 s1 off=0] step 1790/3876 anc=1073 pre=2911 loss=2.9600 (blk=2.9819 pre=1.9179 ver=0.2415) lr=5.60e-05
+[ep 3/6 s1 off=0] step 1800/3876 anc=1328 pre=6365 loss=3.2289 (blk=3.2370 pre=2.0122 ver=0.3026) lr=5.56e-05
+[ep 3/6 s1 off=0] step 1810/3876 anc=1633 pre=10785 loss=3.3847 (blk=3.4115 pre=2.1209 ver=0.2990) lr=5.52e-05
+[ep 3/6 s1 off=0] step 1820/3876 anc=1108 pre=5590 loss=2.3239 (blk=2.4599 pre=1.0984 ver=0.2573) lr=5.48e-05
+[ep 3/6 s1 off=0] step 1830/3876 anc=2216 pre=18509 loss=2.3648 (blk=2.5389 pre=1.0813 ver=0.2437) lr=5.44e-05
+[ep 3/6 s1 off=0] step 1840/3876 anc=2384 pre=14930 loss=3.1552 (blk=3.1926 pre=2.0548 ver=0.2496) lr=5.40e-05
+[ep 3/6 s1 off=0] step 1850/3876 anc=1361 pre=5239 loss=2.3207 (blk=2.2779 pre=0.9763 ver=0.2301) lr=5.36e-05
+[ep 3/6 s1 off=0] step 1860/3876 anc=2176 pre=9269 loss=3.4983 (blk=3.3639 pre=2.7844 ver=0.3555) lr=5.32e-05
+[ep 3/6 s1 off=0] step 1870/3876 anc=1143 pre=7237 loss=1.8982 (blk=2.0762 pre=0.2072 ver=0.1087) lr=5.28e-05
+[ep 3/6 s1 off=0] step 1880/3876 anc=1459 pre=5301 loss=2.4552 (blk=2.4769 pre=1.5363 ver=0.3000) lr=5.24e-05
+[ep 3/6 s1 off=0] step 1890/3876 anc=2111 pre=6438 loss=3.4774 (blk=3.3244 pre=2.4044 ver=0.3651) lr=5.20e-05
+[ep 3/6 s1 off=0] step 1900/3876 anc=1873 pre=10218 loss=2.4835 (blk=2.5401 pre=1.0526 ver=0.2636) lr=5.16e-05
+[ep 3/6 s1 off=0] step 1910/3876 anc=3055 pre=9786 loss=2.7560 (blk=2.6657 pre=1.7870 ver=0.2487) lr=5.12e-05
+[ep 3/6 s1 off=0] step 1920/3876 anc=6592 pre=64717 loss=3.7205 (blk=3.7239 pre=2.1195 ver=0.3661) lr=5.08e-05
+[ep 3/6 s1 off=0] step 1930/3876 anc=1175 pre=3189 loss=3.6438 (blk=3.6859 pre=1.8038 ver=0.2140) lr=5.04e-05
+[epoch 3/6] time=7867.2s VAL                loss=4.0540 (blk=3.9490 pre=2.6116 ver=0.3299) mat=3.24 spd=2.49x acc1=0.671 pre1=0.806 vTPR=0.861 vFPR=0.123
 saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
 [cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=32.9GB
-[ep 6/6 s1] step 3240/3876 loss=6.1444 (blk=3.9682 pre=3.4811 ver=0.4356) lr=6.52e-06
-[ep 6/6 s1] step 3250/3876 loss=4.3309 (blk=2.8410 pre=2.3729 ver=0.3034) lr=6.32e-06
-[ep 6/6 s1] step 3260/3876 loss=5.0721 (blk=3.4970 pre=2.4313 ver=0.3594) lr=6.12e-06
-[ep 6/6 s1] step 3270/3876 loss=4.7576 (blk=3.0942 pre=2.6367 ver=0.3451) lr=5.93e-06
-[ep 6/6 s1] step 3280/3876 loss=4.6531 (blk=3.0980 pre=2.4265 ver=0.3419) lr=5.74e-06
-[ep 6/6 s1] step 3290/3876 loss=5.4885 (blk=3.5603 pre=3.0261 ver=0.4151) lr=5.55e-06
-[ep 6/6 s1] step 3300/3876 loss=4.0480 (blk=2.8077 pre=1.9130 ver=0.2838) lr=5.37e-06
-[ep 6/6 s1] step 3310/3876 loss=4.7399 (blk=3.1844 pre=2.4502 ver=0.3304) lr=5.19e-06
-[ep 6/6 s1] step 3320/3876 loss=3.5058 (blk=2.4425 pre=1.6109 ver=0.2579) lr=5.01e-06
-[ep 6/6 s1] step 3330/3876 loss=3.7408 (blk=2.4300 pre=2.0155 ver=0.3031) lr=4.83e-06
-[ep 6/6 s1] step 3340/3876 loss=4.3802 (blk=2.9870 pre=2.1462 ver=0.3201) lr=4.66e-06
-[ep 6/6 s1] step 3350/3876 loss=4.0138 (blk=2.8087 pre=1.7975 ver=0.3063) lr=4.49e-06
-[ep 6/6 s1] step 3360/3876 loss=5.2232 (blk=3.5137 pre=2.6614 ver=0.3788) lr=4.33e-06
-[ep 6/6 s1] step 3370/3876 loss=4.5272 (blk=2.9608 pre=2.4186 ver=0.3571) lr=4.16e-06
-[ep 6/6 s1] step 3380/3876 loss=4.9636 (blk=3.2279 pre=2.7381 ver=0.3666) lr=4.00e-06
-[ep 6/6 s1] step 3390/3876 loss=4.8569 (blk=3.1211 pre=2.6913 ver=0.3902) lr=3.84e-06
-[ep 6/6 s1] step 3400/3876 loss=4.4364 (blk=2.9563 pre=2.2882 ver=0.3360) lr=3.69e-06
-[ep 6/6 s1] step 3410/3876 loss=5.8583 (blk=3.8248 pre=3.2950 ver=0.3860) lr=3.54e-06
-[ep 6/6 s1] step 3420/3876 loss=3.9966 (blk=2.7591 pre=1.8089 ver=0.3331) lr=3.39e-06
-[ep 6/6 s1] step 3430/3876 loss=4.7392 (blk=3.0298 pre=2.7545 ver=0.3322) lr=3.25e-06
-[ep 6/6 s1] step 3440/3876 loss=5.7410 (blk=3.7940 pre=3.1266 ver=0.3837) lr=3.10e-06
-[ep 6/6 s1] step 3450/3876 loss=5.1361 (blk=3.3311 pre=2.8198 ver=0.3952) lr=2.96e-06
-[ep 6/6 s1] step 3460/3876 loss=3.8104 (blk=2.4941 pre=1.9855 ver=0.3235) lr=2.83e-06
-[ep 6/6 s1] step 3470/3876 loss=4.4727 (blk=2.8924 pre=2.4143 ver=0.3731) lr=2.70e-06
-[ep 6/6 s1] step 3480/3876 loss=5.4116 (blk=3.5347 pre=2.9324 ver=0.4107) lr=2.57e-06
-[ep 6/6 s1] step 3490/3876 loss=4.9988 (blk=3.4440 pre=2.4269 ver=0.3414) lr=2.44e-06
-[ep 6/6 s1] step 3500/3876 loss=3.8936 (blk=2.7582 pre=1.7087 ver=0.2810) lr=2.32e-06
-[ep 6/6 s1] step 3510/3876 loss=5.8168 (blk=3.8717 pre=3.0813 ver=0.4044) lr=2.20e-06
-[ep 6/6 s1] step 3520/3876 loss=5.1668 (blk=3.5997 pre=2.4134 ver=0.3604) lr=2.08e-06
-[ep 6/6 s1] step 3530/3876 loss=3.4062 (blk=2.3385 pre=1.5221 ver=0.3066) lr=1.96e-06
-[ep 6/6 s1] step 3540/3876 loss=5.6217 (blk=3.8699 pre=2.7473 ver=0.3781) lr=1.85e-06
-[ep 6/6 s1] step 3550/3876 loss=4.3569 (blk=2.9482 pre=2.1136 ver=0.3518) lr=1.75e-06
+[ep 4/6 s1 off=0] step 1940/3876 anc=1944 pre=9131 loss=2.8889 (blk=2.8662 pre=1.5630 ver=0.2582) lr=5.00e-05
+[ep 4/6 s1 off=0] step 1950/3876 anc=1574 pre=17177 loss=1.9467 (blk=2.1774 pre=0.9401 ver=0.2199) lr=4.96e-05
+[ep 4/6 s1 off=0] step 1960/3876 anc=1814 pre=18771 loss=1.8790 (blk=2.0256 pre=0.7908 ver=0.2203) lr=4.91e-05
+[ep 4/6 s1 off=0] step 1970/3876 anc=2064 pre=7368 loss=3.7116 (blk=3.6453 pre=2.0370 ver=0.3233) lr=4.87e-05
+[ep 4/6 s1 off=0] step 1980/3876 anc=1284 pre=3274 loss=2.7357 (blk=2.8081 pre=1.8087 ver=0.2746) lr=4.83e-05
+[ep 4/6 s1 off=0] step 1990/3876 anc=1656 pre=14466 loss=1.8745 (blk=2.0984 pre=1.0318 ver=0.1788) lr=4.79e-05
+[ep 4/6 s1 off=0] step 2000/3876 anc=1198 pre=8465 loss=1.9728 (blk=2.1624 pre=0.6944 ver=0.1726) lr=4.75e-05
+[ep 4/6 s1 off=0] step 2010/3876 anc=1483 pre=7994 loss=2.1652 (blk=2.1809 pre=1.3110 ver=0.2148) lr=4.71e-05
+[ep 4/6 s1 off=0] step 2020/3876 anc=1550 pre=12821 loss=2.2909 (blk=2.4393 pre=1.0542 ver=0.2313) lr=4.67e-05
+[ep 4/6 s1 off=0] step 2030/3876 anc=1545 pre=6034 loss=2.9774 (blk=2.9889 pre=1.6485 ver=0.2461) lr=4.63e-05
+[ep 4/6 s1 off=0] step 2040/3876 anc=1955 pre=13959 loss=1.9051 (blk=2.0718 pre=0.9491 ver=0.2070) lr=4.59e-05
+[ep 4/6 s1 off=0] step 2050/3876 anc=1939 pre=3683 loss=3.0242 (blk=3.0409 pre=1.3061 ver=0.3557) lr=4.55e-05
+[ep 4/6 s1 off=0] step 2060/3876 anc=2757 pre=7634 loss=3.4850 (blk=3.3371 pre=1.8306 ver=0.3480) lr=4.51e-05
+[ep 4/6 s1 off=0] step 2070/3876 anc=1422 pre=8446 loss=2.8385 (blk=2.8153 pre=1.9205 ver=0.2479) lr=4.47e-05
+[ep 4/6 s1 off=0] step 2080/3876 anc=2046 pre=6467 loss=2.7911 (blk=2.8803 pre=1.4843 ver=0.2818) lr=4.43e-05
+[ep 4/6 s1 off=0] step 2090/3876 anc=1159 pre=6073 loss=1.5303 (blk=1.5834 pre=0.6714 ver=0.1803) lr=4.39e-05
+[ep 4/6 s1 off=0] step 2100/3876 anc=2455 pre=27337 loss=1.7197 (blk=2.1034 pre=0.7895 ver=0.2172) lr=4.35e-05
+[ep 4/6 s1 off=0] step 2110/3876 anc=3694 pre=18350 loss=3.3267 (blk=3.2198 pre=1.9731 ver=0.3213) lr=4.31e-05
+[ep 4/6 s1 off=0] step 2120/3876 anc=2175 pre=14484 loss=2.5066 (blk=2.5732 pre=1.5056 ver=0.2497) lr=4.27e-05
+[ep 4/6 s1 off=0] step 2130/3876 anc=2480 pre=7426 loss=3.0875 (blk=3.0309 pre=2.0597 ver=0.2840) lr=4.23e-05
+[ep 4/6 s1 off=0] step 2140/3876 anc=2066 pre=11736 loss=2.9225 (blk=3.0430 pre=1.4163 ver=0.2606) lr=4.19e-05
+[ep 4/6 s1 off=0] step 2150/3876 anc=1861 pre=9762 loss=1.8567 (blk=1.9447 pre=0.9086 ver=0.2052) lr=4.15e-05
+[ep 4/6 s1 off=0] step 2160/3876 anc=521 pre=2840 loss=2.6089 (blk=2.6459 pre=0.4933 ver=0.1194) lr=4.11e-05
+[ep 4/6 s1 off=0] step 2170/3876 anc=1736 pre=12437 loss=1.8347 (blk=1.9718 pre=0.9051 ver=0.1809) lr=4.07e-05
+[ep 4/6 s1 off=0] step 2180/3876 anc=1878 pre=6956 loss=2.6664 (blk=2.6956 pre=1.5158 ver=0.2922) lr=4.03e-05
+[ep 4/6 s1 off=0] step 2190/3876 anc=2210 pre=10454 loss=2.6461 (blk=2.6782 pre=1.1930 ver=0.2441) lr=3.99e-05
+[ep 4/6 s1 off=0] step 2200/3876 anc=2497 pre=6697 loss=2.8801 (blk=2.8071 pre=1.8547 ver=0.3225) lr=3.95e-05
+[ep 4/6 s1 off=0] step 2210/3876 anc=1320 pre=3195 loss=3.5389 (blk=3.4745 pre=1.8209 ver=0.2890) lr=3.91e-05
+[ep 4/6 s1 off=0] step 2220/3876 anc=2034 pre=7976 loss=2.6755 (blk=2.6030 pre=1.6383 ver=0.2703) lr=3.87e-05
+[ep 4/6 s1 off=0] step 2230/3876 anc=1583 pre=5479 loss=2.9967 (blk=3.0521 pre=1.2960 ver=0.2443) lr=3.83e-05
+[ep 4/6 s1 off=0] step 2240/3876 anc=1233 pre=3341 loss=3.4431 (blk=3.3148 pre=1.7628 ver=0.2896) lr=3.79e-05
+[ep 4/6 s1 off=0] step 2250/3876 anc=1420 pre=7641 loss=2.4489 (blk=2.5075 pre=1.2227 ver=0.2282) lr=3.75e-05
+[ep 4/6 s1 off=0] step 2260/3876 anc=1437 pre=11170 loss=1.3323 (blk=1.5540 pre=0.3147 ver=0.1596) lr=3.71e-05
 [cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
-[ep 6/6 s0] step 3560/3876 loss=4.1157 (blk=2.7589 pre=2.0369 ver=0.3383) lr=1.64e-06
-[ep 6/6 s0] step 3570/3876 loss=6.1426 (blk=4.0407 pre=3.3036 ver=0.4501) lr=1.54e-06
-[ep 6/6 s0] step 3580/3876 loss=6.2188 (blk=4.0543 pre=3.4758 ver=0.4266) lr=1.44e-06
-[ep 6/6 s0] step 3590/3876 loss=4.9721 (blk=3.3194 pre=2.4945 ver=0.4055) lr=1.35e-06
-[ep 6/6 s0] step 3600/3876 loss=6.2066 (blk=3.9878 pre=3.4740 ver=0.4818) lr=1.25e-06
-[ep 6/6 s0] step 3610/3876 loss=5.1151 (blk=3.4567 pre=2.6233 ver=0.3468) lr=1.17e-06
-[ep 6/6 s0] step 3620/3876 loss=5.3081 (blk=3.6189 pre=2.6500 ver=0.3642) lr=1.08e-06
-[ep 6/6 s0] step 3630/3876 loss=4.2280 (blk=2.8094 pre=2.1726 ver=0.3323) lr=9.99e-07
-[ep 6/6 s0] step 3640/3876 loss=4.1050 (blk=2.8015 pre=1.9587 ver=0.3242) lr=9.20e-07
-[ep 6/6 s0] step 3650/3876 loss=3.6057 (blk=2.4508 pre=1.6579 ver=0.3260) lr=8.44e-07
-[ep 6/6 s0] step 3660/3876 loss=5.2527 (blk=3.5472 pre=2.6863 ver=0.3624) lr=7.71e-07
-[ep 6/6 s0] step 3670/3876 loss=4.0310 (blk=2.6764 pre=2.0899 ver=0.3096) lr=7.02e-07
-[ep 6/6 s0] step 3680/3876 loss=5.0954 (blk=3.5518 pre=2.3485 ver=0.3693) lr=6.36e-07
-[ep 6/6 s0] step 3690/3876 loss=4.3473 (blk=2.9812 pre=2.1436 ver=0.2943) lr=5.73e-07
-[ep 6/6 s0] step 3700/3876 loss=5.5965 (blk=3.7045 pre=3.0097 ver=0.3871) lr=5.14e-07
-[ep 6/6 s0] step 3710/3876 loss=3.6867 (blk=2.4656 pre=1.8001 ver=0.3210) lr=4.57e-07
-[ep 6/6 s0] step 3720/3876 loss=7.7770 (blk=4.8957 pre=4.6428 ver=0.5599) lr=4.04e-07
-[ep 6/6 s0] step 3730/3876 loss=3.9786 (blk=2.5750 pre=2.2421 ver=0.2825) lr=3.54e-07
-[ep 6/6 s0] step 3740/3876 loss=5.2964 (blk=3.4444 pre=2.9327 ver=0.3856) lr=3.08e-07
-[ep 6/6 s0] step 3750/3876 loss=3.8748 (blk=2.6242 pre=1.9769 ver=0.2621) lr=2.65e-07
-[ep 6/6 s0] step 3760/3876 loss=5.4181 (blk=3.4877 pre=3.0603 ver=0.4003) lr=2.25e-07
-[ep 6/6 s0] step 3770/3876 loss=6.3413 (blk=4.1114 pre=3.4993 ver=0.4802) lr=1.88e-07
-[ep 6/6 s0] step 3780/3876 loss=4.5895 (blk=3.0873 pre=2.3461 ver=0.3292) lr=1.54e-07
-[ep 6/6 s0] step 3790/3876 loss=5.2920 (blk=3.6717 pre=2.5637 ver=0.3384) lr=1.24e-07
-[ep 6/6 s0] step 3800/3876 loss=5.8072 (blk=3.8346 pre=3.1337 ver=0.4057) lr=9.73e-08
-[ep 6/6 s0] step 3810/3876 loss=4.3399 (blk=3.1296 pre=1.8253 ver=0.2977) lr=7.37e-08
-[ep 6/6 s0] step 3820/3876 loss=4.7574 (blk=3.1815 pre=2.3891 ver=0.3814) lr=5.34e-08
-[ep 6/6 s0] step 3830/3876 loss=3.3057 (blk=2.2635 pre=1.5730 ver=0.2556) lr=3.63e-08
-[ep 6/6 s0] step 3840/3876 loss=5.9709 (blk=3.9187 pre=3.2684 ver=0.4180) lr=2.25e-08
-[ep 6/6 s0] step 3850/3876 loss=4.0280 (blk=2.6471 pre=2.1207 ver=0.3205) lr=1.20e-08
-[ep 6/6 s0] step 3860/3876 loss=4.7964 (blk=3.1727 pre=2.5505 ver=0.3484) lr=4.75e-09
-[ep 6/6 s0] step 3870/3876 loss=3.6384 (blk=2.5609 pre=1.5518 ver=0.3016) lr=8.05e-10
-[ep 6/6 s0] step 3876/3876 loss=3.7351 (blk=2.6086 pre=1.6962 ver=0.2784) lr=1.64e-11
-[epoch 6/6] time=2057.4s VAL                loss=6.5221 (blk=4.2200 pre=3.6611 ver=0.4715) mat=3.34 spd=2.24x acc1=0.662 pre1=0.496 vTPR=0.687 vFPR2=0.243 vFPRc=0.158
+[ep 4/6 s0 off=0] step 2270/3876 anc=1383 pre=5019 loss=2.5375 (blk=2.5828 pre=0.8520 ver=0.2453) lr=3.67e-05
+[ep 4/6 s0 off=0] step 2280/3876 anc=1845 pre=10523 loss=2.7627 (blk=2.8257 pre=0.9323 ver=0.1633) lr=3.64e-05
+[ep 4/6 s0 off=0] step 2290/3876 anc=2361 pre=18186 loss=2.1947 (blk=2.3262 pre=1.1001 ver=0.1985) lr=3.60e-05
+[ep 4/6 s0 off=0] step 2300/3876 anc=1050 pre=3580 loss=2.3307 (blk=2.4193 pre=0.6330 ver=0.1887) lr=3.56e-05
+[ep 4/6 s0 off=0] step 2310/3876 anc=2421 pre=9498 loss=3.8967 (blk=3.9432 pre=2.6559 ver=0.3518) lr=3.52e-05
+[ep 4/6 s0 off=0] step 2320/3876 anc=2070 pre=5378 loss=3.6785 (blk=3.6115 pre=1.8706 ver=0.2994) lr=3.48e-05
+[ep 4/6 s0 off=0] step 2330/3876 anc=1637 pre=2305 loss=3.6588 (blk=3.5423 pre=1.9581 ver=0.2727) lr=3.44e-05
+[ep 4/6 s0 off=0] step 2340/3876 anc=1536 pre=11874 loss=2.5332 (blk=2.6148 pre=1.6040 ver=0.2966) lr=3.40e-05
+[ep 4/6 s0 off=0] step 2350/3876 anc=471 pre=561 loss=3.2293 (blk=3.2579 pre=1.1316 ver=0.1914) lr=3.37e-05
+[ep 4/6 s0 off=0] step 2360/3876 anc=1340 pre=5134 loss=2.2056 (blk=2.2472 pre=1.1942 ver=0.2546) lr=3.33e-05
+[ep 4/6 s0 off=0] step 2370/3876 anc=2178 pre=16102 loss=2.2850 (blk=2.3883 pre=1.1729 ver=0.2772) lr=3.29e-05
+[ep 4/6 s0 off=0] step 2380/3876 anc=2067 pre=13134 loss=2.1926 (blk=2.3774 pre=0.8007 ver=0.1852) lr=3.25e-05
+[ep 4/6 s0 off=0] step 2390/3876 anc=2052 pre=11658 loss=2.3144 (blk=2.4987 pre=1.2113 ver=0.2227) lr=3.21e-05
+[ep 4/6 s0 off=0] step 2400/3876 anc=2894 pre=12905 loss=2.7661 (blk=2.7714 pre=1.6484 ver=0.2837) lr=3.17e-05
+[ep 4/6 s0 off=0] step 2410/3876 anc=2137 pre=8978 loss=2.4710 (blk=2.5279 pre=1.3655 ver=0.2770) lr=3.14e-05
+[ep 4/6 s0 off=0] step 2420/3876 anc=2211 pre=14702 loss=3.0497 (blk=2.9917 pre=1.6906 ver=0.2870) lr=3.10e-05
+[ep 4/6 s0 off=0] step 2430/3876 anc=2001 pre=8786 loss=2.1119 (blk=2.2650 pre=0.7318 ver=0.2415) lr=3.06e-05
+[ep 4/6 s0 off=0] step 2440/3876 anc=1437 pre=8292 loss=2.6959 (blk=2.7404 pre=1.4592 ver=0.2612) lr=3.02e-05
+[ep 4/6 s0 off=0] step 2450/3876 anc=1187 pre=3520 loss=2.2131 (blk=2.2954 pre=1.2414 ver=0.2055) lr=2.99e-05
+[ep 4/6 s0 off=0] step 2460/3876 anc=2013 pre=11451 loss=2.6766 (blk=2.8058 pre=1.0159 ver=0.1864) lr=2.95e-05
+[ep 4/6 s0 off=0] step 2470/3876 anc=1976 pre=8329 loss=2.2404 (blk=2.3801 pre=1.1073 ver=0.2497) lr=2.91e-05
+[ep 4/6 s0 off=0] step 2480/3876 anc=887 pre=2507 loss=2.1143 (blk=2.2087 pre=1.0589 ver=0.2372) lr=2.88e-05
+[ep 4/6 s0 off=0] step 2490/3876 anc=2214 pre=17023 loss=2.2996 (blk=2.4215 pre=1.1560 ver=0.2488) lr=2.84e-05
+[ep 4/6 s0 off=0] step 2500/3876 anc=2362 pre=10453 loss=2.2885 (blk=2.3522 pre=1.0972 ver=0.2373) lr=2.80e-05
+[ep 4/6 s0 off=0] step 2510/3876 anc=3014 pre=11368 loss=2.7888 (blk=2.8433 pre=1.4429 ver=0.2260) lr=2.77e-05
+[ep 4/6 s0 off=0] step 2520/3876 anc=3078 pre=5835 loss=3.8436 (blk=3.7157 pre=1.9592 ver=0.3481) lr=2.73e-05
+[ep 4/6 s0 off=0] step 2530/3876 anc=2903 pre=7652 loss=1.8688 (blk=1.8738 pre=0.9429 ver=0.2284) lr=2.70e-05
+[ep 4/6 s0 off=0] step 2540/3876 anc=3117 pre=9787 loss=2.4559 (blk=2.5682 pre=1.1225 ver=0.2647) lr=2.66e-05
+[ep 4/6 s0 off=0] step 2550/3876 anc=2689 pre=14872 loss=2.1457 (blk=2.2293 pre=1.0602 ver=0.2143) lr=2.62e-05
+[ep 4/6 s0 off=0] step 2560/3876 anc=849 pre=4413 loss=1.8909 (blk=1.9779 pre=0.7554 ver=0.1512) lr=2.59e-05
+[ep 4/6 s0 off=0] step 2570/3876 anc=2349 pre=13370 loss=2.6269 (blk=2.7609 pre=1.1625 ver=0.2238) lr=2.55e-05
+[ep 4/6 s0 off=0] step 2580/3876 anc=2639 pre=3857 loss=3.8555 (blk=3.6654 pre=1.8407 ver=0.3342) lr=2.52e-05
+[epoch 4/6] time=8099.8s VAL                loss=3.8315 (blk=3.7361 pre=2.3445 ver=0.3258) mat=3.44 spd=2.65x acc1=0.694 pre1=0.830 vTPR=0.842 vFPR=0.080
 saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
+[ep 5/6 s0 off=1] step 2590/3876 anc=3886 pre=8215 loss=3.6421 (blk=3.6809 pre=1.2742 ver=0.1888) lr=2.48e-05
+[ep 5/6 s0 off=1] step 2600/3876 anc=1500 pre=5002 loss=2.5672 (blk=2.7785 pre=0.8984 ver=0.2027) lr=2.45e-05
+[ep 5/6 s0 off=1] step 2610/3876 anc=2497 pre=10036 loss=2.2363 (blk=2.2824 pre=1.0074 ver=0.1792) lr=2.41e-05
+[ep 5/6 s0 off=1] step 2620/3876 anc=2939 pre=12618 loss=2.0127 (blk=2.1382 pre=1.1157 ver=0.2053) lr=2.38e-05
+[ep 5/6 s0 off=1] step 2630/3876 anc=1780 pre=11818 loss=2.0923 (blk=2.2407 pre=1.0621 ver=0.1772) lr=2.34e-05
+[ep 5/6 s0 off=1] step 2640/3876 anc=2021 pre=7693 loss=2.8869 (blk=2.9927 pre=1.1308 ver=0.2459) lr=2.31e-05
+[ep 5/6 s0 off=1] step 2650/3876 anc=1809 pre=9936 loss=2.2817 (blk=2.5252 pre=0.9611 ver=0.2577) lr=2.28e-05
+[ep 5/6 s0 off=1] step 2660/3876 anc=1161 pre=6724 loss=2.1201 (blk=2.2186 pre=0.3339 ver=0.1522) lr=2.24e-05
+[ep 5/6 s0 off=1] step 2670/3876 anc=540 pre=4053 loss=1.8153 (blk=1.9153 pre=0.8418 ver=0.1962) lr=2.21e-05
+[ep 5/6 s0 off=1] step 2680/3876 anc=2105 pre=13784 loss=1.2856 (blk=1.3934 pre=0.3847 ver=0.1365) lr=2.17e-05
+[ep 5/6 s0 off=1] step 2690/3876 anc=1983 pre=8611 loss=2.1875 (blk=2.3783 pre=0.9164 ver=0.2557) lr=2.14e-05
+[ep 5/6 s0 off=1] step 2700/3876 anc=2192 pre=10177 loss=2.3557 (blk=2.4607 pre=1.1225 ver=0.1677) lr=2.11e-05
+[ep 5/6 s0 off=1] step 2710/3876 anc=2099 pre=9454 loss=2.9111 (blk=2.9644 pre=1.3608 ver=0.3268) lr=2.07e-05
+[ep 5/6 s0 off=1] step 2720/3876 anc=1370 pre=7772 loss=2.1984 (blk=2.2507 pre=0.9900 ver=0.2469) lr=2.04e-05
+[ep 5/6 s0 off=1] step 2730/3876 anc=967 pre=3330 loss=2.2176 (blk=2.2990 pre=0.9168 ver=0.1597) lr=2.01e-05
+[ep 5/6 s0 off=1] step 2740/3876 anc=1608 pre=10193 loss=3.2707 (blk=3.3285 pre=1.3902 ver=0.2207) lr=1.98e-05
+[ep 5/6 s0 off=1] step 2750/3876 anc=2897 pre=12410 loss=2.8387 (blk=2.8362 pre=1.0968 ver=0.2746) lr=1.94e-05
+[ep 5/6 s0 off=1] step 2760/3876 anc=813 pre=3622 loss=2.5395 (blk=2.6029 pre=1.0836 ver=0.1931) lr=1.91e-05
+[ep 5/6 s0 off=1] step 2770/3876 anc=695 pre=2372 loss=2.4896 (blk=2.5721 pre=1.0419 ver=0.1927) lr=1.88e-05
+[ep 5/6 s0 off=1] step 2780/3876 anc=1013 pre=3803 loss=2.5422 (blk=2.5087 pre=1.1304 ver=0.2326) lr=1.85e-05
+[ep 5/6 s0 off=1] step 2790/3876 anc=2549 pre=16815 loss=2.2074 (blk=2.3953 pre=1.1494 ver=0.2747) lr=1.82e-05
+[ep 5/6 s0 off=1] step 2800/3876 anc=1479 pre=11226 loss=2.2320 (blk=2.3151 pre=0.6846 ver=0.1934) lr=1.79e-05
+[ep 5/6 s0 off=1] step 2810/3876 anc=1944 pre=6988 loss=2.3995 (blk=2.5212 pre=0.6149 ver=0.1822) lr=1.76e-05
+[ep 5/6 s0 off=1] step 2820/3876 anc=2428 pre=9337 loss=3.1822 (blk=3.2431 pre=1.9954 ver=0.2153) lr=1.73e-05
+[ep 5/6 s0 off=1] step 2830/3876 anc=851 pre=7393 loss=1.7141 (blk=1.9463 pre=0.4622 ver=0.1676) lr=1.69e-05
+[ep 5/6 s0 off=1] step 2840/3876 anc=2092 pre=3419 loss=2.6690 (blk=2.7182 pre=0.9567 ver=0.1513) lr=1.66e-05
+[ep 5/6 s0 off=1] step 2850/3876 anc=1642 pre=12203 loss=2.4384 (blk=2.5902 pre=0.9111 ver=0.2002) lr=1.63e-05
+[ep 5/6 s0 off=1] step 2860/3876 anc=2414 pre=10112 loss=2.8109 (blk=3.0749 pre=1.2462 ver=0.2492) lr=1.60e-05
+[ep 5/6 s0 off=1] step 2870/3876 anc=1267 pre=7963 loss=1.5921 (blk=1.7287 pre=0.7239 ver=0.1391) lr=1.58e-05
+[ep 5/6 s0 off=1] step 2880/3876 anc=3882 pre=17664 loss=2.2403 (blk=2.3931 pre=0.8876 ver=0.2262) lr=1.55e-05
+[ep 5/6 s0 off=1] step 2890/3876 anc=1531 pre=11213 loss=2.5705 (blk=2.7010 pre=0.9194 ver=0.2479) lr=1.52e-05
+[ep 5/6 s0 off=1] step 2900/3876 anc=1811 pre=10123 loss=1.8527 (blk=1.9983 pre=0.4099 ver=0.0975) lr=1.49e-05
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=32.9GB
+[ep 5/6 s1 off=1] step 2910/3876 anc=2692 pre=17218 loss=1.8367 (blk=2.0400 pre=0.5943 ver=0.1566) lr=1.46e-05
+[ep 5/6 s1 off=1] step 2920/3876 anc=1456 pre=7028 loss=1.6787 (blk=1.8801 pre=0.4747 ver=0.1936) lr=1.43e-05
+[ep 5/6 s1 off=1] step 2930/3876 anc=2360 pre=10612 loss=2.0634 (blk=2.2066 pre=0.8543 ver=0.1379) lr=1.40e-05
+[ep 5/6 s1 off=1] step 2940/3876 anc=1814 pre=9448 loss=2.7862 (blk=2.8491 pre=1.0420 ver=0.3250) lr=1.37e-05
+[ep 5/6 s1 off=1] step 2950/3876 anc=2605 pre=15558 loss=2.0056 (blk=2.0653 pre=0.8188 ver=0.1986) lr=1.35e-05
+[ep 5/6 s1 off=1] step 2960/3876 anc=1114 pre=3361 loss=2.0479 (blk=2.0872 pre=0.6463 ver=0.2214) lr=1.32e-05
+[ep 5/6 s1 off=1] step 2970/3876 anc=2559 pre=3710 loss=3.6512 (blk=3.6812 pre=1.9470 ver=0.3356) lr=1.29e-05
+[ep 5/6 s1 off=1] step 2980/3876 anc=1825 pre=4401 loss=2.9401 (blk=3.0429 pre=1.0576 ver=0.2206) lr=1.26e-05
+[ep 5/6 s1 off=1] step 2990/3876 anc=1114 pre=3780 loss=2.4556 (blk=2.5195 pre=0.7659 ver=0.2311) lr=1.24e-05
+[ep 5/6 s1 off=1] step 3000/3876 anc=1394 pre=14471 loss=1.6108 (blk=1.9196 pre=0.4417 ver=0.1309) lr=1.21e-05
+[ep 5/6 s1 off=1] step 3010/3876 anc=935 pre=4545 loss=1.7519 (blk=1.8605 pre=0.5128 ver=0.2048) lr=1.18e-05
+[ep 5/6 s1 off=1] step 3020/3876 anc=1373 pre=5730 loss=2.8666 (blk=3.0467 pre=1.4565 ver=0.2616) lr=1.16e-05
+[ep 5/6 s1 off=1] step 3030/3876 anc=1444 pre=2485 loss=3.4755 (blk=3.5065 pre=1.0745 ver=0.2045) lr=1.13e-05
+[ep 5/6 s1 off=1] step 3040/3876 anc=1419 pre=12289 loss=1.4204 (blk=1.5152 pre=0.4693 ver=0.1559) lr=1.11e-05
+[ep 5/6 s1 off=1] step 3050/3876 anc=2836 pre=13799 loss=2.5230 (blk=2.5960 pre=1.1095 ver=0.2448) lr=1.08e-05
+[ep 5/6 s1 off=1] step 3060/3876 anc=5761 pre=30833 loss=2.9062 (blk=2.9690 pre=0.8338 ver=0.2575) lr=1.06e-05
+[ep 5/6 s1 off=1] step 3070/3876 anc=802 pre=1307 loss=3.0098 (blk=3.0678 pre=1.3303 ver=0.2130) lr=1.03e-05
+[ep 5/6 s1 off=1] step 3080/3876 anc=2092 pre=5011 loss=3.2280 (blk=3.1701 pre=1.5669 ver=0.2431) lr=1.01e-05
+[ep 5/6 s1 off=1] step 3090/3876 anc=2295 pre=18096 loss=2.1907 (blk=2.2850 pre=1.5959 ver=0.2179) lr=9.83e-06
+[ep 5/6 s1 off=1] step 3100/3876 anc=1939 pre=5429 loss=3.6269 (blk=3.5473 pre=1.7780 ver=0.2936) lr=9.59e-06
+[ep 5/6 s1 off=1] step 3110/3876 anc=2566 pre=28641 loss=1.0944 (blk=1.3505 pre=0.3964 ver=0.1123) lr=9.35e-06
+[ep 5/6 s1 off=1] step 3120/3876 anc=1736 pre=4353 loss=2.3177 (blk=2.3509 pre=0.8101 ver=0.2297) lr=9.12e-06
+[ep 5/6 s1 off=1] step 3130/3876 anc=1068 pre=6575 loss=1.2738 (blk=1.3636 pre=0.3099 ver=0.1223) lr=8.89e-06
+[ep 5/6 s1 off=1] step 3140/3876 anc=1367 pre=6729 loss=2.9438 (blk=3.0141 pre=0.8748 ver=0.1954) lr=8.66e-06
+[ep 5/6 s1 off=1] step 3150/3876 anc=1113 pre=13754 loss=0.7673 (blk=0.9452 pre=0.1428 ver=0.1112) lr=8.43e-06
+[ep 5/6 s1 off=1] step 3160/3876 anc=1710 pre=4952 loss=2.8670 (blk=2.9205 pre=1.5852 ver=0.2492) lr=8.21e-06
+[ep 5/6 s1 off=1] step 3170/3876 anc=1515 pre=3532 loss=2.8995 (blk=2.8360 pre=1.2441 ver=0.2716) lr=7.99e-06
+[ep 5/6 s1 off=1] step 3180/3876 anc=3077 pre=7953 loss=3.0911 (blk=3.2060 pre=1.1663 ver=0.2478) lr=7.77e-06
+[ep 5/6 s1 off=1] step 3190/3876 anc=1589 pre=9375 loss=2.3315 (blk=2.4879 pre=1.0916 ver=0.2027) lr=7.55e-06
+[ep 5/6 s1 off=1] step 3200/3876 anc=3634 pre=12554 loss=2.4886 (blk=2.6324 pre=1.1754 ver=0.2271) lr=7.34e-06
+[ep 5/6 s1 off=1] step 3210/3876 anc=2941 pre=12042 loss=2.0102 (blk=2.1381 pre=0.8897 ver=0.2073) lr=7.13e-06
+[ep 5/6 s1 off=1] step 3220/3876 anc=6454 pre=74889 loss=1.8563 (blk=2.2986 pre=0.5304 ver=0.1566) lr=6.92e-06
+[ep 5/6 s1 off=1] step 3230/3876 anc=3190 pre=10354 loss=1.9396 (blk=2.3688 pre=0.6613 ver=0.2293) lr=6.72e-06
+[cache:valid] total=1250 cached=1250 missing=0 free_disk=32.9GB
+[init] DSpark params=565.92M steps=3876 train=2583+2581 valid=1250 test=0 start_ep=4 step=2584
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=32.9GB
+[ep 5/6 s0 off=1] step 2590/3876 anc=1156 pre=3147 loss=2.5070 (blk=2.6005 pre=0.8781 ver=0.2731) lr=2.48e-05
+[ep 5/6 s0 off=1] step 2600/3876 anc=1417 pre=14724 loss=1.0106 (blk=1.3526 pre=0.2276 ver=0.1333) lr=2.45e-05
+[ep 5/6 s0 off=1] step 2610/3876 anc=745 pre=3539 loss=2.4807 (blk=2.7001 pre=1.2125 ver=0.1936) lr=2.41e-05
+[ep 5/6 s0 off=1] step 2620/3876 anc=1562 pre=7020 loss=2.2036 (blk=2.3475 pre=0.7890 ver=0.2231) lr=2.38e-05
+[ep 5/6 s0 off=1] step 2630/3876 anc=1594 pre=4668 loss=2.5673 (blk=2.5642 pre=1.2065 ver=0.2207) lr=2.34e-05
+[ep 5/6 s0 off=1] step 2640/3876 anc=1844 pre=7092 loss=2.0998 (blk=2.4195 pre=0.7815 ver=0.2096) lr=2.31e-05
+[ep 5/6 s0 off=1] step 2650/3876 anc=3179 pre=17303 loss=1.9092 (blk=2.0782 pre=0.3323 ver=0.1231) lr=2.28e-05
+[ep 5/6 s0 off=1] step 2660/3876 anc=1883 pre=15390 loss=1.5412 (blk=1.8916 pre=0.4331 ver=0.1903) lr=2.24e-05
+[ep 5/6 s0 off=1] step 2670/3876 anc=1983 pre=8142 loss=2.5697 (blk=2.8492 pre=1.1339 ver=0.2464) lr=2.21e-05
+[ep 5/6 s0 off=1] step 2680/3876 anc=1835 pre=14148 loss=1.3558 (blk=1.6030 pre=0.4373 ver=0.1425) lr=2.17e-05
+[ep 5/6 s0 off=1] step 2690/3876 anc=1418 pre=9863 loss=1.9896 (blk=2.1157 pre=0.5961 ver=0.1374) lr=2.14e-05
+[ep 5/6 s0 off=1] step 2700/3876 anc=1383 pre=9656 loss=2.8961 (blk=3.0300 pre=1.0541 ver=0.2090) lr=2.11e-05
+[ep 5/6 s0 off=1] step 2710/3876 anc=1541 pre=9233 loss=2.0634 (blk=2.1966 pre=0.9714 ver=0.2108) lr=2.07e-05
+[ep 5/6 s0 off=1] step 2720/3876 anc=1707 pre=7898 loss=2.0782 (blk=2.2022 pre=0.8694 ver=0.2799) lr=2.04e-05
+[ep 5/6 s0 off=1] step 2730/3876 anc=1711 pre=3791 loss=3.2861 (blk=3.4195 pre=1.7606 ver=0.2252) lr=2.01e-05
+[ep 5/6 s0 off=1] step 2740/3876 anc=2291 pre=13498 loss=3.2963 (blk=3.3385 pre=1.5218 ver=0.3186) lr=1.98e-05
+[ep 5/6 s0 off=1] step 2750/3876 anc=2564 pre=7318 loss=3.0834 (blk=3.1312 pre=1.5610 ver=0.3471) lr=1.94e-05
+[ep 5/6 s0 off=1] step 2760/3876 anc=1452 pre=8374 loss=1.6655 (blk=1.8315 pre=0.7068 ver=0.1767) lr=1.91e-05
+[ep 5/6 s0 off=1] step 2770/3876 anc=2231 pre=15248 loss=1.6782 (blk=1.9660 pre=0.8370 ver=0.1433) lr=1.88e-05
+[ep 5/6 s0 off=1] step 2780/3876 anc=1854 pre=12279 loss=2.8892 (blk=3.0927 pre=0.9970 ver=0.2320) lr=1.85e-05
+[ep 5/6 s0 off=1] step 2790/3876 anc=3049 pre=2027 loss=4.5041 (blk=4.4354 pre=2.2596 ver=0.2453) lr=1.82e-05
+[ep 5/6 s0 off=1] step 2800/3876 anc=1777 pre=13701 loss=2.3595 (blk=2.5621 pre=0.6047 ver=0.1798) lr=1.79e-05
+[ep 5/6 s0 off=1] step 2810/3876 anc=1692 pre=5677 loss=2.1510 (blk=2.1605 pre=1.0241 ver=0.2235) lr=1.76e-05
+[ep 5/6 s0 off=1] step 2820/3876 anc=1128 pre=12501 loss=1.8167 (blk=1.9263 pre=0.7139 ver=0.1222) lr=1.73e-05
+[ep 5/6 s0 off=1] step 2830/3876 anc=1841 pre=14743 loss=0.9213 (blk=1.1644 pre=0.2981 ver=0.1293) lr=1.69e-05
+[ep 5/6 s0 off=1] step 2840/3876 anc=2222 pre=4653 loss=3.4647 (blk=3.3840 pre=1.7844 ver=0.2899) lr=1.66e-05
+[ep 5/6 s0 off=1] step 2850/3876 anc=1752 pre=13252 loss=2.7981 (blk=2.9350 pre=1.4258 ver=0.2711) lr=1.63e-05
+[ep 5/6 s0 off=1] step 2860/3876 anc=3298 pre=7399 loss=3.2070 (blk=3.2289 pre=1.3520 ver=0.2822) lr=1.60e-05
+[ep 5/6 s0 off=1] step 2870/3876 anc=1628 pre=16369 loss=1.8532 (blk=2.0321 pre=0.4880 ver=0.1334) lr=1.58e-05
+[ep 5/6 s0 off=1] step 2880/3876 anc=1315 pre=4626 loss=1.9996 (blk=2.0731 pre=0.6329 ver=0.1879) lr=1.55e-05
+[ep 5/6 s0 off=1] step 2890/3876 anc=1027 pre=6404 loss=1.2191 (blk=1.4587 pre=0.3456 ver=0.1478) lr=1.52e-05
+[ep 5/6 s0 off=1] step 2900/3876 anc=1436 pre=4527 loss=2.7938 (blk=2.7749 pre=1.4317 ver=0.2195) lr=1.49e-05
+[cache:train_shard1] total=2581 cached=1979 missing=602 free_disk=32.9GB
+[cache:train_shard1] total=2581 cached=1979 missing=602 free_disk=57.9GB
+[cache:train_shard1] 1/602 (717 tok/s, elapsed=5s, eta=2758s)
+2026-12-14 14:07:09  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-14 14:07:10  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+[cache:train_shard1] 50/602 (2513 tok/s, elapsed=13s, eta=149s)
+[cache:train_shard1] 100/602 (3561 tok/s, elapsed=25s, eta=127s)
+[cache:train_shard1] 150/602 (4014 tok/s, elapsed=39s, eta=118s)
+2026-12-14 14:07:53  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-14 14:07:54  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+[cache:train_shard1] 200/602 (4227 tok/s, elapsed=62s, eta=125s)
+[cache:train_shard1] 250/602 (4435 tok/s, elapsed=87s, eta=123s)
+[cache:train_shard1] 300/602 (4555 tok/s, elapsed=125s, eta=126s)
+[cache:train_shard1] 350/602 (4567 tok/s, elapsed=137s, eta=99s)
+[cache:train_shard1] 400/602 (4593 tok/s, elapsed=157s, eta=79s)
+[cache:train_shard1] 450/602 (4605 tok/s, elapsed=171s, eta=58s)
+[cache:train_shard1] 500/602 (4614 tok/s, elapsed=186s, eta=38s)
+[cache:train_shard1] 550/602 (4640 tok/s, elapsed=203s, eta=19s)
+[cache:train_shard1] 600/602 (4664 tok/s, elapsed=226s, eta=1s)
+[cache:train_shard1] 602/602 (4664 tok/s, elapsed=228s, eta=0s)
+[cache:valid] total=1250 cached=1250 missing=0 free_disk=17.2GB
+[init] DSpark params=565.92M steps=3876 train=2583+2581 valid=1250 test=0 start_ep=4 step=2584
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=17.2GB
+[ep 5/6 s0 off=1] step 2590/3876 anc=1156 pre=3147 loss=2.5070 (blk=2.6004 pre=0.8782 ver=0.2731) lr=2.48e-05
+[ep 5/6 s0 off=1] step 2600/3876 anc=1417 pre=14724 loss=1.0108 (blk=1.3529 pre=0.2277 ver=0.1333) lr=2.45e-05
+[ep 5/6 s0 off=1] step 2610/3876 anc=745 pre=3539 loss=2.4807 (blk=2.7000 pre=1.2125 ver=0.1936) lr=2.41e-05
+[ep 5/6 s0 off=1] step 2620/3876 anc=1562 pre=7020 loss=2.2039 (blk=2.3476 pre=0.7892 ver=0.2232) lr=2.38e-05
+[ep 5/6 s0 off=1] step 2630/3876 anc=1594 pre=4668 loss=2.5677 (blk=2.5643 pre=1.2070 ver=0.2209) lr=2.34e-05
+[ep 5/6 s0 off=1] step 2640/3876 anc=1844 pre=7092 loss=2.1000 (blk=2.4196 pre=0.7818 ver=0.2097) lr=2.31e-05
+[ep 5/6 s0 off=1] step 2650/3876 anc=3179 pre=17303 loss=1.9085 (blk=2.0777 pre=0.3320 ver=0.1229) lr=2.28e-05
+[ep 5/6 s0 off=1] step 2660/3876 anc=1883 pre=15390 loss=1.5413 (blk=1.8918 pre=0.4332 ver=0.1902) lr=2.24e-05
+[ep 5/6 s0 off=1] step 2670/3876 anc=1983 pre=8142 loss=2.5695 (blk=2.8493 pre=1.1337 ver=0.2463) lr=2.21e-05
+[ep 5/6 s0 off=1] step 2680/3876 anc=1835 pre=14148 loss=1.3556 (blk=1.6025 pre=0.4370 ver=0.1425) lr=2.17e-05
+[ep 5/6 s0 off=1] step 2690/3876 anc=1418 pre=9863 loss=1.9894 (blk=2.1156 pre=0.5964 ver=0.1373) lr=2.14e-05
+[ep 5/6 s0 off=1] step 2700/3876 anc=1383 pre=9656 loss=2.8959 (blk=3.0299 pre=1.0543 ver=0.2088) lr=2.11e-05
+[ep 5/6 s0 off=1] step 2710/3876 anc=1541 pre=9233 loss=2.0640 (blk=2.1971 pre=0.9710 ver=0.2111) lr=2.07e-05
+[ep 5/6 s0 off=1] step 2720/3876 anc=1707 pre=7898 loss=2.0779 (blk=2.2017 pre=0.8690 ver=0.2799) lr=2.04e-05
+[ep 5/6 s0 off=1] step 2730/3876 anc=1711 pre=3791 loss=3.2858 (blk=3.4193 pre=1.7597 ver=0.2252) lr=2.01e-05
+[ep 5/6 s0 off=1] step 2740/3876 anc=2291 pre=13498 loss=3.2964 (blk=3.3387 pre=1.5216 ver=0.3186) lr=1.98e-05
+[ep 5/6 s0 off=1] step 2750/3876 anc=2564 pre=7318 loss=3.0827 (blk=3.1306 pre=1.5605 ver=0.3470) lr=1.94e-05
+[ep 5/6 s0 off=1] step 2760/3876 anc=1452 pre=8374 loss=1.6652 (blk=1.8316 pre=0.7067 ver=0.1765) lr=1.91e-05
+[ep 5/6 s0 off=1] step 2770/3876 anc=2231 pre=15248 loss=1.6782 (blk=1.9661 pre=0.8366 ver=0.1433) lr=1.88e-05
+[ep 5/6 s0 off=1] step 2780/3876 anc=1854 pre=12279 loss=2.8891 (blk=3.0927 pre=0.9964 ver=0.2320) lr=1.85e-05
+[ep 5/6 s0 off=1] step 2790/3876 anc=3049 pre=2027 loss=4.5038 (blk=4.4353 pre=2.2603 ver=0.2452) lr=1.82e-05
+[ep 5/6 s0 off=1] step 2800/3876 anc=1777 pre=13701 loss=2.3587 (blk=2.5617 pre=0.6039 ver=0.1797) lr=1.79e-05
+[ep 5/6 s0 off=1] step 2810/3876 anc=1692 pre=5677 loss=2.1506 (blk=2.1607 pre=1.0237 ver=0.2230) lr=1.76e-05
+[ep 5/6 s0 off=1] step 2820/3876 anc=1128 pre=12501 loss=1.8164 (blk=1.9262 pre=0.7126 ver=0.1221) lr=1.73e-05
+[ep 5/6 s0 off=1] step 2830/3876 anc=1841 pre=14743 loss=0.9205 (blk=1.1636 pre=0.2980 ver=0.1290) lr=1.69e-05
+[ep 5/6 s0 off=1] step 2840/3876 anc=2222 pre=4653 loss=3.4652 (blk=3.3850 pre=1.7849 ver=0.2899) lr=1.66e-05
+[ep 5/6 s0 off=1] step 2850/3876 anc=1752 pre=13252 loss=2.7985 (blk=2.9355 pre=1.4265 ver=0.2709) lr=1.63e-05
+[ep 5/6 s0 off=1] step 2860/3876 anc=3298 pre=7399 loss=3.2066 (blk=3.2292 pre=1.3520 ver=0.2817) lr=1.60e-05
+[ep 5/6 s0 off=1] step 2870/3876 anc=1628 pre=16369 loss=1.8551 (blk=2.0337 pre=0.4882 ver=0.1334) lr=1.58e-05
+[ep 5/6 s0 off=1] step 2880/3876 anc=1315 pre=4626 loss=1.9993 (blk=2.0725 pre=0.6346 ver=0.1879) lr=1.55e-05
+[ep 5/6 s0 off=1] step 2890/3876 anc=1027 pre=6404 loss=1.2185 (blk=1.4581 pre=0.3456 ver=0.1477) lr=1.52e-05
+[ep 5/6 s0 off=1] step 2900/3876 anc=1436 pre=4527 loss=2.7953 (blk=2.7764 pre=1.4321 ver=0.2197) lr=1.49e-05
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=17.2GB
+[ep 5/6 s1 off=1] step 2910/3876 anc=2713 pre=23557 loss=1.6116 (blk=1.8121 pre=0.5385 ver=0.1759) lr=1.46e-05
+[ep 5/6 s1 off=1] step 2920/3876 anc=782 pre=2842 loss=1.9886 (blk=2.1094 pre=0.3682 ver=0.1848) lr=1.43e-05
+[ep 5/6 s1 off=1] step 2930/3876 anc=1798 pre=6799 loss=2.2972 (blk=2.3799 pre=0.9812 ver=0.1884) lr=1.40e-05
+[ep 5/6 s1 off=1] step 2940/3876 anc=1686 pre=9273 loss=2.9174 (blk=3.0687 pre=1.1189 ver=0.2822) lr=1.37e-05
+[ep 5/6 s1 off=1] step 2950/3876 anc=1819 pre=7908 loss=2.8819 (blk=3.0232 pre=1.1341 ver=0.2669) lr=1.35e-05
+[ep 5/6 s1 off=1] step 2960/3876 anc=2693 pre=11018 loss=2.8838 (blk=2.9428 pre=1.3451 ver=0.3017) lr=1.32e-05
+[ep 5/6 s1 off=1] step 2970/3876 anc=999 pre=4801 loss=2.0511 (blk=2.1847 pre=0.8805 ver=0.1878) lr=1.29e-05
+[ep 5/6 s1 off=1] step 2980/3876 anc=1895 pre=6266 loss=2.6598 (blk=2.8420 pre=1.0524 ver=0.1611) lr=1.26e-05
+[ep 5/6 s1 off=1] step 2990/3876 anc=2020 pre=9652 loss=1.3566 (blk=1.5311 pre=0.4643 ver=0.1597) lr=1.24e-05
+[ep 5/6 s1 off=1] step 3000/3876 anc=2205 pre=9239 loss=2.6404 (blk=2.7967 pre=1.0597 ver=0.2329) lr=1.21e-05
+[ep 5/6 s1 off=1] step 3010/3876 anc=2885 pre=13495 loss=2.1541 (blk=2.2276 pre=0.7500 ver=0.1805) lr=1.18e-05
+[ep 5/6 s1 off=1] step 3020/3876 anc=715 pre=3072 loss=2.0568 (blk=2.1573 pre=0.5409 ver=0.2123) lr=1.16e-05
+[ep 5/6 s1 off=1] step 3030/3876 anc=1290 pre=9076 loss=2.2853 (blk=2.3905 pre=0.8644 ver=0.1528) lr=1.13e-05
+[ep 5/6 s1 off=1] step 3040/3876 anc=2692 pre=7719 loss=2.4329 (blk=2.5397 pre=1.0711 ver=0.2457) lr=1.11e-05
+[ep 5/6 s1 off=1] step 3050/3876 anc=1696 pre=11009 loss=1.8825 (blk=2.1067 pre=0.6185 ver=0.1339) lr=1.08e-05
+[ep 5/6 s1 off=1] step 3060/3876 anc=1782 pre=8323 loss=1.7891 (blk=1.8387 pre=0.8455 ver=0.2219) lr=1.06e-05
+[ep 5/6 s1 off=1] step 3070/3876 anc=2197 pre=10184 loss=3.0587 (blk=3.1390 pre=1.1105 ver=0.2493) lr=1.03e-05
+[ep 5/6 s1 off=1] step 3080/3876 anc=2745 pre=16346 loss=1.7209 (blk=1.8735 pre=0.6761 ver=0.1702) lr=1.01e-05
+[ep 5/6 s1 off=1] step 3090/3876 anc=1306 pre=2961 loss=2.5312 (blk=2.5997 pre=1.1626 ver=0.1720) lr=9.83e-06
+[ep 5/6 s1 off=1] step 3100/3876 anc=3695 pre=9290 loss=2.7637 (blk=2.6970 pre=1.3953 ver=0.2659) lr=9.59e-06
+[ep 5/6 s1 off=1] step 3110/3876 anc=1483 pre=4907 loss=2.0548 (blk=2.2570 pre=0.7692 ver=0.2075) lr=9.35e-06
+[ep 5/6 s1 off=1] step 3120/3876 anc=1042 pre=7301 loss=1.4220 (blk=1.5390 pre=0.3756 ver=0.1865) lr=9.12e-06
+[ep 5/6 s1 off=1] step 3130/3876 anc=2983 pre=12590 loss=1.6309 (blk=1.8354 pre=0.4719 ver=0.1624) lr=8.89e-06
+[ep 5/6 s1 off=1] step 3140/3876 anc=786 pre=5381 loss=1.7143 (blk=1.8481 pre=0.4532 ver=0.1615) lr=8.66e-06
+[ep 5/6 s1 off=1] step 3150/3876 anc=1157 pre=4004 loss=2.7936 (blk=2.8938 pre=1.3240 ver=0.2576) lr=8.43e-06
+[ep 5/6 s1 off=1] step 3160/3876 anc=1209 pre=3176 loss=2.6790 (blk=2.7414 pre=1.0473 ver=0.1829) lr=8.21e-06
+[ep 5/6 s1 off=1] step 3170/3876 anc=2425 pre=14288 loss=2.4414 (blk=2.6069 pre=0.7894 ver=0.2292) lr=7.99e-06
+[ep 5/6 s1 off=1] step 3180/3876 anc=1064 pre=2406 loss=3.1551 (blk=3.1338 pre=1.2449 ver=0.2408) lr=7.77e-06
+[ep 5/6 s1 off=1] step 3190/3876 anc=2021 pre=11619 loss=2.5722 (blk=2.6991 pre=1.4582 ver=0.2226) lr=7.55e-06
+[ep 5/6 s1 off=1] step 3200/3876 anc=2520 pre=14511 loss=1.9860 (blk=2.2637 pre=0.8335 ver=0.2066) lr=7.34e-06
+[ep 5/6 s1 off=1] step 3210/3876 anc=2565 pre=10488 loss=2.3549 (blk=2.4175 pre=0.6513 ver=0.1866) lr=7.13e-06
+[ep 5/6 s1 off=1] step 3220/3876 anc=1582 pre=7765 loss=2.1468 (blk=2.2955 pre=0.9803 ver=0.2166) lr=6.92e-06
+[ep 5/6 s1 off=1] step 3230/3876 anc=819 pre=8432 loss=0.9684 (blk=1.1866 pre=0.5604 ver=0.0823) lr=6.72e-06
+[epoch 5/6] time=7820.3s VAL                loss=3.7207 (blk=3.6153 pre=2.2281 ver=0.3309) mat=3.55 spd=2.72x acc1=0.704 pre1=0.840 vTPR=0.857 vFPR=0.086
+saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=17.2GB
+[ep 6/6 s1 off=2] step 3240/3876 anc=1973 pre=11791 loss=2.3587 (blk=2.4686 pre=0.7344 ver=0.1701) lr=6.52e-06
+[ep 6/6 s1 off=2] step 3250/3876 anc=1770 pre=3378 loss=3.1937 (blk=3.1649 pre=1.6721 ver=0.2999) lr=6.32e-06
+[ep 6/6 s1 off=2] step 3260/3876 anc=1541 pre=6953 loss=2.0073 (blk=2.1535 pre=0.7858 ver=0.1581) lr=6.12e-06
+[ep 6/6 s1 off=2] step 3270/3876 anc=1168 pre=6288 loss=1.9515 (blk=2.0690 pre=0.4310 ver=0.1304) lr=5.93e-06
+[ep 6/6 s1 off=2] step 3280/3876 anc=1753 pre=18333 loss=2.6257 (blk=2.6700 pre=0.9616 ver=0.2675) lr=5.74e-06
+[ep 6/6 s1 off=2] step 3290/3876 anc=627 pre=4465 loss=1.4633 (blk=1.6132 pre=0.6295 ver=0.1665) lr=5.55e-06
+[ep 6/6 s1 off=2] step 3300/3876 anc=1730 pre=8658 loss=2.0995 (blk=2.1725 pre=0.6680 ver=0.1595) lr=5.37e-06
+[ep 6/6 s1 off=2] step 3310/3876 anc=2035 pre=15999 loss=1.2178 (blk=1.4022 pre=0.2940 ver=0.1475) lr=5.19e-06
+[ep 6/6 s1 off=2] step 3320/3876 anc=1985 pre=3788 loss=3.5892 (blk=3.5924 pre=1.5506 ver=0.2614) lr=5.01e-06
+[ep 6/6 s1 off=2] step 3330/3876 anc=2141 pre=7002 loss=2.5937 (blk=2.6307 pre=0.9703 ver=0.2290) lr=4.83e-06
+[ep 6/6 s1 off=2] step 3340/3876 anc=2853 pre=8098 loss=2.0798 (blk=2.1793 pre=0.6045 ver=0.1710) lr=4.66e-06
+[ep 6/6 s1 off=2] step 3350/3876 anc=1119 pre=2430 loss=3.2406 (blk=3.2863 pre=1.6585 ver=0.2022) lr=4.49e-06
+[ep 6/6 s1 off=2] step 3360/3876 anc=3835 pre=25969 loss=1.3918 (blk=1.7149 pre=0.5492 ver=0.1730) lr=4.33e-06
+[ep 6/6 s1 off=2] step 3370/3876 anc=2573 pre=8970 loss=1.7977 (blk=1.9978 pre=0.5728 ver=0.1779) lr=4.16e-06
+[ep 6/6 s1 off=2] step 3380/3876 anc=1590 pre=5745 loss=2.6703 (blk=2.8738 pre=1.1235 ver=0.2708) lr=4.00e-06
+[ep 6/6 s1 off=2] step 3390/3876 anc=1618 pre=6037 loss=2.7009 (blk=2.8388 pre=0.9521 ver=0.1906) lr=3.84e-06
+[ep 6/6 s1 off=2] step 3400/3876 anc=3628 pre=14772 loss=3.0855 (blk=3.2158 pre=1.2428 ver=0.2195) lr=3.69e-06
+[ep 6/6 s1 off=2] step 3410/3876 anc=1782 pre=7206 loss=1.8958 (blk=2.0286 pre=0.7427 ver=0.2211) lr=3.54e-06
+[ep 6/6 s1 off=2] step 3420/3876 anc=1864 pre=6576 loss=2.5217 (blk=2.5737 pre=0.9163 ver=0.2956) lr=3.39e-06
+[ep 6/6 s1 off=2] step 3430/3876 anc=1910 pre=12563 loss=2.1677 (blk=2.3317 pre=0.7605 ver=0.1617) lr=3.25e-06
+[ep 6/6 s1 off=2] step 3440/3876 anc=1928 pre=13419 loss=1.8610 (blk=1.9761 pre=0.8199 ver=0.1613) lr=3.10e-06
+[ep 6/6 s1 off=2] step 3450/3876 anc=843 pre=2066 loss=1.8034 (blk=1.8735 pre=0.3599 ver=0.1265) lr=2.96e-06
+[ep 6/6 s1 off=2] step 3460/3876 anc=1819 pre=4793 loss=2.7000 (blk=2.6883 pre=1.3553 ver=0.2667) lr=2.83e-06
+[ep 6/6 s1 off=2] step 3470/3876 anc=2130 pre=20517 loss=1.6328 (blk=1.8600 pre=0.4504 ver=0.1317) lr=2.70e-06
+[ep 6/6 s1 off=2] step 3480/3876 anc=1630 pre=3173 loss=2.3708 (blk=2.4802 pre=0.8990 ver=0.2629) lr=2.57e-06
+[ep 6/6 s1 off=2] step 3490/3876 anc=3264 pre=12189 loss=2.7366 (blk=2.7615 pre=0.7184 ver=0.2033) lr=2.44e-06
+[ep 6/6 s1 off=2] step 3500/3876 anc=1632 pre=11072 loss=1.8611 (blk=2.0869 pre=0.5620 ver=0.1496) lr=2.32e-06
+[ep 6/6 s1 off=2] step 3510/3876 anc=2902 pre=6820 loss=3.2712 (blk=3.2950 pre=1.5746 ver=0.2551) lr=2.20e-06
+[ep 6/6 s1 off=2] step 3520/3876 anc=2584 pre=8683 loss=1.7898 (blk=2.0683 pre=0.5872 ver=0.1575) lr=2.08e-06
+[ep 6/6 s1 off=2] step 3530/3876 anc=2604 pre=9808 loss=2.2404 (blk=2.3905 pre=0.9769 ver=0.2045) lr=1.96e-06
+[ep 6/6 s1 off=2] step 3540/3876 anc=1939 pre=6415 loss=2.2649 (blk=2.3841 pre=0.9086 ver=0.2095) lr=1.85e-06
+[ep 6/6 s1 off=2] step 3550/3876 anc=1703 pre=7252 loss=2.2741 (blk=2.4802 pre=0.9241 ver=0.2402) lr=1.75e-06
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=17.2GB
+[ep 6/6 s0 off=2] step 3560/3876 anc=1627 pre=8263 loss=2.9293 (blk=3.1122 pre=1.0555 ver=0.2278) lr=1.64e-06
+[ep 6/6 s0 off=2] step 3570/3876 anc=772 pre=5239 loss=2.8396 (blk=2.8743 pre=0.7194 ver=0.1484) lr=1.54e-06
+[ep 6/6 s0 off=2] step 3580/3876 anc=4091 pre=14612 loss=2.8504 (blk=2.9967 pre=0.7976 ver=0.1931) lr=1.44e-06
+[ep 6/6 s0 off=2] step 3590/3876 anc=893 pre=8195 loss=1.3989 (blk=1.6666 pre=0.3212 ver=0.1530) lr=1.35e-06
+[ep 6/6 s0 off=2] step 3600/3876 anc=1427 pre=9391 loss=1.8815 (blk=2.0102 pre=0.7083 ver=0.2024) lr=1.25e-06
+[ep 6/6 s0 off=2] step 3610/3876 anc=1354 pre=5128 loss=2.2582 (blk=2.4407 pre=0.7628 ver=0.2347) lr=1.17e-06
+[ep 6/6 s0 off=2] step 3620/3876 anc=1616 pre=6817 loss=2.2059 (blk=2.3053 pre=0.7853 ver=0.1410) lr=1.08e-06
+[ep 6/6 s0 off=2] step 3630/3876 anc=2064 pre=11969 loss=0.7870 (blk=0.9939 pre=0.2161 ver=0.1385) lr=9.99e-07
+[ep 6/6 s0 off=2] step 3640/3876 anc=2446 pre=8789 loss=2.3743 (blk=2.4717 pre=0.7314 ver=0.1969) lr=9.20e-07
+[ep 6/6 s0 off=2] step 3650/3876 anc=2382 pre=22974 loss=1.3502 (blk=1.6492 pre=0.3806 ver=0.1595) lr=8.44e-07
+[ep 6/6 s0 off=2] step 3660/3876 anc=694 pre=3107 loss=1.4649 (blk=1.5974 pre=0.4674 ver=0.1512) lr=7.71e-07
+[ep 6/6 s0 off=2] step 3670/3876 anc=1571 pre=6174 loss=2.4681 (blk=2.5698 pre=1.1136 ver=0.2433) lr=7.02e-07
+[ep 6/6 s0 off=2] step 3680/3876 anc=1739 pre=12413 loss=2.2162 (blk=2.5437 pre=0.5565 ver=0.1548) lr=6.36e-07
+[ep 6/6 s0 off=2] step 3690/3876 anc=2895 pre=18023 loss=2.7654 (blk=2.8216 pre=1.1493 ver=0.1826) lr=5.73e-07
+[ep 6/6 s0 off=2] step 3700/3876 anc=1612 pre=10053 loss=0.7345 (blk=1.0179 pre=0.0901 ver=0.0807) lr=5.14e-07
+[ep 6/6 s0 off=2] step 3710/3876 anc=2029 pre=11338 loss=2.3673 (blk=2.4291 pre=1.0998 ver=0.2049) lr=4.57e-07
+[ep 6/6 s0 off=2] step 3720/3876 anc=1172 pre=10403 loss=1.5683 (blk=1.7595 pre=0.3339 ver=0.1749) lr=4.04e-07
+[ep 6/6 s0 off=2] step 3730/3876 anc=2054 pre=5826 loss=3.6923 (blk=3.6309 pre=1.5510 ver=0.2944) lr=3.54e-07
+[ep 6/6 s0 off=2] step 3740/3876 anc=1218 pre=7128 loss=1.8617 (blk=1.9956 pre=0.3180 ver=0.1667) lr=3.08e-07
+[ep 6/6 s0 off=2] step 3750/3876 anc=1268 pre=11448 loss=0.7570 (blk=1.0535 pre=0.2121 ver=0.1142) lr=2.65e-07
+[ep 6/6 s0 off=2] step 3760/3876 anc=2203 pre=6407 loss=2.9013 (blk=2.9508 pre=1.0783 ver=0.2299) lr=2.25e-07
+[ep 6/6 s0 off=2] step 3770/3876 anc=727 pre=4179 loss=1.6678 (blk=1.8487 pre=0.5814 ver=0.1578) lr=1.88e-07
+[ep 6/6 s0 off=2] step 3780/3876 anc=2671 pre=13550 loss=1.5207 (blk=1.7102 pre=0.4556 ver=0.2281) lr=1.54e-07
+[ep 6/6 s0 off=2] step 3790/3876 anc=2515 pre=15321 loss=1.7542 (blk=1.9096 pre=0.4832 ver=0.1348) lr=1.24e-07
+[ep 6/6 s0 off=2] step 3800/3876 anc=1309 pre=10761 loss=1.6756 (blk=1.9158 pre=0.4816 ver=0.1639) lr=9.73e-08
+[ep 6/6 s0 off=2] step 3810/3876 anc=1763 pre=9947 loss=1.5086 (blk=1.7372 pre=0.7815 ver=0.1209) lr=7.37e-08
+[ep 6/6 s0 off=2] step 3820/3876 anc=653 pre=4707 loss=1.3787 (blk=1.4633 pre=0.3989 ver=0.1490) lr=5.34e-08
+[ep 6/6 s0 off=2] step 3830/3876 anc=2350 pre=22354 loss=2.1297 (blk=2.3229 pre=0.6774 ver=0.1893) lr=3.63e-08
+[ep 6/6 s0 off=2] step 3840/3876 anc=1443 pre=8950 loss=1.8014 (blk=2.0419 pre=0.5265 ver=0.1606) lr=2.25e-08
+[ep 6/6 s0 off=2] step 3850/3876 anc=2155 pre=8452 loss=2.2823 (blk=2.3348 pre=1.0726 ver=0.2024) lr=1.20e-08
+[ep 6/6 s0 off=2] step 3860/3876 anc=3793 pre=11087 loss=2.3259 (blk=2.3699 pre=1.1331 ver=0.2666) lr=4.75e-09
+[ep 6/6 s0 off=2] step 3870/3876 anc=1741 pre=10477 loss=1.3643 (blk=1.5725 pre=0.4204 ver=0.1527) lr=8.05e-10
+[ep 6/6 s0 off=2] step 3876/3876 anc=595 pre=1841 loss=1.3836 (blk=1.5009 pre=0.3331 ver=0.1262) lr=1.64e-11
+[epoch 6/6] time=8155.7s VAL                loss=3.7287 (blk=3.6167 pre=2.2134 ver=0.3399) mat=3.56 spd=2.74x acc1=0.705 pre1=0.842 vTPR=0.854 vFPR=0.083
 --- STS calibration on valid ---
 saved /root/autodl-tmp/evolution-infer/checkpoints/dspark.pt
-sts_temps=[1.0723, 1.0293, 1.1415, 1.1564, 1.0989, 1.0327, 0.9418, 0.926]
+sts_temps=[1.0601, 1.0602, 1.0652, 1.0508, 1.0316, 0.9749, 0.9155, 0.8721]
 === VALID (calibrated) ===
-copygen/code       loss=1.6878 (blk=1.1055 pre=0.7723 ver=0.1962) mat=6.70 spd=4.24x acc1=0.920 pre1=0.867 vTPR=0.915 vFPR2=0.105 vFPRc=0.048
-copygen/contract   loss=3.7235 (blk=2.4815 pre=1.7981 ver=0.3430) mat=4.64 spd=2.53x acc1=0.927 pre1=0.735 vTPR=0.825 vFPR2=0.119 vFPRc=0.097
-copygen/literature loss=6.8646 (blk=4.1916 pre=4.2622 ver=0.5419) mat=2.72 spd=1.75x acc1=0.774 pre1=0.392 vTPR=0.657 vFPR2=0.205 vFPRc=0.195
-codex              loss=5.8704 (blk=3.9025 pre=3.0846 ver=0.4256) mat=3.52 spd=2.30x acc1=0.675 pre1=0.548 vTPR=0.717 vFPR2=0.241 vFPRc=0.134
-claude             loss=5.9121 (blk=3.9010 pre=3.1550 ver=0.4336) mat=3.69 spd=2.45x acc1=0.671 pre1=0.551 vTPR=0.694 vFPR2=0.203 vFPRc=0.102
-chatgpt            loss=10.3439 (blk=6.6193 pre=6.1941 ver=0.6275) mat=1.67 spd=1.23x acc1=0.414 pre1=0.250 vTPR=0.557 vFPR2=0.353 vFPRc=0.251
-dspark             loss=8.2193 (blk=5.1724 pre=4.8525 ver=0.6206) mat=2.11 spd=1.43x acc1=0.589 pre1=0.325 vTPR=0.580 vFPR2=0.314 vFPRc=0.228
-Overall            loss=6.5221 (blk=4.2200 pre=3.6611 ver=0.4715) mat=3.34 spd=2.24x acc1=0.662 pre1=0.496 vTPR=0.687 vFPR2=0.243 vFPRc=0.158
-latency_ms={'draft_8_p50_ms': 4.716, 'prefix_64_p50_ms': 2.807}
+copygen/code       loss=0.6698 (blk=0.8346 pre=0.3227 ver=0.1808) mat=6.84 spd=4.87x acc1=0.947 pre1=0.944 vTPR=0.922 vFPR=0.059
+copygen/contract   loss=1.6437 (blk=1.5366 pre=1.0527 ver=0.2860) mat=5.99 spd=4.12x acc1=0.966 pre1=0.859 vTPR=0.864 vFPR=0.084
+copygen/literature loss=3.1171 (blk=2.8650 pre=2.5178 ver=0.3625) mat=3.92 spd=2.86x acc1=0.893 pre1=0.613 vTPR=0.771 vFPR=0.154
+codex              loss=3.4065 (blk=3.3944 pre=1.7251 ver=0.2987) mat=2.93 spd=2.28x acc1=0.657 pre1=0.781 vTPR=0.813 vFPR=0.085
+claude             loss=3.3573 (blk=3.3533 pre=1.9530 ver=0.2934) mat=2.89 spd=2.26x acc1=0.657 pre1=0.671 vTPR=0.759 vFPR=0.102
+chatgpt            loss=6.3451 (blk=6.0446 pre=4.1232 ver=0.4174) mat=1.96 spd=1.58x acc1=0.509 pre1=0.456 vTPR=0.662 vFPR=0.116
+dspark             loss=4.7795 (blk=4.4863 pre=2.9889 ver=0.4351) mat=2.36 spd=1.84x acc1=0.642 pre1=0.571 vTPR=0.641 vFPR=0.106
+Overall            loss=3.7207 (blk=3.6153 pre=2.2281 ver=0.3309) mat=3.55 spd=2.72x acc1=0.704 pre1=0.840 vTPR=0.857 vFPR=0.086
+latency_ms={'draft_8_p50_ms': 4.978, 'prefix_64_p50_ms': 2.946}
 done! report saved to /root/autodl-tmp/evolution-infer/results/train_dspark_report.json
+EXIT_CODE=0

@@ -140,10 +140,3 @@ def prefix_hidden(
     drafter, ctx_kvs, embed_tokens(prefix_tokens), starts_t[span_id] + offs,
     starts_t[span_id], intra,
   )
-
-# 正例覆盖整个前缀，负例只取分歧点的历史错词。验证头不向主干回传。
-def verify_pair(drafter, heads, h, targets, ends, wrong):
-  h   = h.detach()
-  pos = drafter.verify_logits(h, targets, heads.embed_tokens, heads.lm_head)
-  neg = drafter.verify_logits(h[ends], wrong, heads.embed_tokens, heads.lm_head)
-  return pos, neg

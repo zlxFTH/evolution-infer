@@ -99,8 +99,8 @@ class MixTest(unittest.TestCase):
       self.mix.draft.mask_emb, ds.mask_emb,
     )
     torch.testing.assert_close(
-      self.mix.draft.verify_head.h_proj.weight,
-      ds.verify_head.h_proj.weight,
+      self.mix.draft.conf_head.net[0].weight,
+      ds.conf_head.net[0].weight,
     )
     torch.testing.assert_close(
       self.mix.start.start_head.gate.weight, start.start_head.gate.weight,
@@ -266,14 +266,14 @@ class MixTest(unittest.TestCase):
       )
     self.assertEqual(extras[seq.seq_id], [1, 2, 3, 4, 5, 6])
 
-  def test_verify_head_brakes_overshoot_and_rejects_false_positive(self):
+  def test_verify_prefix_brakes_overshoot_and_rejects_false_positive(self):
     span = list(range(10, 26))
     tokens = [9] + span + [50, 9]
     params, bm = make_block_manager()
     seq = Sequence(tokens, max_gen_tokens=32, params=params)
     sess = self._commit_tokens(tokens, seq)
 
-    # Overshoot brake: R would copy 16 tokens, VerifyHead drops at step 6.
+    # Overshoot brake: R would copy 16 tokens, verify_prefix drops at step 6.
     brake = torch.tensor([0.99] * 5 + [0.01] * 11)
     with (
       patch.object(self.mix.start, "locate", return_value=[(0, 4.0)]),
@@ -287,7 +287,7 @@ class MixTest(unittest.TestCase):
     fwd.assert_not_called()
     self.assertEqual(extras[seq.seq_id], span[:5])
 
-    # False positive: VerifyHead collapses immediately -> fallback to Mode A.
+    # False positive: verify_prefix collapses immediately -> fallback to Mode A.
     seq2 = Sequence(tokens, max_gen_tokens=32, params=params)
     sess2 = self._commit_tokens(tokens, seq2)
     dead = torch.full((16,), 0.02)

@@ -19,7 +19,9 @@ from scripts.build_cache import (
   load_split_rows,
 )
 from train.r_locator.eval import format_row, record, summarize, sweep_thresholds
-from train.r_locator.train import backward_r, make_r_item, r_labels
+from train.r_locator.train import (
+  R_LABEL_BATCH_SIZE, backward_r, make_r_item, r_labels,
+)
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
   save_checkpoint, save_report,
@@ -200,7 +202,6 @@ def main():
   num_params = sum(x.numel() for x in locator.parameters())
 
   min_copy    = params.spec.min_copy
-  batch_limit = params.r_locator.label_batch_size
   make_item   = make_r_item(min_copy)
   shards      = (train0, train1)
   steps_ep    = (
@@ -259,7 +260,7 @@ def main():
     for it in items:
       labels = it["labels"]
       x, q   = encode_inputs(locator, it["hidden_source"], it["tokens"], labels)
-      bs     = min(batch_limit, len(labels))
+      bs     = min(R_LABEL_BATCH_SIZE, len(labels))
       totals.update(backward_r(locator, x, labels, n, bs, q))
 
     if not totals:

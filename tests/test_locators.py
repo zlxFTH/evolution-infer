@@ -277,7 +277,6 @@ class RLocatorTest(unittest.TestCase):
   def test_build_and_session_propose(self):
     locator = make_r()
     self.assertIsInstance(locator, RLocator)
-    self.assertEqual(locator.params.r_locator.label_batch_size, 16)
     prompt = PATTERN * 3
     tokens = prompt + PATTERN + [9]
     hidden = hidden_states(len(tokens))

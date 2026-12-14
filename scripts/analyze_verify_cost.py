@@ -10,7 +10,8 @@ if str(ROOT) not in sys.path:
 
 import torch
 
-from evo_infer.cache.cache import BatchContext, PagedCache
+from evo_infer.cache.batch import Batch
+from evo_infer.cache.cache import PagedCache
 from evo_infer.model.qwen import load_qwen
 from evo_infer.params import Params, Runtime, Scheduler
 
@@ -22,9 +23,11 @@ MODES               = ("all_verify", "single_verify")
 def _parse_ints(text):
   return tuple(int(x.strip()) for x in text.split(",") if x.strip())
 
-def _build_batch(q_lens, ctx_len, pages_per_seq, block_size, device):
+def _build_batch(q_lens, ctx_len, pages_per_seq, params):
+  block_size = params.cache.block_size
+  device     = params.runtime.device
   positions, input_ids, kv_slots = [], [], []
-  q_offsets, kv_lens, block_tables = [0], [], []
+  kv_lens, block_tables = [], []
   for i, q_len in enumerate(q_lens):
     table = list(range(i * pages_per_seq, (i + 1) * pages_per_seq))
     block_tables.append(table)
@@ -33,30 +36,24 @@ def _build_batch(q_lens, ctx_len, pages_per_seq, block_size, device):
       positions.append(pos)
       input_ids.append(1 + (pos % 1024))
       kv_slots.append(table[pos // block_size] * block_size + pos % block_size)
-    q_offsets.append(len(input_ids))
     kv_lens.append(ctx_len + q_len)
 
-  gdn_ids = list(range(len(q_lens)))
-  ctx = BatchContext(
-    False, q_offsets, list(q_lens), kv_lens,
-    torch.tensor(kv_slots, dtype=torch.long, device=device),
-    block_tables, gdn_ids,
-    torch.tensor(q_offsets, dtype=torch.int32, device=device),
-    torch.tensor(gdn_ids, dtype=torch.int32, device=device),
-    max(q_lens),
-  )
-  return (
-    torch.tensor(positions, dtype=torch.long, device=device),
-    torch.tensor(input_ids, dtype=torch.long, device=device),
-    ctx,
+  return Batch(
+    device=device, params=params, is_prefill=False,
+    input_ids=torch.tensor(input_ids, dtype=torch.long, device=device),
+    positions=torch.tensor(positions, dtype=torch.long, device=device),
+    q_lens=list(q_lens), kv_lens=kv_lens,
+    kv_slots=torch.tensor(kv_slots, dtype=torch.long, device=device),
+    block_tables=block_tables, gdn_ids=list(range(len(q_lens))),
+    need_selected=True,
   )
 
 @torch.inference_mode()
-def _measure_ms(model, cache, positions, ids, ctx, warmup, iters):
+def _measure_ms(model, cache, batch, warmup, iters):
   for _ in range(warmup):
     cache.conv_buf.zero_()
     cache.recur_buf.zero_()
-    model(positions, ids, cache, False, ctx)
+    model(batch, cache, last_only=False)
   torch.cuda.synchronize()
 
   times = []
@@ -66,7 +63,7 @@ def _measure_ms(model, cache, positions, ids, ctx, warmup, iters):
     t0 = torch.cuda.Event(enable_timing=True)
     t1 = torch.cuda.Event(enable_timing=True)
     t0.record()
-    model(positions, ids, cache, False, ctx)
+    model(batch, cache, last_only=False)
     t1.record()
     torch.cuda.synchronize()
     times.append(t0.elapsed_time(t1))
@@ -139,7 +136,6 @@ def main():
     scheduler=Scheduler(max_seqs=max_b),
   )
   model      = load_qwen(args.model, params).requires_grad_(False)
-  device     = params.runtime.device
   block_size = params.cache.block_size
   gpu        = torch.cuda.get_device_name(0)
 
@@ -174,12 +170,10 @@ def main():
           q_lens = (
             [k] * b if mode == "all_verify" else [k] + [1] * (b - 1)
           )
-          pos, ids, ctx = _build_batch(
-            q_lens, ctx_len, pages_per_seq, block_size, device,
-          )
           try:
+            batch = _build_batch(q_lens, ctx_len, pages_per_seq, params)
             med, p95 = _measure_ms(
-              model, cache, pos, ids, ctx, args.warmup, args.iters,
+              model, cache, batch, args.warmup, args.iters,
             )
           except torch.cuda.OutOfMemoryError:
             torch.cuda.empty_cache()

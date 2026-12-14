@@ -47,38 +47,7 @@ def _trie_anc_mask(parents, device):
     anc[i, i] = True
   return anc
 
-class VerifyHead(nn.Module):
-  def __init__(self, params):
-    super().__init__()
-    m, d     = params.model, params.dspark
-    dim, hid = m.hidden_size, d.head_hidden
-
-    self.h_proj = nn.Linear(dim, hid, bias=False)
-    self.e_proj = nn.Linear(dim, hid, bias=False)
-    self.net    = nn.Sequential(
-      nn.Linear(hid * 2 + 1, hid),
-      nn.GELU(),
-      nn.Linear(hid, 1),
-    )
-
-  def forward(self, h, tok_emb, dot_logit):
-    feat = torch.cat(
-      (self.h_proj(h), self.e_proj(tok_emb), dot_logit.to(h.dtype)),
-      dim=-1,
-    )
-    return self.net(feat).squeeze(-1).float()
-
 class MixDraft(dspark.Model):
-  def __init__(self, params):
-    super().__init__(params)
-    self.verify_head = VerifyHead(params)
-
-  def verify_logits(self, h, cand_tokens, embed_tokens, lm_head):
-    dot = (h.float() * lm_head.weight[cand_tokens].float()).sum(
-      dim=-1, keepdim=True,
-    )
-    return self.verify_head(h, embed_tokens(cand_tokens), dot)
-
   @torch.inference_mode()
   def verify_prefix(
     self, cache, block_table, ctx_len, prefix_tokens, embed_tokens, lm_head,
@@ -87,12 +56,12 @@ class MixDraft(dspark.Model):
     num_steps       = inputs.numel()
     assert num_steps >= 1
 
-    dev  = inputs.device
-    pos  = torch.arange(ctx_len, ctx_len + num_steps, device=dev)
-    pctx = dspark.build_paged_ctx([block_table], [ctx_len], [num_steps], dev)
-    h    = self(embed_tokens(inputs), pos, cache, pctx, "causal")
-
-    return self.verify_logits(h, targets, embed_tokens, lm_head).sigmoid()
+    dev   = inputs.device
+    pos   = torch.arange(ctx_len, ctx_len + num_steps, device=dev)
+    pctx  = dspark.build_paged_ctx([block_table], [ctx_len], [num_steps], dev)
+    h     = self(embed_tokens(inputs), pos, cache, pctx, "causal")
+    probs = lm_head(h).float().softmax(dim=-1)
+    return probs.gather(-1, targets[:, None]).squeeze(-1)
 
   @torch.inference_mode()
   def evaluate_branches(
@@ -110,17 +79,18 @@ class MixDraft(dspark.Model):
         torch.zeros(len(branches), device=dev, dtype=torch.float32),
         [torch.empty(0, device=dev, dtype=torch.float32) for _ in branches],
       )
-    tok_t = torch.tensor(tokens, dtype=torch.long, device=dev)
-    pos_t = torch.tensor(depths, dtype=torch.long, device=dev) + ctx_len
-    anc   = _trie_anc_mask(parents, dev)
-    pctx  = dspark.build_paged_ctx([block_table], [ctx_len], [len(tokens)], dev)
-    h     = self(embed_tokens(tok_t), pos_t, cache, pctx, anc)
-    parent_idx = torch.tensor(parents[1:], dtype=torch.long, device=dev)
-    v_logits   = self.verify_logits(
-      h[parent_idx], tok_t[1:], embed_tokens, lm_head,
+    tok_t       = torch.tensor(tokens, dtype=torch.long, device=dev)
+    pos_t       = torch.tensor(depths, dtype=torch.long, device=dev) + ctx_len
+    anc         = _trie_anc_mask(parents, dev)
+    pctx        = dspark.build_paged_ctx(
+      [block_table], [ctx_len], [len(tokens)], dev,
     )
-    log_p    = F.logsigmoid(v_logits)
-    probs    = v_logits.sigmoid()
+    h           = self(embed_tokens(tok_t), pos_t, cache, pctx, anc)
+    parent_idx  = torch.tensor(parents[1:], dtype=torch.long, device=dev)
+    uniq_p, inv = parent_idx.unique(return_inverse=True)
+    log_probs   = lm_head(h[uniq_p]).float().log_softmax(dim=-1)
+    log_p       = log_probs[inv, tok_t[1:]]
+    probs       = log_p.exp()
     common_d = min((len(p) for p in paths if p), default=0)
     scores   = torch.full(
       (len(branches),), -math.inf, device=dev, dtype=torch.float32,

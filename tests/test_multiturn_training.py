@@ -242,7 +242,7 @@ class MultiTurnCopyGenTest(unittest.TestCase):
     self.params = Params(
       model=Model(hidden_size=8),
       spec=Spec(min_copy=5),
-      copygen=CGParams(min_match=5, max_candidates=8, dropout=0.0),
+      copygen=CGParams(min_match=5, max_candidates=8),
     )
 
   def test_labels_across_turns(self):
@@ -259,7 +259,7 @@ class MultiTurnCopyGenTest(unittest.TestCase):
 
   def test_copygen_dataset_and_loss(self):
     torch.manual_seed(42)
-    heads  = CopyGenHeads(self.params)
+    heads  = CopyGenHeads(self.params, dropout=0.0)
     hidden = torch.randn(len(token_ids(self.row)) - 1, 8)
     ds     = CopyGenDataset([(self.row, hidden)], 8, 5)
     item   = ds[0]

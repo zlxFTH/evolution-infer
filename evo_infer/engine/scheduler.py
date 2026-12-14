@@ -75,3 +75,14 @@ class Scheduler:
         seq.status = SequenceStatus.FINISHED
         self.block_manager.dealloc(seq)
         self.running.remove(seq)
+
+    # Decode can reserve pages for the next token or a rejected draft.
+    # Release them after finished sequences to preserve the free-list order.
+    if not is_prefill:
+      size = self.params.cache.block_size
+      for seq in seqs:
+        last_page_start = (len(seq.block_table) - 1) * size
+        if last_page_start >= seq.num_cached_tokens:
+          self.block_manager.rollback(
+            seq, seq.num_tokens - seq.num_cached_tokens,
+          )

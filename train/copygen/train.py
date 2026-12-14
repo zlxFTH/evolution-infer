@@ -4,6 +4,8 @@ from torch.utils.data import Dataset
 from evo_infer.copygen import SuffixMatcher
 from ..utils.data import reply_spans
 
+COPYGEN_DROPOUT = 0.1
+
 def _match_len(tokens, s, gen, i, limit):
   k = 0
   while k < limit and tokens[s + k] == gen[i + k]:

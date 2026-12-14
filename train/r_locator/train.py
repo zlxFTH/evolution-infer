@@ -1,6 +1,8 @@
 from ..utils.data import conversation_spans, copy_positions
 from ..utils.locator import backward_chunks
 
+R_LABEL_BATCH_SIZE = 16
+
 def r_labels(row, min_copy):
   tokens, _, copy_segs = conversation_spans(row)
   return tokens, list(copy_positions(copy_segs, min_copy))

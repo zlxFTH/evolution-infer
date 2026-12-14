@@ -47,36 +47,31 @@ class Spec:
 class CopyGen:
   min_match        : int   = 5
   max_candidates   : int   = 8
-  dropout          : float = 0.1
   trigger_threshold: float = 0.5
 
 @dataclass
 class LLocator:
-  num_heads       : int   = 8
-  num_layers      : int   = 2
-  right_window    : int   = 64
-  start_threshold : float = 0.5
-  label_batch_size: int   = 16
+  num_heads      : int   = 8
+  num_layers     : int   = 2
+  right_window   : int   = 64
+  start_threshold: float = 0.5
 
 @dataclass
 class RLocator:
-  num_heads       : int   = 4
-  scan_chunk      : int   = 64
-  stop_threshold  : float = 0.5
-  label_batch_size: int   = 16
+  num_heads     : int   = 4
+  scan_chunk    : int   = 64
+  stop_threshold: float = 0.5
 
 @dataclass
 class DSpark:
-  normal_size     : int   = 8
-  mix_size        : int   = 64
-  num_layers      : int   = 4
-  num_heads       : int   = 16
-  num_kv_heads    : int   = 4
-  head_dim        : int   = 128
-  head_hidden     : int   = 512
-  markov_rank     : int   = 128
-  loss_decay_gamma: float = 4.0
-  tv_weight       : float = 1.0
+  normal_size : int = 8
+  mix_size    : int = 64
+  num_layers  : int = 4
+  num_heads   : int = 16
+  num_kv_heads: int = 4
+  head_dim    : int = 128
+  head_hidden : int = 512
+  markov_rank : int = 128
 
 @dataclass
 class Mix:

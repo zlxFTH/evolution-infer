@@ -1,34 +1,4 @@
-from dataclasses import dataclass
-
 import torch
-
-@dataclass(slots=True)
-class BatchContext:
-  is_prefill  : bool
-  q_offsets   : list[int]
-  q_lens      : list[int]
-  kv_lens     : list[int]
-  kv_slots    : torch.Tensor
-  block_tables: list[list[int]]
-  gdn_ids     : list[int]
-  q_offsets_t : torch.Tensor
-  gdn_ids_t   : torch.Tensor
-  max_q_len    : int
-  attn_plan    : object = None
-  gdn_chunks   : object = None
-  need_selected: bool   = True
-  gdn_trace    : object = None
-
-def single_ctx(length, block_size, device):
-  pages = (length + block_size - 1) // block_size
-  return BatchContext(
-    True, [0, length], [length], [length],
-    torch.arange(length, dtype=torch.long, device=device),
-    [list(range(pages))], [0],
-    torch.tensor([0, length], dtype=torch.int32, device=device),
-    torch.zeros(1, dtype=torch.int32, device=device),
-    length,
-  )
 
 class PagedCache:
   def __init__(self, num_blocks, params):

@@ -70,7 +70,7 @@ class CopyGenRefactorTest(unittest.TestCase):
       return LLMEngine(self.model, params)
 
   def test_copy_gen_heads_shapes(self):
-    heads  = CopyGenHeads(self.params())
+    heads  = CopyGenHeads(self.params(), dropout=0.0)
     hidden = torch.randn(3, self.model_cfg.hidden_size)
     trigger, length = heads(hidden, torch.tensor([5, 6, 7]))
     self.assertEqual(trigger.shape, (3, 2))
