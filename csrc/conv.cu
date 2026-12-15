@@ -53,9 +53,10 @@ __global__ void conv1d_scalar_kernel(
     const int32_t* __restrict__ offsets,
     const int32_t* __restrict__ gdn_ids,
     T* __restrict__ out,
-    int stride) {
+    int in_stride,
+    int out_stride) {
   int col = blockIdx.x * SCALAR_THREADS + threadIdx.x;
-  if (col >= stride) return;
+  if (col >= out_stride) return;
   int seq  = blockIdx.y;
   int slot = gdn_ids[seq];
   if (slot < 0) return;  // 这条序列没有分配状态槽
@@ -64,25 +65,26 @@ __global__ void conv1d_scalar_kernel(
   if (start >= end) return;
 
   float w0 = to_f32(weight[col]);
-  float w1 = to_f32(weight[stride + col]);
-  float w2 = to_f32(weight[2 * stride + col]);
-  float w3 = to_f32(weight[3 * stride + col]);
+  float w1 = to_f32(weight[out_stride + col]);
+  float w2 = to_f32(weight[2 * out_stride + col]);
+  float w3 = to_f32(weight[3 * out_stride + col]);
 
   // raw 保留原始输入用于写回，s 用 FP32 做卷积。
-  T* state = conv_state + state_offset(slot, stride, col);
+  T* state = conv_state + state_offset(slot, out_stride, col);
   T raw0 = state[0];
-  T raw1 = state[stride];
-  T raw2 = state[2 * stride];
+  T raw1 = state[out_stride];
+  T raw2 = state[2 * out_stride];
   float s0 = to_f32(raw0);
   float s1 = to_f32(raw1);
   float s2 = to_f32(raw2);
 
   // 数组按行展开。先转成 64 位再乘，避免大张量下标溢出。
   for (int t = start; t < end; ++t) {
-    int64_t index = int64_t(t) * stride + col;
-    T input       = qkv[index];
-    float x       = to_f32(input);
-    out[index] = from_f32<T>(conv_silu(s0, s1, s2, x, w0, w1, w2, w3));
+    int64_t in_idx  = int64_t(t) * in_stride + col;
+    int64_t out_idx = int64_t(t) * out_stride + col;
+    T input         = qkv[in_idx];
+    float x         = to_f32(input);
+    out[out_idx] = from_f32<T>(conv_silu(s0, s1, s2, x, w0, w1, w2, w3));
 
     s0 = s1;
     s1 = s2;
@@ -92,9 +94,9 @@ __global__ void conv1d_scalar_kernel(
     raw2 = input;
   }
 
-  state[0]          = raw0;
-  state[stride]     = raw1;
-  state[2 * stride] = raw2;
+  state[0]              = raw0;
+  state[out_stride]     = raw1;
+  state[2 * out_stride] = raw2;
 }
 
 // 3. 向量版。把连续 8 个 BF16 当作一个 uint4 读写，每次转换一对。
@@ -161,28 +163,30 @@ __global__ __launch_bounds__(THREADS) void conv1d_decode_bf16x8_kernel(
     uint4* __restrict__ conv_state,
     const int32_t* __restrict__ gdn_ids,
     uint4* __restrict__ out,
-    int stride) {
+    int in_stride,
+    int out_stride) {
   int col = blockIdx.x * THREADS + threadIdx.x;
-  if (col >= stride) return;
+  if (col >= out_stride) return;
   int seq  = blockIdx.y;
   int slot = gdn_ids[seq];
   if (slot < 0) return;
 
   ConvWindow window;
-  window.load_weights(weight + col, stride);
-  uint4* state = conv_state + state_offset(slot, stride, col);
+  window.load_weights(weight + col, out_stride);
+  uint4* state = conv_state + state_offset(slot, out_stride, col);
   uint4 raw0 = state[0];
-  uint4 raw1 = state[stride];
-  uint4 raw2 = state[2 * stride];
+  uint4 raw1 = state[out_stride];
+  uint4 raw2 = state[2 * out_stride];
   window.load_history(raw0, raw1, raw2);
 
-  int64_t index = int64_t(seq) * stride + col;
-  uint4 input   = qkv[index];
+  int64_t in_idx  = int64_t(seq) * in_stride + col;
+  int64_t out_idx = int64_t(seq) * out_stride + col;
+  uint4 input     = qkv[in_idx];
 
-  state[0]          = raw1;
-  state[stride]     = raw2;
-  state[2 * stride] = input;
-  out[index]        = window.step(input);
+  state[0]              = raw1;
+  state[out_stride]     = raw2;
+  state[2 * out_stride] = input;
+  out[out_idx]          = window.step(input);
 }
 
 // 5. 短序列。与标量版一样顺序扫描，每条序列只读写一次全局状态。
@@ -193,9 +197,10 @@ __global__ __launch_bounds__(THREADS) void conv1d_varlen_bf16x8_kernel(
     const int32_t* __restrict__ offsets,
     const int32_t* __restrict__ gdn_ids,
     uint4* __restrict__ out,
-    int stride) {
+    int in_stride,
+    int out_stride) {
   int col = blockIdx.x * THREADS + threadIdx.x;
-  if (col >= stride) return;
+  if (col >= out_stride) return;
   int seq  = blockIdx.y;
   int slot = gdn_ids[seq];
   if (slot < 0) return;
@@ -204,27 +209,28 @@ __global__ __launch_bounds__(THREADS) void conv1d_varlen_bf16x8_kernel(
   if (start >= end) return;
 
   ConvWindow window;
-  window.load_weights(weight + col, stride);
-  uint4* state = conv_state + state_offset(slot, stride, col);
+  window.load_weights(weight + col, out_stride);
+  uint4* state = conv_state + state_offset(slot, out_stride, col);
   uint4 raw0 = state[0];
-  uint4 raw1 = state[stride];
-  uint4 raw2 = state[2 * stride];
+  uint4 raw1 = state[out_stride];
+  uint4 raw2 = state[2 * out_stride];
   window.load_history(raw0, raw1, raw2);
 
   // window 算卷积，raw 保存最近 3 行 BF16，写回时不用重新转换。
   for (int t = start; t < end; ++t) {
-    int64_t index = int64_t(t) * stride + col;
-    uint4 input   = qkv[index];
-    out[index] = window.step(input);
+    int64_t in_idx  = int64_t(t) * in_stride + col;
+    int64_t out_idx = int64_t(t) * out_stride + col;
+    uint4 input     = qkv[in_idx];
+    out[out_idx] = window.step(input);
 
     raw0 = raw1;
     raw1 = raw2;
     raw2 = input;
   }
 
-  state[0]          = raw0;
-  state[stride]     = raw1;
-  state[2 * stride] = raw2;
+  state[0]              = raw0;
+  state[out_stride]     = raw1;
+  state[2 * out_stride] = raw2;
 }
 
 // 6. 长序列。grid 多了一维，y 选时间块，z 选序列。
@@ -236,9 +242,10 @@ __global__ __launch_bounds__(THREADS) void conv1d_prefill_bf16x8_kernel(
     const int32_t* __restrict__ offsets,
     const int32_t* __restrict__ gdn_ids,
     uint4* __restrict__ out,
-    int stride) {
+    int in_stride,
+    int out_stride) {
   int col = blockIdx.x * THREADS + threadIdx.x;
-  if (col >= stride) return;
+  if (col >= out_stride) return;
   int seq  = blockIdx.z;
   int slot = gdn_ids[seq];
   if (slot < 0) return;
@@ -248,21 +255,27 @@ __global__ __launch_bounds__(THREADS) void conv1d_prefill_bf16x8_kernel(
   int end = min(start + TILE, offsets[seq + 1]);
 
   ConvWindow window;
-  window.load_weights(weight + col, stride);
+  window.load_weights(weight + col, out_stride);
 
   // 首块接上缓存，其余块直接读块起点前的 3 行，无需等待前一块。
   const uint4* history;
+  int hist_stride;
   if (blockIdx.y == 0) {
-    history = conv_state + state_offset(slot, stride, col);
+    history     = conv_state + state_offset(slot, out_stride, col);
+    hist_stride = out_stride;
   } else {
-    history = qkv + int64_t(start - HISTORY) * stride + col;
+    history     = qkv + int64_t(start - HISTORY) * in_stride + col;
+    hist_stride = in_stride;
   }
   window.load_history(
-      __ldg(history), __ldg(history + stride), __ldg(history + 2 * stride));
+      __ldg(history),
+      __ldg(history + hist_stride),
+      __ldg(history + 2 * hist_stride));
 
   for (int t = start; t < end; ++t) {
-    int64_t index = int64_t(t) * stride + col;
-    out[index] = window.step(__ldg(qkv + index));
+    int64_t in_idx  = int64_t(t) * in_stride + col;
+    int64_t out_idx = int64_t(t) * out_stride + col;
+    out[out_idx] = window.step(__ldg(qkv + in_idx));
   }
 }
 
@@ -272,9 +285,10 @@ __global__ __launch_bounds__(THREADS) void update_conv_state_bf16x8_kernel(
     uint4* __restrict__ conv_state,
     const int32_t* __restrict__ offsets,
     const int32_t* __restrict__ gdn_ids,
-    int stride) {
+    int in_stride,
+    int out_stride) {
   int col = blockIdx.x * THREADS + threadIdx.x;
-  if (col >= stride) return;
+  if (col >= out_stride) return;
   int seq  = blockIdx.y;
   int slot = gdn_ids[seq];
   if (slot < 0) return;
@@ -283,15 +297,15 @@ __global__ __launch_bounds__(THREADS) void update_conv_state_bf16x8_kernel(
   if (start >= end) return;
 
   // 旧状态 [a,b,c] 加新输入 [x,y]，写回 [c,x,y]。从前往后写避免覆盖。
-  uint4* state = conv_state + state_offset(slot, stride, col);
+  uint4* state = conv_state + state_offset(slot, out_stride, col);
   #pragma unroll
   for (int i = 0; i < HISTORY; ++i) {
     int t = end - HISTORY + i;
     if (t < start) {
       int len = end - start;
-      state[i * stride] = state[(len + i) * stride];
+      state[i * out_stride] = state[(len + i) * out_stride];
     } else {
-      state[i * stride] = qkv[int64_t(t) * stride + col];
+      state[i * out_stride] = qkv[int64_t(t) * in_stride + col];
     }
   }
 }
@@ -304,27 +318,31 @@ bool aligned_for_uint4(const Tensor& tensor) {
 Tensor conv(
     Tensor qkv, Tensor weight, Tensor conv_state,
     Tensor offsets, Tensor gdn_ids, int64_t max_len) {
+  TORCH_CHECK(qkv.dim() == 2 && qkv.stride(1) == 1);
   int N = int(qkv.size(0));
   int C = int(qkv.size(1));
   int B = int(gdn_ids.size(0));
+  int in_stride = int(qkv.stride(0));
 
-  Tensor out = torch::empty_like(qkv);
+  Tensor out = torch::empty({N, C}, qkv.options());
   if (B == 0 || C == 0 || N == 0) return out;
 
   auto stream = at::cuda::getCurrentCUDAStream();
   const int32_t* offsets_ptr = offsets.data_ptr<int32_t>();
   const int32_t* slots       = gdn_ids.data_ptr<int32_t>();
 
-  // 首地址 16 字节对齐且 C 是 8 的倍数，才能逐行用 uint4 读写 BF16。
+  // 首地址 16 字节对齐且 C/in_stride 是 8 的倍数，才能逐行用 uint4 读写 BF16。
   bool vectorized =
       qkv.scalar_type() == torch::kBFloat16 && C % VEC == 0 &&
-      aligned_for_uint4(qkv) && aligned_for_uint4(weight) &&
-      aligned_for_uint4(conv_state) && aligned_for_uint4(out);
+      in_stride % VEC == 0 && aligned_for_uint4(qkv) &&
+      aligned_for_uint4(weight) && aligned_for_uint4(conv_state) &&
+      aligned_for_uint4(out);
 
   // <<<grid, 线程数, 动态共享内存字节数, stream>>> 启动 kernel。
   if (vectorized) {
-    int stride = C / VEC;
-    int blocks = (stride + THREADS - 1) / THREADS;
+    int in_stride8  = in_stride / VEC;
+    int out_stride8 = C / VEC;
+    int blocks      = (out_stride8 + THREADS - 1) / THREADS;
     dim3 grid(blocks, B);
 
     const uint4* input = (const uint4*)qkv.data_ptr();
@@ -334,19 +352,19 @@ Tensor conv(
 
     if (max_len == 1 && N == B) {
       conv1d_decode_bf16x8_kernel<<<grid, THREADS, 0, stream>>>(
-          input, w, state, slots, output, stride);
+          input, w, state, slots, output, in_stride8, out_stride8);
     } else if (max_len <= SHORT_LEN) {
       conv1d_varlen_bf16x8_kernel<<<grid, THREADS, 0, stream>>>(
-          input, w, state, offsets_ptr, slots, output, stride);
+          input, w, state, offsets_ptr, slots, output, in_stride8, out_stride8);
     } else {
       int tiles = (max_len + TILE - 1) / TILE;
       dim3 tile_grid(blocks, tiles, B);
       conv1d_prefill_bf16x8_kernel<<<tile_grid, THREADS, 0, stream>>>(
-          input, w, state, offsets_ptr, slots, output, stride);
+          input, w, state, offsets_ptr, slots, output, in_stride8, out_stride8);
 
       // 同一个 stream 上按顺序执行，所有块读完旧状态后才写回。
       update_conv_state_bf16x8_kernel<<<grid, THREADS, 0, stream>>>(
-          input, state, offsets_ptr, slots, stride);
+          input, state, offsets_ptr, slots, in_stride8, out_stride8);
     }
     C10_CUDA_KERNEL_LAUNCH_CHECK();
     return out;
@@ -359,21 +377,21 @@ Tensor conv(
     conv1d_scalar_kernel<float><<<grid, SCALAR_THREADS, 0, stream>>>(
         qkv.data_ptr<float>(), weight.data_ptr<float>(),
         conv_state.data_ptr<float>(), offsets_ptr, slots,
-        out.data_ptr<float>(), C);
+        out.data_ptr<float>(), in_stride, C);
   } else if (qkv.scalar_type() == torch::kBFloat16) {
     using bf16 = __nv_bfloat16;
     conv1d_scalar_kernel<bf16><<<grid, SCALAR_THREADS, 0, stream>>>(
         (bf16*)qkv.data_ptr<at::BFloat16>(),
         (bf16*)weight.data_ptr<at::BFloat16>(),
         (bf16*)conv_state.data_ptr<at::BFloat16>(), offsets_ptr, slots,
-        (bf16*)out.data_ptr<at::BFloat16>(), C);
+        (bf16*)out.data_ptr<at::BFloat16>(), in_stride, C);
   } else if (qkv.scalar_type() == torch::kFloat16) {
     using fp16 = __half;
     conv1d_scalar_kernel<fp16><<<grid, SCALAR_THREADS, 0, stream>>>(
         (fp16*)qkv.data_ptr<at::Half>(),
         (fp16*)weight.data_ptr<at::Half>(),
         (fp16*)conv_state.data_ptr<at::Half>(), offsets_ptr, slots,
-        (fp16*)out.data_ptr<at::Half>(), C);
+        (fp16*)out.data_ptr<at::Half>(), in_stride, C);
   } else {
     TORCH_CHECK(false, "Unsupported dtype for conv");
   }

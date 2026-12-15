@@ -29,8 +29,9 @@ def auto_num_blocks(params, block_bytes, reserve_bytes):
   return max(1, budget // (kv_bytes + block_bytes))
 
 class BlockManager:
-  def __init__(self, num_blocks, params):
+  def __init__(self, num_blocks, params, cache):
     self.params         = params
+    self.cache          = cache
     self.free_block_ids = deque(range(num_blocks))
     self.free_gdn_ids   = deque(
       range(self.params.scheduler.max_seqs),
@@ -55,6 +56,7 @@ class BlockManager:
       del seq.block_table[need :]
 
   def dealloc(self, seq):
+    self.cache.reset_gdn(seq.gdn)
     self.free_block_ids.extend(seq.block_table)
     self.free_gdn_ids.append(seq.gdn)
     seq.block_table.clear()

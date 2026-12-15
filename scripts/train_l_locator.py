@@ -23,7 +23,7 @@ from train.l_locator.eval import (
   candidate_stats, format_row, record, summarize, sweep_thresholds,
 )
 from train.l_locator.train import (
-  L_LABEL_BATCH_SIZE, backward_l, l_labels, make_l_item,
+  L_LABEL_BATCH_SIZE, backward_l, l_labels, l_loss, l_project_kv, make_l_item,
 )
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
@@ -68,6 +68,7 @@ def _dataset_stats(splits, min_copy):
 def _to_bf16_eval(locator):
   bf16 = LLocator(locator.params).cuda().bfloat16().eval()
   bf16.load_state_dict(locator.state_dict())
+  bf16.prepare()
   return bf16
 
 @torch.no_grad()
@@ -110,7 +111,7 @@ def eval_split(
     mode     = "cot_on" if row.get("thinking", False) else "cot_off"
 
     with gpu_autocast(dev):
-      k, v = locator.project_kv(x, 0)
+      k, v = l_project_kv(locator, x, 0)
       for i, ((t, _, _), (ps, ovs, ls)) in enumerate(zip(labels, cands)):
         q = q_all[i : i + 1]
         if measure_latency and dev.type == "cuda":
@@ -133,7 +134,7 @@ def eval_split(
             min_copy, cost_ratio, undo_cost,
           )
 
-      losses = locator.loss(x, labels, q_all, cands)
+      losses = l_loss(locator, x, labels, q_all, cands)
       p_loss = losses["pos"].item()
       n_loss = losses["neg"].item()
       r_loss = losses["rank"].item()

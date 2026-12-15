@@ -46,7 +46,9 @@ def prefill_hidden(backbone, tokens):
   seq.gdn                  = 0
   seq.block_table          = list(range(pages))
   seq.num_scheduled_tokens = seq.num_tokens
-  ctx   = ForwardContext.build([seq], params, is_prefill=True, need_hidden=True)
+  ctx = ForwardContext.build(
+    [seq], params, is_prefill=True, need_selected_hidden=True,
+  )
   cache = getattr(backbone, "_cache", None)
 
   if cache is None or cache.num_blocks < pages:

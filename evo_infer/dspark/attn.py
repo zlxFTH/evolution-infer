@@ -1,0 +1,57 @@
+from dataclasses import dataclass
+from itertools import pairwise
+from pathlib import Path
+
+import torch
+
+from ..ops.attention.paged_attn import flashinfer_wrapper, paged_meta
+from ..ops.cuda_ext import load_cuda
+
+_EMPTY_MASK = {}
+
+def _local_merge_ext():
+  src = Path(__file__).resolve().parents[2] / "csrc" / "local_attn_merge.cu"
+  return load_cuda("evo_infer_local_attn_merge", src)
+
+@dataclass(slots=True)
+class PagedContext:
+  q_offsets   : list[int]
+  kv_lens     : list[int]
+  block_tables: list[list[int]]
+  q_offsets_t : torch.Tensor
+  plan        : object = None
+
+def paged_cross_attention(
+  q, k_blk, v_blk, k_cache, v_cache, paged_ctx, intra_mask,
+):
+  if paged_ctx.plan is None:
+    h_q, d            = q.size(1), q.size(2)
+    block_size        = k_cache.size(1)
+    h_kv              = k_cache.size(2)
+    indptr, idx, last = paged_meta(
+      paged_ctx.block_tables, paged_ctx.kv_lens, block_size,
+    )
+    q_offsets_cpu = torch.tensor(paged_ctx.q_offsets, dtype=torch.int32)
+    w = flashinfer_wrapper(q.device, "paged_nocausal")
+    w.plan(
+      q_offsets_cpu, indptr, idx, last, h_q, h_kv, d, block_size,
+      causal=False, q_data_type=q.dtype, kv_data_type=k_cache.dtype,
+    )
+    paged_ctx.plan = w
+
+  o_ctx, lse_ctx = paged_ctx.plan.run(q, (k_cache, v_cache), return_lse=True)
+  q_lens = [e - s for s, e in pairwise(paged_ctx.q_offsets)]
+  if intra_mask in (None, "causal"):
+    mode = 0 if intra_mask is None else 1
+    mask = _EMPTY_MASK.get(q.device)
+    if mask is None:
+      mask = torch.empty(0, dtype=torch.bool, device=q.device)
+      _EMPTY_MASK[q.device] = mask
+  else:
+    mode = 2
+    mask = intra_mask.contiguous()
+  return _local_merge_ext().local_attn_merge(
+    q.contiguous(), k_blk.contiguous(), v_blk.contiguous(),
+    o_ctx.contiguous(), lse_ctx.contiguous(), mask,
+    len(q_lens), q_lens[0], mode,
+  )

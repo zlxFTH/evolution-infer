@@ -1,0 +1,208 @@
+[cache:valid] total=1250 cached=1250 missing=0 free_disk=17.2GB
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=17.2GB
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=17.2GB
+[init] DSpark params=560.15M steps=1800 warmup=90 train=2583+2581 extra=2400 valid=1250 test=0 start_ep=0 step=0
+2026-12-15 11:52:52  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-15 11:52:54  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+[ep 1/2 mix off=0] step 1/1800 anc=2469 pre=4312 loss=1.1411 (blk=1.2907 pre=0.4561) lr=1.67e-07
+[ep 1/2 mix off=0] step 10/1800 anc=1047 pre=802 loss=4.3797 (blk=4.6166 pre=1.9050) lr=1.67e-06
+[ep 1/2 mix off=0] step 20/1800 anc=1970 pre=1972 loss=3.3648 (blk=3.6033 pre=1.4584) lr=3.33e-06
+2026-12-15 11:57:34  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel `scatter` with `out_idx=None`
+2026-12-15 11:57:35  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang completes to compile kernel `scatter`
+[ep 1/2 mix off=0] step 30/1800 anc=1938 pre=2506 loss=2.5842 (blk=2.8430 pre=0.9833) lr=5.00e-06
+[ep 1/2 mix off=0] step 40/1800 anc=1937 pre=3529 loss=1.0374 (blk=1.1635 pre=0.4835) lr=6.67e-06
+[ep 1/2 mix off=0] step 50/1800 anc=1531 pre=1995 loss=2.9190 (blk=3.2275 pre=1.0254) lr=8.33e-06
+[ep 1/2 mix off=0] step 60/1800 anc=1865 pre=1487 loss=3.8140 (blk=4.0972 pre=0.9718) lr=1.00e-05
+[ep 1/2 mix off=0] step 70/1800 anc=1661 pre=1106 loss=3.6563 (blk=3.8360 pre=1.4966) lr=1.17e-05
+[ep 1/2 mix off=0] step 80/1800 anc=1494 pre=1977 loss=3.0960 (blk=3.3189 pre=1.7483) lr=1.33e-05
+[ep 1/2 mix off=0] step 90/1800 anc=2153 pre=3220 loss=1.5386 (blk=1.7241 pre=0.5463) lr=1.50e-05
+[ep 1/2 mix off=0] step 100/1800 anc=3017 pre=3122 loss=3.4090 (blk=3.7020 pre=1.1436) lr=1.50e-05
+[ep 1/2 mix off=0] step 110/1800 anc=4444 pre=4258 loss=5.5828 (blk=5.7250 pre=4.3952) lr=1.50e-05
+[ep 1/2 mix off=0] step 120/1800 anc=4057 pre=6113 loss=3.1506 (blk=3.4416 pre=1.6057) lr=1.50e-05
+[ep 1/2 mix off=0] step 130/1800 anc=1588 pre=2491 loss=1.5429 (blk=1.7658 pre=0.4062) lr=1.50e-05
+[ep 1/2 mix off=0] step 140/1800 anc=2832 pre=4582 loss=2.5118 (blk=2.7583 pre=1.2935) lr=1.50e-05
+[ep 1/2 mix off=0] step 150/1800 anc=1528 pre=1268 loss=3.9911 (blk=4.2433 pre=1.5595) lr=1.50e-05
+[ep 1/2 mix off=0] step 160/1800 anc=2710 pre=3563 loss=3.1024 (blk=3.3560 pre=1.5592) lr=1.49e-05
+[ep 1/2 mix off=0] step 170/1800 anc=2057 pre=2236 loss=3.5679 (blk=3.8757 pre=1.3027) lr=1.49e-05
+[ep 1/2 mix off=0] step 180/1800 anc=1808 pre=1818 loss=3.4228 (blk=3.6949 pre=1.2585) lr=1.49e-05
+[ep 1/2 mix off=0] step 190/1800 anc=2002 pre=1824 loss=3.7659 (blk=4.0055 pre=1.6621) lr=1.49e-05
+[ep 1/2 mix off=0] step 200/1800 anc=1629 pre=1374 loss=3.4074 (blk=3.6378 pre=1.2214) lr=1.49e-05
+[ep 1/2 mix off=0] step 210/1800 anc=1314 pre=1375 loss=3.3743 (blk=3.6748 pre=1.0773) lr=1.48e-05
+[ep 1/2 mix off=0] step 220/1800 anc=2667 pre=2090 loss=4.3309 (blk=4.5914 pre=1.6723) lr=1.48e-05
+[ep 1/2 mix off=0] step 230/1800 anc=1926 pre=2127 loss=3.4984 (blk=3.7649 pre=1.5681) lr=1.48e-05
+[ep 1/2 mix off=0] step 240/1800 anc=5820 pre=9729 loss=2.4562 (blk=2.7145 pre=1.2201) lr=1.47e-05
+[ep 1/2 mix off=0] step 250/1800 anc=910 pre=1499 loss=1.5813 (blk=1.7815 pre=0.6091) lr=1.47e-05
+[ep 1/2 mix off=0] step 260/1800 anc=2794 pre=4799 loss=2.9215 (blk=3.0629 pre=2.2625) lr=1.46e-05
+[ep 1/2 mix off=0] step 270/1800 anc=2126 pre=3010 loss=1.8610 (blk=2.1363 pre=0.3052) lr=1.46e-05
+[ep 1/2 mix off=0] step 280/1800 anc=2947 pre=3305 loss=3.8218 (blk=4.0189 pre=2.4164) lr=1.46e-05
+[ep 1/2 mix off=0] step 290/1800 anc=1580 pre=2310 loss=2.8278 (blk=2.9911 pre=1.9344) lr=1.45e-05
+[ep 1/2 mix off=0] step 300/1800 anc=2305 pre=1675 loss=4.3877 (blk=4.6591 pre=1.3995) lr=1.45e-05
+[ep 1/2 mix off=0] step 310/1800 anc=2258 pre=2158 loss=4.2334 (blk=4.4662 pre=2.2846) lr=1.44e-05
+[ep 1/2 mix off=0] step 320/1800 anc=1161 pre=979 loss=4.7575 (blk=4.8662 pre=3.7266) lr=1.43e-05
+[ep 1/2 mix off=0] step 330/1800 anc=1809 pre=2178 loss=1.9040 (blk=2.1535 pre=0.2459) lr=1.43e-05
+[ep 1/2 mix off=0] step 340/1800 anc=2136 pre=2477 loss=2.7485 (blk=3.0343 pre=0.7771) lr=1.42e-05
+[ep 1/2 mix off=0] step 350/1800 anc=5340 pre=6121 loss=3.9956 (blk=4.1894 pre=2.6428) lr=1.42e-05
+[ep 1/2 mix off=0] step 360/1800 anc=3174 pre=4261 loss=2.4160 (blk=2.7341 pre=0.5204) lr=1.41e-05
+[ep 1/2 mix off=0] step 370/1800 anc=1514 pre=1444 loss=3.2760 (blk=3.5262 pre=1.1773) lr=1.40e-05
+[ep 1/2 mix off=0] step 380/1800 anc=2006 pre=2865 loss=2.4269 (blk=2.6592 pre=1.1253) lr=1.40e-05
+[ep 1/2 mix off=0] step 390/1800 anc=4314 pre=5536 loss=3.0534 (blk=3.3074 pre=1.4696) lr=1.39e-05
+[ep 1/2 mix off=0] step 400/1800 anc=1829 pre=1538 loss=4.0070 (blk=4.2308 pre=1.8777) lr=1.38e-05
+[ep 1/2 mix off=0] step 410/1800 anc=2589 pre=3128 loss=2.2837 (blk=2.5279 pre=0.6668) lr=1.37e-05
+[ep 1/2 mix off=0] step 420/1800 anc=2158 pre=2380 loss=4.8680 (blk=5.0417 pre=3.6077) lr=1.37e-05
+[ep 1/2 mix off=0] step 430/1800 anc=3119 pre=3585 loss=4.2299 (blk=4.4275 pre=2.8543) lr=1.36e-05
+[ep 1/2 mix off=0] step 440/1800 anc=6317 pre=11955 loss=1.8063 (blk=2.0257 pre=0.8789) lr=1.35e-05
+[ep 1/2 mix off=0] step 450/1800 anc=1467 pre=2401 loss=1.4032 (blk=1.6131 pre=0.3775) lr=1.34e-05
+[ep 1/2 mix off=0] step 460/1800 anc=1906 pre=2040 loss=4.1323 (blk=4.4357 pre=1.8645) lr=1.33e-05
+[ep 1/2 mix off=0] step 470/1800 anc=4219 pre=5599 loss=4.5125 (blk=4.6647 pre=3.5944) lr=1.33e-05
+[ep 1/2 mix off=0] step 480/1800 anc=2308 pre=3652 loss=2.4432 (blk=2.7133 pre=1.0777) lr=1.32e-05
+[ep 1/2 mix off=0] step 490/1800 anc=2420 pre=2379 loss=3.9919 (blk=4.3051 pre=1.4430) lr=1.31e-05
+[ep 1/2 mix off=0] step 500/1800 anc=3705 pre=7459 loss=3.7594 (blk=3.8093 pre=3.5610) lr=1.30e-05
+[ep 1/2 mix off=0] step 510/1800 anc=1579 pre=1771 loss=3.5933 (blk=3.7236 pre=2.6637) lr=1.29e-05
+[ep 1/2 mix off=0] step 520/1800 anc=2383 pre=4077 loss=1.3689 (blk=1.5987 pre=0.2944) lr=1.28e-05
+[ep 1/2 mix off=0] step 530/1800 anc=2474 pre=3026 loss=2.7453 (blk=3.0370 pre=0.8371) lr=1.27e-05
+[ep 1/2 mix off=0] step 540/1800 anc=1448 pre=1892 loss=2.7135 (blk=2.9986 pre=0.9683) lr=1.26e-05
+[ep 1/2 mix off=0] step 550/1800 anc=1165 pre=1268 loss=2.6974 (blk=2.9604 pre=0.7639) lr=1.25e-05
+[ep 1/2 mix off=0] step 560/1800 anc=2678 pre=3851 loss=2.1219 (blk=2.4486 pre=0.3048) lr=1.24e-05
+[ep 1/2 mix off=0] step 570/1800 anc=7056 pre=8968 loss=3.6403 (blk=3.9574 pre=1.6444) lr=1.23e-05
+[ep 1/2 mix off=0] step 580/1800 anc=2420 pre=3413 loss=3.8476 (blk=3.9993 pre=2.9872) lr=1.22e-05
+[ep 1/2 mix off=0] step 590/1800 anc=2895 pre=3913 loss=2.6170 (blk=2.9430 pre=0.6878) lr=1.21e-05
+[ep 1/2 mix off=0] step 600/1800 anc=3038 pre=4798 loss=2.8810 (blk=3.0445 pre=2.0530) lr=1.20e-05
+[ep 1/2 mix off=0] step 610/1800 anc=2963 pre=2041 loss=4.1030 (blk=4.2714 pre=2.1467) lr=1.18e-05
+[ep 1/2 mix off=0] step 620/1800 anc=1766 pre=1714 loss=2.9920 (blk=3.2294 pre=1.0351) lr=1.17e-05
+[ep 1/2 mix off=0] step 630/1800 anc=1243 pre=1586 loss=1.9493 (blk=2.0966 pre=1.0258) lr=1.16e-05
+[ep 1/2 mix off=0] step 640/1800 anc=2550 pre=3021 loss=2.7571 (blk=2.9764 pre=1.2760) lr=1.15e-05
+[ep 1/2 mix off=0] step 650/1800 anc=1778 pre=2192 loss=2.3482 (blk=2.6243 pre=0.5563) lr=1.14e-05
+[ep 1/2 mix off=0] step 660/1800 anc=1664 pre=3025 loss=1.1776 (blk=1.4123 pre=0.1449) lr=1.13e-05
+[ep 1/2 mix off=0] step 670/1800 anc=1415 pre=1622 loss=3.3361 (blk=3.6589 pre=1.0838) lr=1.11e-05
+[ep 1/2 mix off=0] step 680/1800 anc=2424 pre=3126 loss=3.0408 (blk=3.3446 pre=1.1561) lr=1.10e-05
+[ep 1/2 mix off=0] step 690/1800 anc=1149 pre=629 loss=4.0440 (blk=4.1922 pre=1.8789) lr=1.09e-05
+[ep 1/2 mix off=0] step 700/1800 anc=1822 pre=1198 loss=4.5593 (blk=4.7854 pre=1.8084) lr=1.08e-05
+[ep 1/2 mix off=0] step 710/1800 anc=1781 pre=2773 loss=2.9578 (blk=3.2115 pre=1.6543) lr=1.07e-05
+[ep 1/2 mix off=0] step 720/1800 anc=1757 pre=2104 loss=3.2455 (blk=3.4410 pre=1.9394) lr=1.05e-05
+[ep 1/2 mix off=0] step 730/1800 anc=2180 pre=1902 loss=3.9365 (blk=4.2338 pre=1.2111) lr=1.04e-05
+[ep 1/2 mix off=0] step 740/1800 anc=2040 pre=2781 loss=3.1055 (blk=3.2269 pre=2.3929) lr=1.03e-05
+[ep 1/2 mix off=0] step 750/1800 anc=2361 pre=2824 loss=2.8637 (blk=3.2045 pre=0.5841) lr=1.01e-05
+[ep 1/2 mix off=0] step 760/1800 anc=2726 pre=3813 loss=2.9270 (blk=3.0793 pre=2.0555) lr=1.00e-05
+[ep 1/2 mix off=0] step 770/1800 anc=1397 pre=792 loss=5.1808 (blk=5.4251 pre=1.7329) lr=9.88e-06
+[ep 1/2 mix off=0] step 780/1800 anc=2170 pre=2014 loss=3.5388 (blk=3.8185 pre=1.1285) lr=9.75e-06
+[ep 1/2 mix off=0] step 790/1800 anc=1421 pre=1481 loss=3.1779 (blk=3.4875 pre=0.8010) lr=9.62e-06
+[ep 1/2 mix off=0] step 800/1800 anc=1690 pre=1061 loss=4.7337 (blk=4.9732 pre=1.6823) lr=9.49e-06
+[ep 1/2 mix off=0] step 810/1800 anc=1834 pre=1876 loss=3.1259 (blk=3.3449 pre=1.4136) lr=9.35e-06
+[ep 1/2 mix off=0] step 820/1800 anc=2133 pre=3304 loss=2.3004 (blk=2.4941 pre=1.3002) lr=9.22e-06
+[ep 1/2 mix off=0] step 830/1800 anc=856 pre=912 loss=2.5043 (blk=2.6969 pre=1.0580) lr=9.09e-06
+[ep 1/2 mix off=0] step 840/1800 anc=1848 pre=2913 loss=1.8175 (blk=2.0829 pre=0.4704) lr=8.95e-06
+[ep 1/2 mix off=0] step 850/1800 anc=2214 pre=1729 loss=4.2416 (blk=4.4897 pre=1.6995) lr=8.82e-06
+[ep 1/2 mix off=0] step 860/1800 anc=1984 pre=2590 loss=2.5816 (blk=2.8244 pre=1.0933) lr=8.68e-06
+[ep 1/2 mix off=0] step 870/1800 anc=1562 pre=1731 loss=3.2172 (blk=3.5328 pre=0.9387) lr=8.54e-06
+[ep 1/2 mix off=0] step 880/1800 anc=2614 pre=3237 loss=2.7587 (blk=3.0318 pre=0.9944) lr=8.41e-06
+[ep 1/2 mix off=0] step 890/1800 anc=5161 pre=6642 loss=3.5702 (blk=3.7965 pre=2.1640) lr=8.27e-06
+[ep 1/2 mix off=0] step 900/1800 anc=1481 pre=1868 loss=2.5187 (blk=2.8213 pre=0.5990) lr=8.13e-06
+[epoch 1/2] time=11437.7s VAL                loss=3.2867 (blk=3.5616 pre=1.5474) mat=3.92 spd=3.00x acc1=0.750 pre1=0.776 brAcc=0.709 brFPR=0.080
+saved checkpoints/dspark_chat_ft.pt
+[ep 2/2 mix off=1] step 910/1800 anc=2366 pre=3396 loss=2.9413 (blk=3.1160 pre=1.9675) lr=8.00e-06
+[ep 2/2 mix off=1] step 920/1800 anc=1346 pre=1508 loss=3.0506 (blk=3.3045 pre=1.2380) lr=7.86e-06
+[ep 2/2 mix off=1] step 930/1800 anc=667 pre=1069 loss=1.8129 (blk=2.0920 pre=0.4194) lr=7.72e-06
+[ep 2/2 mix off=1] step 940/1800 anc=3290 pre=4668 loss=2.3010 (blk=2.5551 pre=0.8684) lr=7.58e-06
+[ep 2/2 mix off=1] step 950/1800 anc=1561 pre=1549 loss=3.8953 (blk=4.1569 pre=1.7858) lr=7.44e-06
+[ep 2/2 mix off=1] step 960/1800 anc=770 pre=740 loss=2.8036 (blk=3.0361 pre=0.8673) lr=7.31e-06
+[ep 2/2 mix off=1] step 970/1800 anc=1195 pre=1675 loss=2.1011 (blk=2.3137 pre=0.8878) lr=7.17e-06
+[ep 2/2 mix off=1] step 980/1800 anc=1286 pre=1545 loss=2.2185 (blk=2.4920 pre=0.3974) lr=7.03e-06
+[ep 2/2 mix off=1] step 990/1800 anc=1484 pre=1570 loss=3.4938 (blk=3.7361 pre=1.6612) lr=6.89e-06
+[ep 2/2 mix off=1] step 1000/1800 anc=2498 pre=4074 loss=1.8498 (blk=2.0690 pre=0.7743) lr=6.76e-06
+[ep 2/2 mix off=1] step 1010/1800 anc=1678 pre=2521 loss=1.6055 (blk=1.8422 pre=0.3451) lr=6.62e-06
+[ep 2/2 mix off=1] step 1020/1800 anc=1782 pre=2836 loss=1.6255 (blk=1.8298 pre=0.5987) lr=6.48e-06
+[ep 2/2 mix off=1] step 1030/1800 anc=2142 pre=2335 loss=3.4973 (blk=3.8251 pre=1.0919) lr=6.35e-06
+[ep 2/2 mix off=1] step 1040/1800 anc=855 pre=854 loss=2.3031 (blk=2.5225 pre=0.5456) lr=6.21e-06
+[ep 2/2 mix off=1] step 1050/1800 anc=1478 pre=1182 loss=3.7815 (blk=3.9668 pre=1.9281) lr=6.08e-06
+[ep 2/2 mix off=1] step 1060/1800 anc=2558 pre=1360 loss=4.5099 (blk=4.7105 pre=1.4922) lr=5.94e-06
+[ep 2/2 mix off=1] step 1070/1800 anc=1855 pre=1633 loss=3.0351 (blk=3.2821 pre=0.7909) lr=5.81e-06
+[ep 2/2 mix off=1] step 1080/1800 anc=2547 pre=3557 loss=2.9676 (blk=3.2474 pre=1.3645) lr=5.67e-06
+[ep 2/2 mix off=1] step 1090/1800 anc=1897 pre=2732 loss=2.4148 (blk=2.8002 pre=0.2737) lr=5.54e-06
+[ep 2/2 mix off=1] step 1100/1800 anc=2680 pre=1226 loss=5.5613 (blk=5.6499 pre=4.0128) lr=5.41e-06
+[ep 2/2 mix off=1] step 1110/1800 anc=1581 pre=1246 loss=3.5705 (blk=3.8173 pre=1.0650) lr=5.27e-06
+[ep 2/2 mix off=1] step 1120/1800 anc=2187 pre=1887 loss=4.5021 (blk=4.7831 pre=1.8968) lr=5.14e-06
+[ep 2/2 mix off=1] step 1130/1800 anc=1507 pre=1345 loss=3.8350 (blk=4.1314 pre=1.1781) lr=5.01e-06
+[ep 2/2 mix off=1] step 1140/1800 anc=1585 pre=1482 loss=3.5215 (blk=3.8100 pre=1.0535) lr=4.88e-06
+[ep 2/2 mix off=1] step 1150/1800 anc=3541 pre=3511 loss=3.8544 (blk=4.1124 pre=1.7729) lr=4.75e-06
+[ep 2/2 mix off=1] step 1160/1800 anc=1523 pre=1343 loss=3.7501 (blk=4.0149 pre=1.3470) lr=4.63e-06
+[ep 2/2 mix off=1] step 1170/1800 anc=593 pre=815 loss=2.0124 (blk=2.2527 pre=0.6141) lr=4.50e-06
+[ep 2/2 mix off=1] step 1180/1800 anc=3187 pre=2780 loss=3.3755 (blk=3.6409 pre=0.9417) lr=4.37e-06
+[ep 2/2 mix off=1] step 1190/1800 anc=1538 pre=2227 loss=2.1376 (blk=2.4162 pre=0.5979) lr=4.25e-06
+[ep 2/2 mix off=1] step 1200/1800 anc=3978 pre=3847 loss=3.2517 (blk=3.5300 pre=0.9494) lr=4.13e-06
+[ep 2/2 mix off=1] step 1210/1800 anc=1759 pre=2349 loss=2.3543 (blk=2.6087 pre=0.8301) lr=4.00e-06
+[ep 2/2 mix off=1] step 1220/1800 anc=971 pre=735 loss=3.2439 (blk=3.5148 pre=0.3807) lr=3.88e-06
+[ep 2/2 mix off=1] step 1230/1800 anc=1593 pre=1763 loss=3.1320 (blk=3.3903 pre=1.2649) lr=3.76e-06
+[ep 2/2 mix off=1] step 1240/1800 anc=3234 pre=3330 loss=3.5720 (blk=3.7771 pre=1.9780) lr=3.64e-06
+[ep 2/2 mix off=1] step 1250/1800 anc=1991 pre=1542 loss=3.2590 (blk=3.4996 pre=0.7741) lr=3.53e-06
+[ep 2/2 mix off=1] step 1260/1800 anc=2124 pre=2182 loss=3.5141 (blk=3.7783 pre=1.4568) lr=3.41e-06
+[ep 2/2 mix off=1] step 1270/1800 anc=1821 pre=1707 loss=4.1017 (blk=4.3551 pre=1.9386) lr=3.29e-06
+[ep 2/2 mix off=1] step 1280/1800 anc=3210 pre=2029 loss=4.7825 (blk=5.0166 pre=1.8194) lr=3.18e-06
+[ep 2/2 mix off=1] step 1290/1800 anc=2871 pre=3813 loss=2.8793 (blk=3.1623 pre=1.1748) lr=3.07e-06
+[ep 2/2 mix off=1] step 1300/1800 anc=1426 pre=2340 loss=1.7332 (blk=1.9472 pre=0.6904) lr=2.96e-06
+[ep 2/2 mix off=1] step 1310/1800 anc=1405 pre=956 loss=4.1510 (blk=4.3811 pre=1.4451) lr=2.85e-06
+[ep 2/2 mix off=1] step 1320/1800 anc=1530 pre=1124 loss=4.3734 (blk=4.5773 pre=2.1521) lr=2.74e-06
+[ep 2/2 mix off=1] step 1330/1800 anc=1061 pre=1573 loss=2.3267 (blk=2.6955 pre=0.3365) lr=2.64e-06
+[ep 2/2 mix off=1] step 1340/1800 anc=2129 pre=2078 loss=3.4678 (blk=3.7532 pre=1.1286) lr=2.53e-06
+[ep 2/2 mix off=1] step 1350/1800 anc=640 pre=806 loss=1.9626 (blk=2.2098 pre=0.3922) lr=2.43e-06
+[ep 2/2 mix off=1] step 1360/1800 anc=1704 pre=578 loss=5.2423 (blk=5.3378 pre=2.9888) lr=2.33e-06
+[ep 2/2 mix off=1] step 1370/1800 anc=1598 pre=1180 loss=3.9770 (blk=4.1694 pre=1.8922) lr=2.23e-06
+[ep 2/2 mix off=1] step 1380/1800 anc=1018 pre=1306 loss=2.4055 (blk=2.6399 pre=0.9437) lr=2.13e-06
+[ep 2/2 mix off=1] step 1390/1800 anc=1476 pre=1671 loss=2.4501 (blk=2.7190 pre=0.5497) lr=2.04e-06
+[ep 2/2 mix off=1] step 1400/1800 anc=4144 pre=2439 loss=5.1197 (blk=5.3193 pre=2.4075) lr=1.94e-06
+[ep 2/2 mix off=1] step 1410/1800 anc=862 pre=998 loss=2.5944 (blk=2.9030 pre=0.4621) lr=1.85e-06
+[ep 2/2 mix off=1] step 1420/1800 anc=2551 pre=3294 loss=3.0108 (blk=3.1733 pre=2.0041) lr=1.76e-06
+[ep 2/2 mix off=1] step 1430/1800 anc=1983 pre=3153 loss=1.5792 (blk=1.7969 pre=0.4834) lr=1.68e-06
+[ep 2/2 mix off=1] step 1440/1800 anc=2003 pre=3595 loss=0.7987 (blk=0.9143 pre=0.2832) lr=1.59e-06
+[ep 2/2 mix off=1] step 1450/1800 anc=2018 pre=2319 loss=2.9923 (blk=3.3187 pre=0.7195) lr=1.51e-06
+[ep 2/2 mix off=1] step 1460/1800 anc=1678 pre=1975 loss=2.2738 (blk=2.5252 pre=0.5654) lr=1.42e-06
+[ep 2/2 mix off=1] step 1470/1800 anc=2697 pre=4364 loss=2.0359 (blk=2.2875 pre=0.7920) lr=1.34e-06
+[ep 2/2 mix off=1] step 1480/1800 anc=4825 pre=5920 loss=3.2240 (blk=3.5240 pre=1.2679) lr=1.27e-06
+[ep 2/2 mix off=1] step 1490/1800 anc=2138 pre=2951 loss=2.0938 (blk=2.3152 pre=0.8104) lr=1.19e-06
+[ep 2/2 mix off=1] step 1500/1800 anc=2084 pre=2468 loss=3.0612 (blk=3.3403 pre=1.1755) lr=1.12e-06
+[ep 2/2 mix off=1] step 1510/1800 anc=1125 pre=1353 loss=2.3569 (blk=2.6102 pre=0.6720) lr=1.05e-06
+[ep 2/2 mix off=1] step 1520/1800 anc=2838 pre=4914 loss=1.4442 (blk=1.6533 pre=0.4783) lr=9.77e-07
+[ep 2/2 mix off=1] step 1530/1800 anc=2330 pre=4529 loss=1.5090 (blk=1.6750 pre=0.8255) lr=9.11e-07
+[ep 2/2 mix off=1] step 1540/1800 anc=1452 pre=2036 loss=2.0343 (blk=2.3148 pre=0.4337) lr=8.46e-07
+[ep 2/2 mix off=1] step 1550/1800 anc=1091 pre=894 loss=3.4904 (blk=3.7129 pre=1.3183) lr=7.83e-07
+[ep 2/2 mix off=1] step 1560/1800 anc=904 pre=1098 loss=2.9626 (blk=3.2256 pre=1.2305) lr=7.23e-07
+[ep 2/2 mix off=1] step 1570/1800 anc=3883 pre=5480 loss=3.5816 (blk=3.8176 pre=2.2440) lr=6.65e-07
+[ep 2/2 mix off=1] step 1580/1800 anc=2489 pre=3380 loss=2.4087 (blk=2.7142 pre=0.6087) lr=6.10e-07
+[ep 2/2 mix off=1] step 1590/1800 anc=3640 pre=3846 loss=3.8628 (blk=4.1468 pre=1.7127) lr=5.56e-07
+[ep 2/2 mix off=1] step 1600/1800 anc=3019 pre=3261 loss=4.2939 (blk=4.5884 pre=2.1126) lr=5.06e-07
+[ep 2/2 mix off=1] step 1610/1800 anc=1681 pre=2521 loss=2.3264 (blk=2.6001 pre=0.8662) lr=4.57e-07
+[ep 2/2 mix off=1] step 1620/1800 anc=2307 pre=1787 loss=3.8290 (blk=4.0625 pre=1.4178) lr=4.11e-07
+[ep 2/2 mix off=1] step 1630/1800 anc=2046 pre=1484 loss=4.3953 (blk=4.5655 pre=2.5175) lr=3.67e-07
+[ep 2/2 mix off=1] step 1640/1800 anc=1135 pre=1993 loss=1.4861 (blk=1.7768 pre=0.1620) lr=3.26e-07
+[ep 2/2 mix off=1] step 1650/1800 anc=1694 pre=1868 loss=3.4089 (blk=3.6507 pre=1.6543) lr=2.87e-07
+[ep 2/2 mix off=1] step 1660/1800 anc=2342 pre=4443 loss=0.8182 (blk=0.9476 pre=0.2727) lr=2.50e-07
+[ep 2/2 mix off=1] step 1670/1800 anc=960 pre=1065 loss=2.5657 (blk=2.7721 pre=1.0773) lr=2.16e-07
+[ep 2/2 mix off=1] step 1680/1800 anc=2164 pre=2223 loss=2.6184 (blk=2.9116 pre=0.3355) lr=1.85e-07
+[ep 2/2 mix off=1] step 1690/1800 anc=1693 pre=2725 loss=1.3872 (blk=1.5582 pre=0.5370) lr=1.55e-07
+[ep 2/2 mix off=1] step 1700/1800 anc=3763 pre=5722 loss=3.3031 (blk=3.5078 pre=2.2260) lr=1.29e-07
+[ep 2/2 mix off=1] step 1710/1800 anc=1425 pre=682 loss=4.4302 (blk=4.6184 pre=1.2834) lr=1.05e-07
+[ep 2/2 mix off=1] step 1720/1800 anc=1625 pre=2244 loss=2.3537 (blk=2.6010 pre=0.9212) lr=8.29e-08
+[ep 2/2 mix off=1] step 1730/1800 anc=2134 pre=2269 loss=3.2002 (blk=3.4503 pre=1.3186) lr=6.37e-08
+[ep 2/2 mix off=1] step 1740/1800 anc=5058 pre=8940 loss=3.5966 (blk=3.7178 pre=3.0479) lr=4.70e-08
+[ep 2/2 mix off=1] step 1750/1800 anc=892 pre=590 loss=3.6187 (blk=3.8173 pre=1.2167) lr=3.29e-08
+[ep 2/2 mix off=1] step 1760/1800 anc=1577 pre=2354 loss=1.4937 (blk=1.6538 pre=0.6354) lr=2.13e-08
+[ep 2/2 mix off=1] step 1770/1800 anc=1294 pre=2118 loss=0.8693 (blk=1.0130 pre=0.1667) lr=1.22e-08
+[ep 2/2 mix off=1] step 1780/1800 anc=1835 pre=2616 loss=2.9576 (blk=3.2600 pre=1.2607) lr=5.58e-09
+[ep 2/2 mix off=1] step 1790/1800 anc=1685 pre=2495 loss=2.0835 (blk=2.3492 pre=0.6481) lr=1.53e-09
+[ep 2/2 mix off=1] step 1800/1800 anc=1444 pre=1287 loss=2.8184 (blk=3.0289 pre=0.9286) lr=1.27e-11
+[epoch 2/2] time=11798.9s VAL                loss=3.2541 (blk=3.5301 pre=1.5074) mat=3.95 spd=3.02x acc1=0.754 pre1=0.783 brAcc=0.712 brFPR=0.081
+saved checkpoints/dspark_chat_ft.pt
+--- STS calibration on valid ---
+saved checkpoints/dspark_chat_ft.pt
+sts_temps=[1.0949, 1.1543, 1.2569, 1.3061, 1.297, 1.2336, 1.1348, 1.1063]
+=== VALID (calibrated) ===
+copygen/code       loss=0.6940 (blk=0.8032 pre=0.3068) mat=7.30 spd=5.19x acc1=0.963 pre1=0.949 brAcc=0.880 brFPR=0.070
+copygen/contract   loss=1.2161 (blk=1.3032 pre=0.8747) mat=7.08 spd=4.90x acc1=0.976 pre1=0.888 brAcc=0.894 brFPR=0.043
+copygen/literature loss=2.3651 (blk=2.4322 pre=2.0752) mat=4.43 spd=3.19x acc1=0.927 pre1=0.691 brAcc=0.811 brFPR=0.079
+codex              loss=3.8373 (blk=4.0655 pre=1.8123) mat=3.12 spd=2.40x acc1=0.708 pre1=0.736 brAcc=0.684 brFPR=0.081
+claude             loss=3.8316 (blk=4.0696 pre=2.2023) mat=3.14 spd=2.41x acc1=0.714 pre1=0.686 brAcc=0.696 brFPR=0.081
+chatgpt            loss=5.1307 (blk=5.3094 pre=3.2724) mat=2.25 spd=1.78x acc1=0.581 pre1=0.564 brAcc=0.612 brFPR=0.069
+dspark             loss=3.9510 (blk=4.1816 pre=2.0246) mat=2.70 spd=2.07x acc1=0.710 pre1=0.676 brAcc=0.616 brFPR=0.113
+Overall            loss=3.2541 (blk=3.5301 pre=1.5074) mat=3.95 spd=3.01x acc1=0.754 pre1=0.783 brAcc=0.712 brFPR=0.081
+latency_ms={'draft_8_p50_ms': 5.035, 'prefix_64_p50_ms': 4.703}
+done! report saved to results/train_dspark_chat_ft_report.json
+EXIT_CODE=0

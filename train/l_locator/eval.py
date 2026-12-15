@@ -7,7 +7,7 @@ import torch
 from ..utils.common import gpu_autocast, model_device, SEED
 from ..utils.features import prefetch_items
 from ..utils.locator import encode_inputs
-from .train import make_l_item
+from .train import l_forward_scores, l_project_kv, make_l_item
 
 TOP_K_RECALL = 4
 
@@ -69,7 +69,7 @@ def candidate_stats(locator, k, v, q, ps, ovs, lens):
   pos    = torch.tensor(ps, dtype=torch.long, device=k.device)
   ov     = torch.tensor(ovs, dtype=torch.long, device=k.device)
   t      = pos.new_full(pos.shape, len(k))
-  scores = locator.forward_scores(k, v, pos, ov, t, q)
+  scores = l_forward_scores(locator, k, v, pos, ov, t, q)
   best_i = int(scores.argmax().item())
   best_s = float(scores[best_i].item())
   best_m = max(lens)
@@ -101,7 +101,7 @@ def sweep_thresholds(
     x, q_all = encode_inputs(locator, source, item["tokens"], labels)
 
     with gpu_autocast(dev):
-      k, v = locator.project_kv(x, 0)
+      k, v = l_project_kv(locator, x, 0)
       for i, ((t, _, _), (ps, ovs, ls)) in enumerate(zip(labels, cands)):
         best_s, pred_m, best_m, is_pos, hit_k = candidate_stats(
           locator, k[:t], v[:t], q_all[i : i + 1], ps, ovs, ls,

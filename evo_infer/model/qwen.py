@@ -23,16 +23,19 @@ class Qwen(nn.Module):
     self.eval()
 
   def forward(self, ctx, cache, last_only):
-    hidden, selected = self.model(ctx, cache)
+    final_hidden, selected_hidden = self.model(ctx, cache)
     if last_only and ctx.gdn.max_len > 1:
-      last_hidden = hidden[ctx.gdn.offsets[1:].long() - 1]
-      logits = self.lm_head(last_hidden)
+      last   = final_hidden[ctx.gdn.offsets[1:].long() - 1]
+      logits = self.lm_head(last)
     else:
-      logits = self.lm_head(hidden)
-    return logits, hidden, selected
+      logits = self.lm_head(final_hidden)
+    return logits, final_hidden, selected_hidden
 
 def load_qwen(path, params):
   with torch.device(params.runtime.device):
     model = Qwen(params)
   load_model(model, str(path))
+  for layer in model.model.layers:
+    if not layer.is_full:
+      layer.linear_attn.prepare()
   return model

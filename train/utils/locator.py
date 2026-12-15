@@ -6,6 +6,7 @@ from torch.utils.data import Dataset
 
 from .common import gpu_autocast, model_device
 from .features import load_cached, load_hidden
+from .ops import encode_features
 
 class LocatorDataset(Dataset):
   def __init__(self, items, make_item, seed):
@@ -36,10 +37,10 @@ def encode_inputs(locator, source, tokens, labels):
   hidden = load_hidden(source, tokens[:last])
   q_idx  = [t - 1 for t, _, _ in labels]
   with gpu_autocast(dev):
-    x = locator.encode_src([
+    x = encode_features(locator.src_encoder, [
       h[:last].to(dev, non_blocking=True) for h in hidden
     ])
-    q = locator.encode_query([
+    q = encode_features(locator.query_encoder, [
       h[q_idx].to(dev, non_blocking=True) for h in hidden
     ])
   return x, q

@@ -23,7 +23,9 @@ from scripts.train_r_locator import (
   LEN_BUCKETS, _print_eval, eval_split,
 )
 from train.r_locator.eval import sweep_thresholds
-from train.r_locator.train import R_LABEL_BATCH_SIZE, make_r_item
+from train.r_locator.train import (
+  R_LABEL_BATCH_SIZE, make_r_item, r_forward_scores,
+)
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, model_device, save_checkpoint,
   save_report,
@@ -38,7 +40,7 @@ def neg_focus_loss(locator, x, labels, q):
     end = min(r + 1, t)
     if end - l <= min_copy:
       continue
-    s       = locator.forward_scores(x, l, end, q[i : i + 1])[min_copy :]
+    s       = r_forward_scores(locator, x, l, end, q[i : i + 1])[min_copy :]
     targets = torch.zeros_like(s)
     if r < t:
       targets[-1] = 1.0
@@ -63,6 +65,7 @@ def eval_valid(locator, val_items, title):
   c    = p.scheduler.max_seqs * p.spec.verify_cost
   bf16 = RLocator(copy.deepcopy(locator.params)).cuda().bfloat16().eval()
   bf16.load_state_dict(locator.state_dict())
+  bf16.prepare()
 
   print(f"--- {title}: threshold sweep on valid ---", flush=True)
   best_p, sweep_rows = sweep_thresholds(bf16, val_items, c, THRESHOLDS)

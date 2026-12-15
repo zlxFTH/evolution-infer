@@ -6,15 +6,22 @@ import torch.nn.functional as F
 
 from ..ops.activation import silu_and_mul
 from ..ops.norm import fused_add_rms_norm
-from ..ops.rope import ROPE_BASE, apply_interleaved_rope
 from ..params import RMS_NORM_EPS
 from ..utils.encoder import FeatureEncoder
 from ..utils.index import StartIndex
 from ..utils.mlp import GatedMLP
 from ..utils.norm import RMSNorm
+from ..utils.rope import apply_interleaved_rope
+
+ROPE_BASE = 1000.0
 
 def _threshold_logit(threshold):
   return math.log(threshold / (1.0 - threshold))
+
+def session_bytes(params):
+  cap = params.scheduler.max_seqs * params.runtime.max_tot_tokens
+  # LSession stores K and V.
+  return 2 * cap * params.spec.locator_dim * params.runtime.dtype.itemsize
 
 class LSession:
   def __init__(self, model, prompt_ids, max_new_tokens):
@@ -83,7 +90,7 @@ class CrossAttn(nn.Module):
     h, hd = self.num_heads, self.head_dim
 
     q   = self.q_proj(self.norm(s)).view(m, h, hd)
-    q   = apply_interleaved_rope(q, pos[:, None], ROPE_BASE)[:, :, None, :]
+    q   = apply_interleaved_rope(q, pos, ROPE_BASE)[:, :, None, :]
     out = F.scaled_dot_product_attention(q, k_win, v_win, attn_mask=mask)
     z, s = fused_add_rms_norm(
       self.o_proj(out.reshape(m, d)), s,
@@ -112,20 +119,10 @@ class LLocator(nn.Module):
       CrossAttn(d, l.num_heads) for _ in range(l.num_layers)
     )
     self.start_head = GatedMLP(2 * d, d, 1)
-    self._kv_key    = None
     self._kv_w      = None
 
-  def _packed_kv(self):
-    k, v = self.k_proj.weight, self.v_proj.weight
-    key  = (
-      k.data_ptr(), v.data_ptr(),
-      -1 if k.is_inference() else k._version,
-      -1 if v.is_inference() else v._version,
-    )
-    if self._kv_key != key:
-      self._kv_w   = torch.cat((k, v), dim=0)
-      self._kv_key = key
-    return self._kv_w
+  def prepare(self):
+    self._kv_w = torch.cat((self.k_proj.weight, self.v_proj.weight), dim=0)
 
   # hidden: 4 * list[(n, d_model)]
   def encode_src(self, hidden):
@@ -136,16 +133,11 @@ class LLocator(nn.Module):
     return self.query_encoder(hidden)
 
   def _project_kv(self, x, pos):
-    cfg = self.params.l_locator
-    hd  = self.params.spec.locator_dim // cfg.num_heads
-    h   = self.kv_norm(x)
-    if not torch.is_grad_enabled():
-      kv   = F.linear(h, self._packed_kv()).view(-1, 2, cfg.num_heads, hd)
-      k, v = kv[:, 0], kv[:, 1]
-      return apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v
-    k = self.k_proj(h).view(-1, cfg.num_heads, hd)
-    v = self.v_proj(h).view(-1, cfg.num_heads, hd)
-    return apply_interleaved_rope(k, pos[:, None], ROPE_BASE), v
+    cfg  = self.params.l_locator
+    hd   = self.params.spec.locator_dim // cfg.num_heads
+    kv   = F.linear(self.kv_norm(x), self._kv_w).view(-1, 2, cfg.num_heads, hd)
+    k, v = kv[:, 0], kv[:, 1]
+    return apply_interleaved_rope(k, pos, ROPE_BASE), v
 
   def project_kv(self, x, start_pos):
     pos = torch.arange(start_pos, start_pos + x.size(0), device=x.device)
@@ -176,67 +168,6 @@ class LLocator(nn.Module):
   def forward_scores(self, k, v, pos, ov, t, q):
     k_win, v_win, mask = self._window(k, v, pos, t)
     return self._score_windows(k_win, v_win, mask, pos, ov, t, q)
-
-  def loss(self, x, labels, q, candidates):
-    min_copy = self.params.spec.min_copy
-    dev      = x.device
-
-    q_idx, pos, ov, lens, ts, spans = [], [], [], [], [], []
-    off = 0
-    for i, ((t, _, _), (ps, ovs, ls)) in enumerate(zip(labels, candidates)):
-      n = len(ps)
-      spans.append((off, off + n))
-      if not n:
-        continue
-      q_idx.extend([i] * n)
-      pos.extend(ps)
-      ov.extend(ovs)
-      lens.extend(ls)
-      ts.extend([t] * n)
-      off += n
-
-    if not pos:
-      return {
-        "pos": x.new_zeros(()), "neg": x.new_zeros(()), "rank": x.new_zeros(()),
-      }
-
-    k, v   = self.project_kv(x, 0)
-    pos_t  = torch.tensor(pos, dtype=torch.long, device=dev)
-    ov_t   = torch.tensor(ov, dtype=torch.long, device=dev)
-    t_t    = torch.tensor(ts, dtype=torch.long, device=dev)
-    q_t    = q[torch.tensor(q_idx, dtype=torch.long, device=dev)]
-    scores = self.forward_scores(k, v, pos_t, ov_t, t_t, q_t)
-    len_t  = torch.tensor(lens, dtype=torch.long, device=dev)
-
-    pos_loss  = x.new_zeros(())
-    neg_loss  = x.new_zeros(())
-    rank_loss = x.new_zeros(())
-    for (a, b), (_, _, ls) in zip(spans, candidates):
-      if a == b:
-        continue
-      s = scores[a : b].float()
-      m = len_t[a : b]
-
-      if any(v < min_copy for v in ls):
-        neg_loss = neg_loss + F.softplus(
-          torch.logsumexp(s[m < min_copy], dim=0),
-        )
-
-      tiers = sorted({v for v in ls if v >= min_copy})
-      if not tiers:
-        continue
-
-      pos_loss = pos_loss + F.softplus(
-        -torch.logsumexp(s[m == tiers[-1]], dim=0),
-      )
-      for v in tiers:
-        if any(u < v for u in ls):
-          rank_loss = rank_loss + (
-            torch.logsumexp(s[m <= v], dim=0)
-            - torch.logsumexp(s[m == v], dim=0)
-          )
-
-    return {"pos": pos_loss, "neg": neg_loss, "rank": rank_loss}
 
   # candidates: list[(pos, ov) * M]
   @torch.no_grad()

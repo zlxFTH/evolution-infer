@@ -29,6 +29,8 @@ class PagedCache:
       False, (self.params.scheduler.max_seqs, *m.recur_shape),
       torch.float32,
     )
+    self.conv_buf.zero_()
+    self.recur_buf.zero_()
 
   def reset_gdn(self, gdn_id):
     self.conv_buf[:, gdn_id].zero_()

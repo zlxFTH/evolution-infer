@@ -35,21 +35,3 @@ class CopyGenHeads(nn.Module):
   def forward(self, hidden, match_len):
     feat = self.features(hidden, match_len)
     return self.trigger_head(feat), self.log_length(feat)
-
-  def loss(self, hidden, match_len, copy_len):
-    min_copy = self.params.spec.min_copy
-    feat     = self.features(hidden, match_len)
-    copy     = (match_len >= min_copy) & (copy_len >= min_copy)
-    logits   = self.trigger_head(feat).float()
-    trig     = (
-      F.cross_entropy(logits, copy.long()) if len(match_len) else logits.sum()
-    )
-    length   = (
-      F.smooth_l1_loss(
-        self.log_length(feat[copy]).squeeze(-1),
-        copy_len[copy].float().log(),
-        beta=1.0,
-      )
-      if copy.any() else trig.new_zeros(())
-    )
-    return trig, length

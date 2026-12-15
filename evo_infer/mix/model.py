@@ -246,3 +246,8 @@ class Mix(nn.Module):
         state = src.state_dict() if isinstance(src, nn.Module) else src
         mod.load_state_dict(state)
     return self
+
+  def prepare(self):
+    self.draft.prepare()
+    self.start.prepare()
+    self.end.prepare()

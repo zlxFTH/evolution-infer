@@ -6,7 +6,7 @@ import torch
 from ..utils.common import gpu_autocast, model_device
 from ..utils.features import prefetch_items
 from ..utils.locator import encode_inputs
-from .train import r_labels
+from .train import r_forward_scores, r_labels
 
 def record(counts, l, r, end):
   counts["n"]     += 1
@@ -62,7 +62,7 @@ def sweep_thresholds(locator, items, cost_ratio, thresholds):
     x, q_all = encode_inputs(locator, source, tokens, labels)
     with gpu_autocast(dev):
       for i, (t, l, r) in enumerate(labels):
-        s = locator.forward_scores(x, l, t, q_all[i : i + 1])[min_copy :]
+        s = r_forward_scores(locator, x, l, t, q_all[i : i + 1])[min_copy :]
         if s.numel():
           hits = s[None, :] > th_t
           ends = torch.where(

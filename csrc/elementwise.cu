@@ -220,6 +220,29 @@ __global__ __launch_bounds__(kThreads) void binary_gate_bf16x8_kernel(
   out[idx] = pack_bf16x8(yf);
 }
 
+__global__ __launch_bounds__(kThreads) void silu_and_mul_strided_bf16x8_kernel(
+    const uint4* __restrict__ a,
+    const uint4* __restrict__ b,
+    uint4* __restrict__ out,
+    int64_t n8,
+    int D8,
+    int sa8,
+    int sb8) {
+  int64_t idx = static_cast<int64_t>(blockIdx.x) * kThreads + threadIdx.x;
+  if (idx >= n8) return;
+
+  int64_t row = idx / D8;
+  int col = static_cast<int>(idx % D8);
+  float af[8], bf[8], yf[8];
+  unpack_bf16x8(a[row * sa8 + col], af);
+  unpack_bf16x8(b[row * sb8 + col], bf);
+  #pragma unroll
+  for (int i = 0; i < 8; ++i) {
+    yf[i] = fast_silu(af[i]) * bf[i];
+  }
+  out[idx] = pack_bf16x8(yf);
+}
+
 bool is_aligned16(const void* p) {
   return (reinterpret_cast<uintptr_t>(p) & 15) == 0;
 }
@@ -300,20 +323,38 @@ torch::Tensor rms_norm_gated(
 }
 
 torch::Tensor silu_and_mul(torch::Tensor gate, torch::Tensor up) {
-  TORCH_CHECK(gate.is_cuda() && gate.is_contiguous() && up.is_contiguous());
+  TORCH_CHECK(gate.is_cuda() && up.is_cuda());
   TORCH_CHECK(gate.scalar_type() == torch::kBFloat16);
+  TORCH_CHECK(gate.sizes() == up.sizes());
   int64_t n = gate.numel();
-  TORCH_CHECK(n == up.numel() && (n % kVec == 0));
-  auto out = torch::empty_like(gate);
+  auto out = torch::empty(gate.sizes(), gate.options());
   if (n == 0) return out;
 
-  int64_t n8 = n / kVec;
-  unsigned int blocks = static_cast<unsigned int>((n8 + kThreads - 1) / kThreads);
   auto stream = at::cuda::getCurrentCUDAStream();
-  binary_gate_bf16x8_kernel<true><<<blocks, kThreads, 0, stream>>>(
-      reinterpret_cast<const uint4*>(gate.data_ptr()),
-      reinterpret_cast<const uint4*>(up.data_ptr()),
-      reinterpret_cast<uint4*>(out.data_ptr()), n8);
+  if (gate.is_contiguous() && up.is_contiguous()) {
+    TORCH_CHECK(n % kVec == 0);
+    int64_t n8 = n / kVec;
+    unsigned int blocks = static_cast<unsigned int>((n8 + kThreads - 1) / kThreads);
+    binary_gate_bf16x8_kernel<true><<<blocks, kThreads, 0, stream>>>(
+        reinterpret_cast<const uint4*>(gate.data_ptr()),
+        reinterpret_cast<const uint4*>(up.data_ptr()),
+        reinterpret_cast<uint4*>(out.data_ptr()), n8);
+  } else {
+    TORCH_CHECK(gate.dim() == 2 && up.dim() == 2);
+    TORCH_CHECK(gate.stride(1) == 1 && up.stride(1) == 1);
+    int D = static_cast<int>(gate.size(1));
+    int64_t sa = gate.stride(0);
+    int64_t sb = up.stride(0);
+    TORCH_CHECK(D % kVec == 0 && sa % kVec == 0 && sb % kVec == 0);
+    TORCH_CHECK(is_aligned16(gate.data_ptr()) && is_aligned16(up.data_ptr()));
+    int64_t n8 = n / kVec;
+    unsigned int blocks = static_cast<unsigned int>((n8 + kThreads - 1) / kThreads);
+    silu_and_mul_strided_bf16x8_kernel<<<blocks, kThreads, 0, stream>>>(
+        reinterpret_cast<const uint4*>(gate.data_ptr()),
+        reinterpret_cast<const uint4*>(up.data_ptr()),
+        reinterpret_cast<uint4*>(out.data_ptr()),
+        n8, D / kVec, static_cast<int>(sa / kVec), static_cast<int>(sb / kVec));
+  }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   return out;
 }

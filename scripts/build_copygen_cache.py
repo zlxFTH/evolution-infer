@@ -15,13 +15,13 @@ if str(ROOT) not in sys.path:
 from safetensors import safe_open
 import torch
 
-from evo_infer.ops.norm import rms_norm
 from evo_infer.params import Model
 from scripts.build_cache import (
   DATASET_DIR, DOMAINS, load_split_rows, model_cache_key,
 )
 from train.utils.common import CACHE_DIR, load_backbone, prefill_hidden
 from train.utils.data import token_ids
+from train.utils.ops import rms_norm
 
 SAVE_WORKERS  = 2
 MAX_IN_FLIGHT = 4

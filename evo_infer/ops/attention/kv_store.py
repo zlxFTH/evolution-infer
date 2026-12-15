@@ -1,17 +1,13 @@
 from functools import cache
 import os
 
-import torch
+import tilelang
+import tilelang.language as T
 
 os.environ.setdefault("CUDA_HOME", "/usr/local/cuda")
 
 @cache
 def _store_kernel(cache_shape, k_dtype, v_dtype):
-  try:
-    import tilelang
-    import tilelang.language as T
-  except ImportError:
-    return None
 
   @tilelang.jit(target="cuda")
   def kernel():
@@ -38,20 +34,14 @@ def _store_kernel(cache_shape, k_dtype, v_dtype):
   return kernel()
 
 def store_kvcache(key, value, k_cache, v_cache, kv_slots):
+  if not key.size(0):
+    return
   k_flat, v_flat = k_cache.flatten(0, 1), v_cache.flatten(0, 1)
-  if key.is_cuda and key.size(0):
-    kernel = _store_kernel(
-      tuple(k_flat.shape), str(k_flat.dtype).split(".")[-1],
-      str(v_flat.dtype).split(".")[-1],
-    )
-    if kernel is not None:
-      kernel(
-        key.to(k_flat.dtype).contiguous(), value.to(v_flat.dtype).contiguous(),
-        k_flat, v_flat, kv_slots.contiguous(),
-      )
-      return
-
-  valid = kv_slots >= 0
-  slots = kv_slots[valid]
-  k_flat[slots] = key[valid].to(k_flat.dtype)
-  v_flat[slots] = value[valid].to(v_flat.dtype)
+  kernel = _store_kernel(
+    tuple(k_flat.shape), str(k_flat.dtype).split(".")[-1],
+    str(v_flat.dtype).split(".")[-1],
+  )
+  kernel(
+    key.to(k_flat.dtype).contiguous(), value.to(v_flat.dtype).contiguous(),
+    k_flat, v_flat, kv_slots.contiguous(),
+  )

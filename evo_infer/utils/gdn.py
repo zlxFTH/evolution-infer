@@ -4,11 +4,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..engine.context import GDNContext
 from ..ops.activation import silu_and_mul
 from ..ops.gdn import (
-  QK_L2_EPS, can_use_fused_gdn_decode, conv, fused_chunk_gdn, fused_gdn_decode,
-  gated_delta_recur,
+  GDNContext, can_use_fused_gdn_decode, conv, fused_chunk_gdn,
+  fused_gdn_decode,
 )
 from ..ops.norm import fused_add_rms_norm
 from ..params import RMS_NORM_EPS
@@ -17,11 +16,6 @@ from .norm import RMSNorm, RMSNormGated
 
 CONV_KERNEL = 4
 CONV_WIDTH  = CONV_KERNEL - 1
-
-def _weight_key(tensors):
-  return tuple(
-    (t.data_ptr(), -1 if t.is_inference() else t._version) for t in tensors
-  )
 
 @lru_cache(maxsize=64)
 def _single_gdn(length, device):
@@ -47,101 +41,43 @@ class GDN(nn.Module):
     self.norm_gated = RMSNormGated(self.head_dim, RMS_NORM_EPS)
     self.out_proj   = nn.Linear(d, d, bias=False)
     self.ffn        = GatedMLP(d, d * 2, d)
-    self._in_key    = None
     self._in_w      = None
-    self._conv_key  = None
     self._conv_w    = None
 
-  def _packed_in_proj(self):
-    ws  = (
+  def prepare(self):
+    ws = (
       self.in_proj_qkv.weight, self.in_proj_z.weight,
       self.in_proj_a.weight, self.in_proj_b.weight,
     )
-    key = _weight_key(ws)
-    if self._in_key != key:
-      self._in_w   = torch.cat(ws, dim=0)
-      self._in_key = key
-    return self._in_w
-
-  def _packed_conv_w(self):
-    w   = self.conv1d.weight
-    key = _weight_key((w,))
-    if self._conv_key != key:
-      self._conv_w   = w.squeeze(1).t().contiguous()
-      self._conv_key = key
-    return self._conv_w
-
-  def _use_fused(self, x):
-    return (
-      not torch.is_grad_enabled() and x.is_cuda and self.head_dim == 128
-      and all(t.dtype == torch.bfloat16 for t in (
-        x, self.A_log, self.dt_bias, self.norm_gated.weight, self.conv1d.weight,
-      ))
-    )
-
-  def _fused_gdn(self, qkv, z, a, b, conv_state, recur_state):
-    s, d  = z.shape
-    h, hd = self.num_heads, self.head_dim
-    gdn   = _single_gdn(s, z.device)
-
-    if conv_state is None:
-      conv_state = qkv.new_zeros((1, CONV_WIDTH, 3 * d))
-    recur = (
-      z.new_zeros((1, h, hd, hd), dtype=torch.float32)
-      if recur_state is None else recur_state.unsqueeze(0)
-    )
-
-    qkv = conv(qkv, self._packed_conv_w(), conv_state, gdn)
-    fn = (
-      fused_gdn_decode
-      if can_use_fused_gdn_decode(qkv, hd, gdn) else fused_chunk_gdn
-    )
-    out = fn(
-      qkv, z, a, b, self.A_log, self.dt_bias, self.norm_gated.weight,
-      recur, gdn, h, h, self.norm_gated.eps,
-    )
-    return out, conv_state, recur[0]
-
-  def _torch_gdn(self, qkv, z, a, b, conv_state, recur_state):
-    s, d  = z.shape
-    h, hd = self.num_heads, self.head_dim
-
-    qkv_t = qkv.transpose(0, 1)
-    if conv_state is None:
-      conv_state = qkv_t.new_zeros((3 * d, CONV_WIDTH))
-    window   = torch.cat((conv_state, qkv_t), dim=1)
-    qkv      = F.silu(F.conv1d(window, self.conv1d.weight, groups=3 * d))
-    new_conv = window[:, -CONV_WIDTH :]
-
-    q, k, v = qkv.transpose(0, 1).reshape(s, 3, h, hd).unbind(1)
-    q    = F.normalize(q.float(), p=2, dim=-1, eps=QK_L2_EPS) * (hd ** -0.5)
-    k    = F.normalize(k.float(), p=2, dim=-1, eps=QK_L2_EPS)
-    beta = b.sigmoid().float()
-    g    = -self.A_log.float().exp() * F.softplus(a.float() + self.dt_bias)
-
-    if recur_state is None:
-      recur_state = z.new_zeros((h, hd, hd), dtype=torch.float32)
-    out, new_recur = gated_delta_recur(q, k, v.float(), g, beta, recur_state)
-    out = self.norm_gated(out.to(z.dtype).reshape(-1, hd), z.reshape(-1, hd))
-    return out.reshape(s, d), new_conv, new_recur
+    self._in_w   = torch.cat(ws, dim=0)
+    self._conv_w = self.conv1d.weight.squeeze(1).t().contiguous()
 
   # x: (s, d) -> (s, d), conv_state, recur_state
   def forward_seq(self, x, conv_state, recur_state):
-    h = self.norm(x)
-    if not torch.is_grad_enabled():
-      d, nh = x.size(-1), self.num_heads
-      proj  = F.linear(h, self._packed_in_proj())
-      qkv, z, a, b = (
-        t.contiguous() for t in proj.split((3 * d, d, nh, nh), dim=-1)
-      )
-    else:
-      qkv = self.in_proj_qkv(h)
-      z   = self.in_proj_z(h)
-      a   = self.in_proj_a(h)
-      b   = self.in_proj_b(h)
+    s, d   = x.shape
+    nh, hd = self.num_heads, self.head_dim
+    h      = self.norm(x)
+    proj   = F.linear(h, self._in_w)
+    qkv, z, a, b = (
+      t.contiguous() for t in proj.split((3 * d, d, nh, nh), dim=-1)
+    )
 
-    fn = self._fused_gdn if self._use_fused(x) else self._torch_gdn
-    out, conv_state, recur_state = fn(qkv, z, a, b, conv_state, recur_state)
+    gdn = _single_gdn(s, z.device)
+    if conv_state is None:
+      conv_state = qkv.new_zeros((1, CONV_WIDTH, 3 * d))
+    recur = (
+      z.new_zeros((1, nh, hd, hd), dtype=torch.float32)
+      if recur_state is None else recur_state.unsqueeze(0)
+    )
+
+    qkv = conv(qkv, self._conv_w, conv_state, gdn)
+    fn  = (
+      fused_gdn_decode if can_use_fused_gdn_decode(gdn) else fused_chunk_gdn
+    )
+    out = fn(
+      qkv, z, a, b, self.A_log, self.dt_bias, self.norm_gated.weight,
+      recur, gdn, nh, nh, self.norm_gated.eps,
+    )
 
     z_ffn, x = fused_add_rms_norm(
       self.out_proj(out), x, self.ffn.norm.weight, self.ffn.norm.eps,
@@ -149,4 +85,4 @@ class GDN(nn.Module):
     out = x + self.ffn.down(
       silu_and_mul(self.ffn.gate(z_ffn), self.ffn.up(z_ffn)),
     )
-    return out, conv_state, recur_state
+    return out, conv_state, recur[0]

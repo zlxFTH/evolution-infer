@@ -27,7 +27,3 @@ class Sequence:
   @property
   def num_gen_tokens(self):
     return self.num_tokens - self.num_prompt_tokens
-
-  @property
-  def gen_tokens(self):
-    return self.tokens[self.num_prompt_tokens :]

@@ -146,7 +146,7 @@ def main():
     max_num_seqs=args.batch_size,
     max_num_batched_tokens=args.max_num_batched_tokens,
     gpu_memory_utilization=args.gpu_memory_utilization,
-    enable_prefix_caching=True,
+    enable_prefix_caching=False,
     enable_chunked_prefill=True,
     enforce_eager=False,
     limit_mm_per_prompt={"image": 0, "video": 0},
@@ -170,7 +170,7 @@ def main():
     "max_len": args.max_len,
     "max_num_batched_tokens": args.max_num_batched_tokens,
     "gpu_memory_utilization": args.gpu_memory_utilization,
-    "enable_prefix_caching": True,
+    "enable_prefix_caching": False,
     "enable_chunked_prefill": True,
     "enforce_eager": False,
   }

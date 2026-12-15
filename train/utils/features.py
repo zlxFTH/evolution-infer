@@ -15,8 +15,8 @@ class HiddenExtractor:
 
   @torch.inference_mode()
   def __call__(self, ids):
-    _, selected = prefill_hidden(self.backbone, ids)
-    return selected
+    _, selected_hidden = prefill_hidden(self.backbone, ids)
+    return selected_hidden
 
 def load_cached(source, mmap):
   if isinstance(source, (tuple, list)):

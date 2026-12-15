@@ -72,6 +72,9 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
     __nv_bfloat16* __restrict__ out,               // [N, H_v * 128]
     int H_kq,
     int H_v,
+    int z_stride,
+    int a_stride,
+    int b_stride,
     float eps) {
   const int tx = threadIdx.x;  // 0..31 -> v columns [4*tx .. 4*tx+3]
   const int ty = threadIdx.y;  // 0..3  -> k rows    [32*ty .. 32*ty+31]
@@ -154,9 +157,9 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
     }
 
     const float a_val = __bfloat162float(
-        __ldg(a + static_cast<int64_t>(t) * H_v + h));
+        __ldg(a + static_cast<int64_t>(t) * a_stride + h));
     const float b_val = __bfloat162float(
-        __ldg(b_in + static_cast<int64_t>(t) * H_v + h));
+        __ldg(b_in + static_cast<int64_t>(t) * b_stride + h));
     // Match Qwen3_5GatedDeltaNet: bf16 sigmoid before fp32 cast
     const float beta = __bfloat162float(
         __float2bfloat16(1.0f / (1.0f + __expf(-b_val))));
@@ -244,8 +247,9 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
       float mean_sq = warp_reduce_sum(sq) * (1.0f / static_cast<float>(kD));
       float rms = rsqrtf(mean_sq + eps);
 
+      const int64_t z_off = static_cast<int64_t>(t) * z_stride + h * kD + tx * 4;
       const int64_t out_off = static_cast<int64_t>(t) * v_dim + h * kD + tx * 4;
-      float4 zv = load_bf16x4_as_f4(z + out_off);
+      float4 zv = load_bf16x4_as_f4(z + z_off);
 
       float n0 = __bfloat162float(__float2bfloat16(
           __bfloat162float(__float2bfloat16(x0 * rms)) * smem_nw[tx * 4 + 0]));
@@ -284,9 +288,10 @@ torch::Tensor fused_gdn_decode(
     double eps,
     int64_t max_q_len) {
   TORCH_CHECK(qkv.is_cuda() && qkv.is_contiguous());
-  TORCH_CHECK(z.is_cuda() && z.is_contiguous());
-  TORCH_CHECK(a.is_cuda() && a.is_contiguous());
-  TORCH_CHECK(b.is_cuda() && b.is_contiguous());
+  TORCH_CHECK(z.is_cuda() && z.dim() == 2 && z.stride(1) == 1 &&
+              z.stride(0) % 4 == 0);
+  TORCH_CHECK(a.is_cuda() && a.dim() == 2 && a.stride(1) == 1);
+  TORCH_CHECK(b.is_cuda() && b.dim() == 2 && b.stride(1) == 1);
   TORCH_CHECK(A_log.is_cuda() && A_log.is_contiguous());
   TORCH_CHECK(dt_bias.is_cuda() && dt_bias.is_contiguous());
   TORCH_CHECK(norm_weight.is_cuda() && norm_weight.is_contiguous());
@@ -300,8 +305,12 @@ torch::Tensor fused_gdn_decode(
 
   int N = static_cast<int>(qkv.size(0));
   int B = static_cast<int>(gdn_ids.size(0));
-  auto out = torch::empty_like(z);
+  auto out = torch::empty({N, z.size(1)}, z.options());
   if (B == 0 || N == 0) return out;
+
+  int z_stride = static_cast<int>(z.stride(0));
+  int a_stride = static_cast<int>(a.stride(0));
+  int b_stride = static_cast<int>(b.stride(0));
 
   dim3 block(kThreadsX, kThreadsY);
   dim3 grid(static_cast<unsigned int>(H_v), static_cast<unsigned int>(B));
@@ -330,11 +339,13 @@ torch::Tensor fused_gdn_decode(
   if (max_q_len == 1 && N == B) {
     fused_gdn_decode_kernel<true><<<grid, block, 0, stream>>>(
         qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p, ids_p, out_p,
-        static_cast<int>(H_kq), static_cast<int>(H_v), static_cast<float>(eps));
+        static_cast<int>(H_kq), static_cast<int>(H_v),
+        z_stride, a_stride, b_stride, static_cast<float>(eps));
   } else {
     fused_gdn_decode_kernel<false><<<grid, block, 0, stream>>>(
         qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p, ids_p, out_p,
-        static_cast<int>(H_kq), static_cast<int>(H_v), static_cast<float>(eps));
+        static_cast<int>(H_kq), static_cast<int>(H_v),
+        z_stride, a_stride, b_stride, static_cast<float>(eps));
   }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   return out;

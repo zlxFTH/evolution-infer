@@ -2,7 +2,6 @@ from functools import cache
 import os
 
 import torch
-import torch.nn.functional as F
 
 from ..norm import rms_norm_gated
 
@@ -10,7 +9,6 @@ os.environ.setdefault("CUDA_HOME", "/usr/local/cuda")
 
 CHUNK_SIZE = 64
 HEAD_DIM   = 128
-QK_L2_EPS  = 1e-6
 
 def build_gdn_chunks(spans, device):
   starts, lens, seq_off = [], [], [0]
@@ -345,124 +343,43 @@ def _fused_h_o_kernel(h_kq, h_v, bv):
 
   return factory()
 
-def chunk_gated_delta(q, k, v, g, beta, state, chunk_size):
-  """PyTorch 可微版 Gated Delta 递推（训练与 CPU 兜底用）。"""
-  length = len(q)
-  width = min(chunk_size, length)
-  pad = (-length) % width
-  q, k, v = (
-    F.pad(x.transpose(0, 1), (0, 0, 0, pad)).unflatten(1, (-1, width))
-    for x in (q, k, v)
-  )
-  g, beta = (
-    F.pad(x.T, (0, pad)).unflatten(1, (-1, width))
-    for x in (g, beta)
-  )
-
-  cumulative = g.cumsum(-1)
-  future = torch.ones(width, width, dtype=torch.bool, device=q.device).triu(1)
-  decay = (cumulative[..., None] - cumulative.unsqueeze(-2)).masked_fill(
-    future, -torch.inf,
-  ).exp()
-  from_start = cumulative.exp()[..., None]
-  beta_k = k * beta[..., None]
-  system = (beta_k @ k.transpose(-1, -2)) * decay
-  updates = torch.linalg.solve_triangular(
-    system, v * beta[..., None], upper=False, unitriangular=True,
-  )
-  state_keys = torch.linalg.solve_triangular(
-    system, beta_k * from_start, upper=False, unitriangular=True,
-  )
-  within = (q @ k.transpose(-1, -2)) * decay
-  q = q * from_start
-  carry = from_start[:, :, -1:, :]
-  k = k * (cumulative[..., -1:] - cumulative).exp()[..., None]
-
-  outputs = []
-  for i in range(q.shape[1]):
-    delta = updates[:, i] - state_keys[:, i] @ state
-    outputs.append(q[:, i] @ state + within[:, i] @ delta)
-    state = carry[:, i] * state + k[:, i].transpose(-1, -2) @ delta
-  return torch.cat(outputs, dim=1).transpose(0, 1)[:length], state
-
-def gated_delta_recur(q, k, v, g, beta, state):
-  if len(q) >= 8:
-    with torch.amp.autocast(q.device.type, enabled=False):
-      return chunk_gated_delta(q, k, v, g, beta, state, CHUNK_SIZE)
-  out = torch.zeros_like(v)
-
-  def step(t, st):
-    kt = k[t][:, :, None]
-    st = st * g[t].exp()[:, None, None]
-    kv_mem = (st * kt).sum(dim=1)
-    delta = (v[t] - kv_mem) * beta[t][:, None]
-    st = st + kt * delta[:, None, :]
-    out[t] = (st * q[t][:, :, None]).sum(dim=1)
-    return st
-
-  for t in range(len(q)):
-    state = step(t, state)
-  return out, state
-
-def batch_gated_delta(q, k, v, g, beta, states, gdn):
-  out = torch.empty_like(v)
-  for gdn_id, (start, end) in zip(gdn.ids.tolist(), gdn.spans):
-    span = slice(start, end)
-    out[span], state = gated_delta_recur(
-      q[span], k[span], v[span], g[span], beta[span], states[gdn_id],
-    )
-    states[gdn_id].copy_(state)
-  return out
-
 def fused_chunk_gdn(
   qkv, z, a, b, A_log, dt_bias, norm_weight, states, gdn, h_kq, h_v, eps,
 ):
   num_tok = qkv.size(0)
-  if num_tok == 0:
+  if not num_tok:
     return torch.empty_like(z)
   head_dim = states.size(-1)
-  device = qkv.device
+  device   = qkv.device
 
-  if qkv.is_cuda and qkv.dtype == torch.bfloat16 and head_dim == HEAD_DIM:
-    num_chk, chk_starts, chk_lens, seq_chk_off = gdn.chunks
-    q_buf = torch.empty((num_chk, h_kq, CHUNK_SIZE, HEAD_DIM),
-                        dtype=torch.bfloat16, device=device)
-    k_buf = torch.empty_like(q_buf)
-    w_buf = torch.empty((num_chk, h_v, CHUNK_SIZE, HEAD_DIM),
-                        dtype=torch.bfloat16, device=device)
-    u_buf = torch.empty_like(w_buf)
-    g_buf = torch.empty((num_chk, h_v, CHUNK_SIZE),
-                        dtype=torch.float32, device=device)
-    out = torch.empty((num_tok, h_v, HEAD_DIM),
-                      dtype=torch.bfloat16, device=device)
+  num_chk, chk_starts, chk_lens, seq_chk_off = gdn.chunks
+  q_buf = torch.empty(
+    (num_chk, h_kq, CHUNK_SIZE, HEAD_DIM), dtype=torch.bfloat16, device=device,
+  )
+  k_buf = torch.empty_like(q_buf)
+  w_buf = torch.empty(
+    (num_chk, h_v, CHUNK_SIZE, HEAD_DIM), dtype=torch.bfloat16, device=device,
+  )
+  u_buf = torch.empty_like(w_buf)
+  g_buf = torch.empty(
+    (num_chk, h_v, CHUNK_SIZE), dtype=torch.float32, device=device,
+  )
+  out = torch.empty(
+    (num_tok, h_v, HEAD_DIM), dtype=torch.bfloat16, device=device,
+  )
 
-    bv = 64 if len(gdn.spans) <= 2 else 128
-    _wy_prep_kernel(h_kq, h_v)(
-      qkv.contiguous(), a.contiguous(), b.contiguous(),
-      A_log.contiguous(), dt_bias.contiguous(), chk_starts, chk_lens,
-      q_buf, k_buf, w_buf, u_buf, g_buf,
-    )
-    _fused_h_o_kernel(h_kq, h_v, bv)(
-      q_buf, k_buf, w_buf, u_buf, g_buf,
-      chk_starts, chk_lens, seq_chk_off, gdn.ids, states, out,
-    )
-  else:
-    qk_dim = h_kq * head_dim
-    v_dim = h_v * head_dim
-    q, k, v = torch.split(qkv, [qk_dim, qk_dim, v_dim], dim=-1)
-    repeat = h_v // h_kq
-    q = q.reshape(num_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
-    k = k.reshape(num_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
-    v = v.reshape(num_tok, h_v, head_dim)
-    q = F.normalize(q.float(), p=2, dim=-1, eps=QK_L2_EPS) * (head_dim ** -0.5)
-    k = F.normalize(k.float(), p=2, dim=-1, eps=QK_L2_EPS)
-    beta = b.sigmoid().float()
-    g = -A_log.float().exp() * F.softplus(a.float() + dt_bias)
-    out = batch_gated_delta(
-      q, k, v.float(), g, beta, states, gdn,
-    ).to(qkv.dtype)
-
+  bv = 64 if len(gdn.spans) <= 2 else 128
+  _wy_prep_kernel(h_kq, h_v)(
+    qkv.contiguous(), a.contiguous(), b.contiguous(),
+    A_log.contiguous(), dt_bias.contiguous(), chk_starts, chk_lens,
+    q_buf, k_buf, w_buf, u_buf, g_buf,
+  )
+  _fused_h_o_kernel(h_kq, h_v, bv)(
+    q_buf, k_buf, w_buf, u_buf, g_buf,
+    chk_starts, chk_lens, seq_chk_off, gdn.ids, states, out,
+  )
   normed = rms_norm_gated(
-    out.reshape(-1, head_dim), z.reshape(-1, head_dim), norm_weight, eps,
+    out.reshape(-1, head_dim), z.contiguous().reshape(-1, head_dim),
+    norm_weight, eps,
   )
   return normed.reshape(num_tok, -1)

@@ -6,9 +6,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from evo_infer.ops.rope import apply_interleaved_rope
 from evo_infer.params import Params
-from evo_infer.utils.norm import RMSNorm
+from ..utils.ops import (
+  RMSNorm, apply_interleaved_rope, encode_features, gated_mlp, rms_norm,
+)
 
 # 封装冻结的 Target 共享层（词嵌入、末层 norm、lm_head），避免整模型常驻显存。
 class FrozenHeads:
@@ -65,6 +66,20 @@ def load_frozen_heads(model_dir, device, dtype):
     mod.to(device=device, dtype=dtype).eval().requires_grad_(False)
   return FrozenHeads(embed, norm, lm)
 
+def encode_ctx_kvs(drafter, hiddens, pos):
+  m   = drafter.params.model
+  d   = drafter.params.dspark
+  ctx = encode_features(drafter.src_encoder, hiddens)
+  shape = (*ctx.shape[:-1], d.num_kv_heads, d.head_dim)
+  kvs   = []
+  for layer in drafter.layers:
+    h = rms_norm(ctx, layer.attn_norm.weight, layer.attn_norm.eps)
+    k = apply_interleaved_rope(
+      layer.k_proj(h).view(shape), pos[..., None], m.base,
+    )
+    kvs.append((k, layer.v_proj(h).view(shape)))
+  return tuple(kvs)
+
 # 训练期稠密 SDPA 单层前向：拼接历史上下文 KV 与当前打包块 KV。
 def _layer_dense(layer, x, pos, ctx_kv, attn_mask):
   m, d    = layer.params.model, layer.params.dspark
@@ -72,7 +87,7 @@ def _layer_dense(layer, x, pos, ctx_kv, attn_mask):
   nh, nkv = d.num_heads, d.num_kv_heads
   hd      = d.head_dim
 
-  h = layer.attn_norm(x)
+  h = rms_norm(x, layer.attn_norm.weight, layer.attn_norm.eps)
   q = apply_interleaved_rope(
     layer.q_proj(h).view(b, s, nh, hd), pos[..., None], m.base,
   )
@@ -88,7 +103,7 @@ def _layer_dense(layer, x, pos, ctx_kv, attn_mask):
     q.transpose(1, 2), k, v, attn_mask=attn_mask, enable_gqa=nh != nkv,
   )
   x = x + layer.attn_out(out.transpose(1, 2).reshape(b, s, nh * hd))
-  return x + layer.ffn(x)
+  return x + gated_mlp(layer.ffn, x)
 
 # 将多个块/前缀打包成一条序列并行跑完所有层：
 # 每个位置只能看见自身起点之前的 ctx（ctx_pos < seq_starts）与块内可见区。
@@ -99,7 +114,8 @@ def _run_packed(drafter, ctx_kvs, x, pos, seq_starts, intra_mask):
   x, pos   = x[None], pos[None]
   for layer, (k_ctx, v_ctx) in zip(drafter.layers, ctx_kvs):
     x = _layer_dense(layer, x, pos, (k_ctx[None], v_ctx[None]), mask)
-  return drafter.out_norm(x)[0]
+  norm = drafter.out_norm
+  return rms_norm(x, norm.weight, norm.eps)[0]
 
 # Mode A 并行前向：打包 [anchor_tok, MASK * normal_size]，块内全双向可见，
 # 仅返回 normal_size 个 MASK 位的隐状态。

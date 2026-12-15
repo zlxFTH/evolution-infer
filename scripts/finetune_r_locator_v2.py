@@ -9,6 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from scripts.finetune_r_locator_v1 import run_finetune
+from train.r_locator.train import r_forward_scores
 
 def overrun_brake_loss(locator, x, labels, q):
   min_copy   = locator.params.spec.min_copy
@@ -22,7 +23,7 @@ def overrun_brake_loss(locator, x, labels, q):
     end = min(r + min(span, scan_chunk), t)
     if end - l <= min_copy:
       continue
-    s       = locator.forward_scores(x, l, end, q[i : i + 1])[min_copy :]
+    s       = r_forward_scores(locator, x, l, end, q[i : i + 1])[min_copy :]
     cut     = span - min_copy
     targets = (torch.arange(s.numel(), device=s.device) >= cut).to(s.dtype)
     bce     = F.binary_cross_entropy_with_logits(s, targets, reduction="none")

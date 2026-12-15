@@ -39,6 +39,7 @@ from train.utils.features import HiddenExtractor, load_hidden, prefetch_items
 def _to_bf16_eval(drafter):
   bf16 = MixDraft(drafter.params).cuda().bfloat16().eval()
   bf16.load_state_dict(drafter.state_dict())
+  bf16.prepare()
   return bf16
 
 def _summarize_eval(c, normal_size):

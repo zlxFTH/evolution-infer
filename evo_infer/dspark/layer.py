@@ -3,12 +3,12 @@ import torch.nn.functional as F
 from torch import nn
 
 from ..ops.activation import silu_and_mul
-from ..ops.attention.paged_attn import paged_cross_attention
 from ..ops.norm import fused_add_rms_norm
-from ..ops.rope import apply_interleaved_rope, split_qkv_interleaved_rope
 from ..params import RMS_NORM_EPS
 from ..utils.mlp import GatedMLP
 from ..utils.norm import RMSNorm
+from ..utils.rope import apply_interleaved_rope, split_qkv_interleaved_rope
+from .attn import paged_cross_attention
 
 class Layer(nn.Module):
   def __init__(self, params):
@@ -26,29 +26,18 @@ class Layer(nn.Module):
     self.v_proj    = nn.Linear(dim, kv_dim, bias=False)
     self.attn_out  = nn.Linear(q_dim, dim, bias=False)
     self.ffn       = GatedMLP(dim, dim, dim)
-    self._qkv_key  = None
     self._qkv_w    = None
 
-  def _packed_qkv(self):
-    q, k, v = self.q_proj.weight, self.k_proj.weight, self.v_proj.weight
-    key = (
-      q.data_ptr(), k.data_ptr(), v.data_ptr(),
-      -1 if q.is_inference() else q._version,
-      -1 if k.is_inference() else k._version,
-      -1 if v.is_inference() else v._version,
+  def prepare(self):
+    self._qkv_w = torch.cat(
+      (self.q_proj.weight, self.k_proj.weight, self.v_proj.weight), dim=0,
     )
-    if self._qkv_key != key:
-      self._qkv_w   = torch.cat((q, k, v), dim=0)
-      self._qkv_key = key
-    return self._qkv_w
 
   def project_kv(self, ctx, pos):
     m, d  = self.params.model, self.params.dspark
     h     = self.attn_norm(ctx)
     shape = (*ctx.shape[:-1], d.num_kv_heads, d.head_dim)
-    k = apply_interleaved_rope(
-      self.k_proj(h).view(shape), pos[..., None], m.base,
-    )
+    k = apply_interleaved_rope(self.k_proj(h).view(shape), pos, m.base)
     v = self.v_proj(h).view(shape)
     return k, v
 
@@ -59,7 +48,7 @@ class Layer(nn.Module):
     hd      = d.head_dim
 
     h   = self.attn_norm(x)
-    qkv = F.linear(h, self._packed_qkv()).view(n, nh + 2 * nkv, hd)
+    qkv = F.linear(h, self._qkv_w).view(n, nh + 2 * nkv, hd)
     q, k_blk, v_blk = split_qkv_interleaved_rope(qkv, pos, nh, nkv, m.base)
 
     out  = paged_cross_attention(

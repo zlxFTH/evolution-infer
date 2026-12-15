@@ -13,7 +13,7 @@ class Scheduler:
     self.pending_prefill.append(seq)
 
   def _schedule_prefill(self):
-    seqs          = []
+    list_seq      = []
     budget        = self.params.scheduler.max_batched_tokens
     block_manager = self.block_manager
 
@@ -29,29 +29,29 @@ class Scheduler:
       remaining = seq.num_tokens - seq.num_cached_tokens
       seq.num_scheduled_tokens = min(remaining, budget)
       budget -= seq.num_scheduled_tokens
-      seqs.append(seq)
+      list_seq.append(seq)
 
       if seq.num_scheduled_tokens == remaining:
         seq.status = SequenceStatus.PENDING_DECODE
         self.pending_decode.append(self.pending_prefill.popleft())
-    return seqs
+    return list_seq
 
   def _schedule_decode(self):
-    seqs = list(self.pending_decode)
-    for seq in seqs:
+    list_seq = list(self.pending_decode)
+    for seq in list_seq:
       seq.num_scheduled_tokens = 1
       self.block_manager.sync(seq)
-    return seqs
+    return list_seq
 
   def schedule(self):
-    seqs = self._schedule_prefill()
-    if seqs:
-      return seqs, True
+    list_seq = self._schedule_prefill()
+    if list_seq:
+      return list_seq, True
     return self._schedule_decode(), False
 
-  def upd_status(self, seqs):
+  def upd_status(self, list_seq):
     done = []
-    for seq in seqs:
+    for seq in list_seq:
       if seq.num_gen_tokens == seq.max_gen_tokens:
         seq.status = SequenceStatus.DONE
       if seq.status is SequenceStatus.DONE:

@@ -2,11 +2,15 @@ import math
 
 import torch
 from torch import nn
-import torch.nn.functional as F
 
 from ..utils.mlp import GatedMLP
 from ..utils.encoder import FeatureEncoder
 from ..utils.gdn import GDN
+
+def session_bytes(params):
+  cap = params.scheduler.max_seqs * params.runtime.max_tot_tokens
+  # RSession stores X.
+  return cap * params.spec.locator_dim * params.runtime.dtype.itemsize
 
 class RSession:
   def __init__(self, model, prompt_ids, max_new_tokens):
@@ -47,9 +51,15 @@ class RLocator(nn.Module):
     self.gdn           = GDN(d, r.num_heads)
     self.stop_head     = GatedMLP(2 * d, d, 1)
 
+  def prepare(self):
+    self.gdn.prepare()
+
   # hidden: 4 * list[(n, d_model)]
   def encode_src(self, hidden):
     return self.src_encoder(hidden)
+
+  def prepare(self):
+    self.gdn.prepare()
 
   # hidden: 4 * list[(n, d_model)]
   def encode_query(self, hidden):
@@ -60,31 +70,6 @@ class RLocator(nn.Module):
       torch.cat((feat, q.expand_as(feat)), dim=-1),
     ).squeeze(-1)
 
-  def forward_scores(self, x, l, end, q):
-    out, _, _ = self.gdn.forward_seq(
-      torch.cat((q, x[l : end]), dim=0), None, None,
-    )
-    return self._score(out[1 :], q)
-
-  def loss(self, x, labels, q):
-    min_copy = self.params.spec.min_copy
-    total    = x.new_zeros(())
-
-    for i, (t, l, r) in enumerate(labels):
-      end = min(r + 1, t)
-      if end - l <= min_copy:
-        continue
-      
-      scores = self.forward_scores(x, l, end, q[i : i + 1])
-      s = scores[min_copy :]
-      targets = torch.zeros_like(s)
-      if r < t:
-        targets[-1] = 1.0
-      total = total + F.binary_cross_entropy_with_logits(
-        s, targets, reduction="sum",
-      )
-    return total
-
   @torch.no_grad()
   def locate(self, x, l, q):
     min_copy = self.params.spec.min_copy
@@ -92,7 +77,7 @@ class RLocator(nn.Module):
     t = len(x)
     if t - l < min_copy:
       return l
-    
+
     cfg    = self.params.r_locator
     # sigmoid 反函数
     thresh = math.log(cfg.stop_threshold / (1.0 - cfg.stop_threshold))

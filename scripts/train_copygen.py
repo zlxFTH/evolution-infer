@@ -13,7 +13,6 @@ import torch
 from torch.utils.data import DataLoader
 
 from evo_infer.copygen import CopyGenHeads
-from evo_infer.ops.norm import rms_norm
 from evo_infer.params import Model, Params
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, load_split_rows,
@@ -34,6 +33,7 @@ from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
   save_checkpoint, save_report,
 )
+from train.utils.ops import rms_norm
 
 def _to_bf16_eval(heads):
   bf16 = CopyGenHeads(heads.params, dropout=0.0).cuda().bfloat16().eval()

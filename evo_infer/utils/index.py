@@ -27,25 +27,3 @@ class StartIndex:
         ov += 1
       out.append((pos, ov))
     return out
-
-def match_length(tokens, pos, t, limit):
-  length = 0
-  while length < limit and tokens[pos + length] == tokens[t + length]:
-    length += 1
-  return length
-
-def build_candidates(tokens, prompt_len, labels, min_copy, max_len):
-  index = StartIndex(tokens[: prompt_len], min_copy)
-  rows  = [None] * len(labels)
-  for i in sorted(range(len(labels)), key=lambda idx: labels[idx][0]):
-    t, turn_end, _ = labels[i]
-    index.extend(tokens[index.t : t])
-    cands = index.candidates(tokens[t])
-    pos   = [p for p, _ in cands]
-    ov    = [o for _, o in cands]
-    lens  = [
-      match_length(tokens, p, t, min(t - p, turn_end - t, max_len))
-      for p in pos
-    ]
-    rows[i] = (pos, ov, lens)
-  return rows

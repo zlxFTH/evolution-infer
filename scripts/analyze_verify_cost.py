@@ -25,7 +25,7 @@ def _parse_ints(text):
   return tuple(int(x.strip()) for x in text.split(",") if x.strip())
 
 def _build_batch(q_lens, ctx_len, pages_per_seq, params):
-  seqs = []
+  list_seq = []
   for i, q_len in enumerate(q_lens):
     tokens = [1 + (pos % 1024) for pos in range(ctx_len + q_len)]
     start  = i * pages_per_seq
@@ -34,8 +34,10 @@ def _build_batch(q_lens, ctx_len, pages_per_seq, params):
     seq.block_table          = list(range(start, start + pages_per_seq))
     seq.num_cached_tokens    = ctx_len
     seq.num_scheduled_tokens = q_len
-    seqs.append(seq)
-  return ForwardContext.build(seqs, params, is_prefill=False, need_hidden=True)
+    list_seq.append(seq)
+  return ForwardContext.build(
+    list_seq, params, is_prefill=False, need_selected_hidden=True,
+  )
 
 @torch.inference_mode()
 def _measure_ms(model, cache, batch, warmup, iters):

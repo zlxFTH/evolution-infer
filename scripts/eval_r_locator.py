@@ -66,6 +66,7 @@ def main():
   locator.load_state_dict(
     torch.load(args.ckpt, map_location="cpu", weights_only=True),
   )
+  locator.prepare()
 
   res = eval_split(locator, items, cost_ratio, measure_latency=True)
   _print_eval(

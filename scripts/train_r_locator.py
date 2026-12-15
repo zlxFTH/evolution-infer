@@ -20,7 +20,7 @@ from scripts.build_cache import (
 )
 from train.r_locator.eval import format_row, record, summarize, sweep_thresholds
 from train.r_locator.train import (
-  R_LABEL_BATCH_SIZE, backward_r, make_r_item, r_labels,
+  R_LABEL_BATCH_SIZE, backward_r, make_r_item, r_labels, r_loss,
 )
 from train.utils.common import (
   CACHE_DIR, GRAD_CLIP, SEED, THRESHOLDS, gpu_autocast, model_device,
@@ -60,6 +60,7 @@ def _dataset_stats(splits, min_copy):
 def _to_bf16_eval(locator):
   bf16 = RLocator(locator.params).cuda().bfloat16().eval()
   bf16.load_state_dict(locator.state_dict())
+  bf16.prepare()
   return bf16
 
 @torch.no_grad()
@@ -107,7 +108,7 @@ def eval_split(locator, items, cost_ratio, measure_latency=False):
         for c in (by_dom[dom], by_len[bname], by_think[mode], overall):
           record(c, l, r, end)
 
-      loss = locator.loss(x, labels, q_all).item()
+      loss = r_loss(locator, x, labels, q_all).item()
       by_dom[dom]["loss"]   += loss
       by_think[mode]["loss"] += loss
       overall["loss"]       += loss

@@ -19,14 +19,17 @@ class DecoderBlock(nn.Module):
     self.input_layernorm          = RMSNorm(m.hidden_size, m.rms_norm_eps)
     self.post_attention_layernorm = RMSNorm(m.hidden_size, m.rms_norm_eps)
 
-  def forward(self, x, cache, ctx):
-    res = x
-    x = self.input_layernorm(x)
+  def forward(self, x, res, cache, ctx):
+    norm = self.input_layernorm
+    if res is None:
+      res = x
+      x   = norm(x)
+    else:
+      x, res = fused_add_rms_norm(x, res, norm.weight, norm.eps)
     if self.is_full:
       x = self.self_attn(x, cache, ctx)
     else:
       x = self.linear_attn(x, cache, ctx)
     norm   = self.post_attention_layernorm
     x, res = fused_add_rms_norm(x, res, norm.weight, norm.eps)
-    x = self.mlp(x)
-    return res + x
+    return self.mlp(x), res

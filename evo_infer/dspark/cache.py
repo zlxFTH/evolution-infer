@@ -1,7 +1,14 @@
 import torch
 
 from ..ops.attention.kv_store import store_kvcache
-from ..ops.attention.paged_attn import PagedContext
+from .attn import PagedContext
+
+def block_bytes(params):
+  d = params.dspark
+  return (
+    2 * d.num_layers * params.cache.block_size * d.num_kv_heads * d.head_dim
+    * params.runtime.dtype.itemsize
+  )
 
 class KVCache:
   def __init__(self, num_blocks, model):

@@ -6,7 +6,7 @@ from .data import (
   block_positions, branch_prefix_spans, chunk_prefix_spans, prefix_positions,
   strided_anchors,
 )
-from .forward import blocks_hidden, prefix_hidden, score_blocks
+from .forward import blocks_hidden, encode_ctx_kvs, prefix_hidden, score_blocks
 from .loss import mean_losses, mode_a_loss, mode_b_loss
 
 def _autocast(device, heads):
@@ -33,7 +33,7 @@ def _block_loss(drafter, heads, item, chunk):
   starts = ids[anchors]
   # 编码和前向共用 autocast 缓存，保持共享投影权重的 BF16 梯度累加顺序。
   with _autocast(dev, heads):
-    ctx = drafter.encode(hidden, torch.arange(length, device=dev))
+    ctx = encode_ctx_kvs(drafter, hidden, torch.arange(length, device=dev))
     h   = blocks_hidden(drafter, ctx, anchors, starts, heads.embed_tokens)
     logits, conf = score_blocks(
       drafter, h, starts, ids[steps + 1], heads.embed_tokens, heads.lm_head(h),
@@ -46,7 +46,7 @@ def _prefix_loss(drafter, heads, item, starts, lens, wrongs):
   pos, _, _ = prefix_positions(starts, lens, wrongs, dev)
   ids, hidden, target = _prepare_chunk(heads, item, length, pos)
   with _autocast(dev, heads):
-    ctx = drafter.encode(hidden, torch.arange(length, device=dev))
+    ctx = encode_ctx_kvs(drafter, hidden, torch.arange(length, device=dev))
     h   = prefix_hidden(
       drafter, ctx, starts, ids[pos], lens, heads.embed_tokens,
     )

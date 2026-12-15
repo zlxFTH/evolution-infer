@@ -1,5 +1,6 @@
 from torch import nn
 
+from ..ops.norm import fused_add_rms_norm
 from .decoder_block import DecoderBlock
 from .rope import RoPE
 from ..utils.norm import RMSNorm
@@ -20,11 +21,12 @@ class QwenModel(nn.Module):
   def forward(self, ctx, cache):
     m      = self.params.model
     x      = self.embed_tokens(ctx.tokens)
-    layers = m.selected_hidden_layers if ctx.need_hidden else ()
-    selected = {}
+    res    = None
+    layers = m.selected_hidden_layers if ctx.need_selected_hidden else ()
+    selected_hidden = {}
     for i, layer in enumerate(self.layers):
-      x = layer(x, cache, ctx)
+      x, res = layer(x, res, cache, ctx)
       if i in layers:
-        selected[i] = x
-    x = self.norm(x)
-    return x, tuple(selected[i] for i in layers)
+        selected_hidden[i] = x + res
+    x, _ = fused_add_rms_norm(x, res, self.norm.weight, self.norm.eps)
+    return x, tuple(selected_hidden[i] for i in layers)

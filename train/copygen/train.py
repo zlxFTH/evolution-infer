@@ -1,4 +1,5 @@
 import torch
+import torch.nn.functional as F
 from torch.utils.data import Dataset
 
 from evo_infer.copygen import SuffixMatcher
@@ -83,7 +84,20 @@ class CopyGenDataset(Dataset):
     return item
 
 def copygen_loss(heads, hidden, item):
-  dev = hidden.device
-  m   = torch.tensor(item["matched"], dtype=torch.long, device=dev)
-  l   = torch.tensor(item["best_lens"], dtype=torch.long, device=dev)
-  return heads.loss(hidden, m, l)
+  dev      = hidden.device
+  m        = torch.tensor(item["matched"], dtype=torch.long, device=dev)
+  copy_len = torch.tensor(item["best_lens"], dtype=torch.long, device=dev)
+  min_copy = heads.params.spec.min_copy
+  feat     = heads.features(hidden, m)
+  copy     = (m >= min_copy) & (copy_len >= min_copy)
+  logits   = heads.trigger_head(feat).float()
+  trig     = F.cross_entropy(logits, copy.long()) if len(m) else logits.sum()
+  length   = (
+    F.smooth_l1_loss(
+      heads.log_length(feat[copy]).squeeze(-1),
+      copy_len[copy].float().log(),
+      beta=1.0,
+    )
+    if copy.any() else trig.new_zeros(())
+  )
+  return trig, length

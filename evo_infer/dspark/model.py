@@ -26,6 +26,10 @@ class Model(nn.Module):
     self.markov      = MarkovHead(params)
     self.conf_head   = ConfHead(params)
 
+  def prepare(self):
+    for layer in self.layers:
+      layer.prepare()
+
   def encode(self, hiddens, pos):
     ctx = self.src_encoder(hiddens)
     return tuple(layer.project_kv(ctx, pos) for layer in self.layers)

@@ -29,10 +29,13 @@ class MixSession:
   def __init__(self, mix, prompt_ids, max_new_tokens, d_cache):
     self.mix     = mix
     self.params  = mix.params
-    self.t       = 0
     self.l_sess  = LSession(mix.start, prompt_ids, max_new_tokens)
     self.r_sess  = RSession(mix.end, prompt_ids, max_new_tokens)
     self.d_cache = d_cache
+
+  @property
+  def t(self):
+    return self.l_sess.t
 
   def locate(self, next_id):
     return self.l_sess.locate(next_id, self.params.mix.top_r)
@@ -115,15 +118,14 @@ def _try_copy_known_prefix(
   return None
 
 def propose_mix(
-  mix, embed_tokens, lm_head, sessions, seqs, budget, block_manager, reserve,
-  temperature,
+  mix, embed_tokens, lm_head, sessions, list_seq, budget, temperature,
 ):
   s, mx = mix.params.spec, mix.params.mix
   extras, draft_probs = {}, {}
   need_draft = []
 
   eligible, l_sessions, next_ids = [], [], []
-  for seq in seqs:
+  for seq in list_seq:
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
     sess    = sessions[seq.id]
     if max_len > 0 and max_len + 1 >= s.min_copy and sess.t >= s.min_copy:
@@ -134,7 +136,7 @@ def propose_mix(
     eligible, mix.start.locate_batch(l_sessions, next_ids, mx.top_r),
   ))
 
-  for seq in seqs:
+  for seq in list_seq:
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
     if max_len <= 0:
       continue
@@ -145,14 +147,15 @@ def propose_mix(
         mix, embed_tokens, lm_head, seq, sess, top, max_len,
       )
       if copy_draft:
-        extra, budget = reserve(seq, copy_draft, budget, block_manager)
+        extra = copy_draft[:budget]
         if extra:
           extras[seq.id] = extra
+          budget -= len(extra)
         continue
     need_draft.append(seq)
 
   if not need_draft or budget <= 0:
-    return extras, draft_probs, budget
+    return extras, draft_probs
   d_cache  = sessions[need_draft[0].id].d_cache
   btables  = [seq.block_table for seq in need_draft]
   ctx_lens = [sessions[seq.id].t for seq in need_draft]
@@ -166,11 +169,10 @@ def propose_mix(
   sched   = dspark.Scheduler(mix.params)
   lengths = sched.schedule(conf_probs, max_lens)
   for row, (seq, draft, length) in enumerate(zip(need_draft, drafts, lengths)):
-    if budget <= 0:
-      break
-    extra, budget = reserve(seq, list(draft[: length]), budget, block_manager)
-    if extra:
-      extras[seq.id] = extra
+    take = min(length, budget)
+    if take > 0:
+      extras[seq.id] = list(draft[: take])
       if probs is not None:
-        draft_probs[seq.id] = probs[row, : len(extra)]
-  return extras, draft_probs, budget
+        draft_probs[seq.id] = probs[row, : take]
+      budget -= take
+  return extras, draft_probs
