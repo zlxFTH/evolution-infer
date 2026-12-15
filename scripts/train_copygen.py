@@ -15,7 +15,6 @@ from torch.utils.data import DataLoader
 from evo_infer.copygen import CopyGenHeads
 from evo_infer.ops.norm import rms_norm
 from evo_infer.params import Model, Params
-from evo_infer.utils.norm import RMS_NORM_EPS
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, load_split_rows,
 )
@@ -92,7 +91,9 @@ def eval_split(
     item = copygen_labels(row, max_candidates, min_copy)
     if item is None:
       continue
-    hidden = load_final_hidden(source, dev, norm_w, item["h_idx"])
+    hidden = load_final_hidden(
+      source, dev, norm_w, item["h_idx"], heads.params.model.rms_norm_eps,
+    )
     dom    = DISPLAY_NAMES[row["_domain"]]
     mode   = "cot_on" if row.get("thinking", False) else "cot_off"
 
@@ -170,7 +171,9 @@ def sweep_thresholds(heads, items, norm_w, cost_ratio, thresholds=THRESHOLDS):
     item = copygen_labels(row, max_candidates, min_copy)
     if item is None:
       continue
-    hidden = load_final_hidden(source, dev, norm_w, item["h_idx"])
+    hidden = load_final_hidden(
+      source, dev, norm_w, item["h_idx"], heads.params.model.rms_norm_eps,
+    )
     with gpu_autocast(dev):
       probs, preds = predict_item(heads, hidden, item)
     for th, c in zip(thresholds, totals):
@@ -289,7 +292,7 @@ def main():
       hidden = it["hidden"].to(dev, non_blocking=True)
       if it["kind"] == "layer63":
         hidden = rms_norm(
-          hidden, tr_nw_dev.to(dtype=hidden.dtype), RMS_NORM_EPS,
+          hidden, tr_nw_dev.to(dtype=hidden.dtype), params.model.rms_norm_eps,
         )
       with gpu_autocast(dev):
         trig, length = copygen_loss(heads, hidden, it)

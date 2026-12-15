@@ -5,10 +5,9 @@ from ..ops.activation import mul_sigmoid
 from ..ops.attention import paged_attention
 from ..ops.rope import can_use_fused_qk_norm_rope, fused_qk_norm_rope
 from ..utils.norm import RMSNorm
-from .rope import RoPE
 
 class Attention(nn.Module):
-  def __init__(self, layer_id, params):
+  def __init__(self, layer_id, params, rope):
     super().__init__()
     self.layer_id = layer_id
     self.params = params
@@ -27,9 +26,9 @@ class Attention(nn.Module):
       m.num_heads * m.head_dim, m.hidden_size, bias=False,
     )
 
-    self.q_norm = RMSNorm(m.head_dim)
-    self.k_norm = RMSNorm(m.head_dim)
-    self.rope = RoPE(params)
+    self.q_norm = RMSNorm(m.head_dim, m.rms_norm_eps)
+    self.k_norm = RMSNorm(m.head_dim, m.rms_norm_eps)
+    self.rope   = rope
 
   def forward(self, x, cache, batch):
     m         = self.params.model
@@ -43,7 +42,7 @@ class Attention(nn.Module):
     if can_use_fused_qk_norm_rope(q_gate, self.rope.cos_cached):
       q, k, gate = fused_qk_norm_rope(
         q_gate, k, positions, self.rope.cos_cached, self.rope.sin_cached,
-        self.q_norm.weight, self.k_norm.weight, m.rms_norm_eps,
+        self.q_norm.weight, self.k_norm.weight, self.q_norm.eps,
       )
     else:
       q, gate = torch.chunk(q_gate, 2, dim=-1)

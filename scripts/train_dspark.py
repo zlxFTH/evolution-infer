@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import random
+import shutil
 import sys
 import time
 
@@ -31,8 +32,8 @@ from train.dspark.forward import (
 from train.dspark.loss import mean_losses, mode_a_loss, mode_b_loss
 from train.dspark.train import backward_dual_loss, fit_sts_temperatures
 from train.utils.common import (
-  CACHE_DIR, GRAD_CLIP, SEED, gpu_autocast, model_device, save_checkpoint,
-  save_report,
+  CACHE_DIR, GRAD_CLIP, SEED, gpu_autocast, load_jsonl, model_device,
+  save_checkpoint, save_report,
 )
 from train.utils.features import HiddenExtractor, load_hidden, prefetch_items
 
@@ -270,6 +271,48 @@ def eval_split(
     out["_sts"] = (torch.cat(sts_logits), torch.cat(sts_acc))
   return out
 
+def _iter_focus_slices(
+  base_focus, base_replay, extra_rows, replay_ratio,
+  extra_slice, model, extra_cache, rng,
+):
+  n_focus  = len(base_focus) + len(extra_rows)
+  n_replay = (
+    len(base_replay) if replay_ratio is None
+    else min(len(base_replay), round(n_focus * replay_ratio))
+  )
+  replay   = rng.sample(base_replay, n_replay) if n_replay else []
+  cached   = list(base_focus) + replay
+  rng.shuffle(cached)
+  if not extra_rows:
+    yield "mix", cached
+    return
+
+  assert extra_cache is not None and extra_slice > 0
+  extra = list(extra_rows)
+  rng.shuffle(extra)
+  num_slices = math.ceil(len(extra) / extra_slice)
+  try:
+    for si in range(num_slices):
+      ex_chunk = extra[si * extra_slice : (si + 1) * extra_slice]
+      c_lo     = si * len(cached) // num_slices
+      c_hi     = (si + 1) * len(cached) // num_slices
+      if extra_cache.exists():
+        shutil.rmtree(extra_cache)
+      extra_cache.mkdir(parents=True, exist_ok=True)
+      if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+      ex_items, _ = build_cache(ex_chunk, model, extra_cache, "slice")
+      yield f"x{si}", ex_items + cached[c_lo:c_hi]
+      shutil.rmtree(extra_cache, ignore_errors=True)
+  finally:
+    shutil.rmtree(extra_cache, ignore_errors=True)
+
+def _lr_factor(step, total_steps, warmup_steps):
+  if warmup_steps > 0 and step < warmup_steps:
+    return (step + 1) / warmup_steps
+  prog = (step - warmup_steps) / max(1, total_steps - warmup_steps)
+  return 0.5 * (1.0 + math.cos(math.pi * min(prog, 1.0)))
+
 def main():
   p = argparse.ArgumentParser()
   p.add_argument("--model", type=Path, default=ROOT / "model/qwen")
@@ -281,6 +324,13 @@ def main():
   p.add_argument(
     "--report", type=Path, default=ROOT / "results/train_dspark_report.json",
   )
+  p.add_argument("--init", type=Path)
+  p.add_argument("--extra-dataset", type=Path)
+  p.add_argument("--extra-cache", type=Path)
+  p.add_argument("--extra-slice", type=int, default=200)
+  p.add_argument("--focus-domains", type=str)
+  p.add_argument("--replay-ratio", type=float)
+  p.add_argument("--warmup-ratio", type=float, default=0.0)
   p.add_argument("--epochs", type=int, default=6)
   p.add_argument("--patience", type=int, default=2)
   p.add_argument("--grad-accum", type=int, default=8)
@@ -294,6 +344,9 @@ def main():
   p.add_argument("--skip-test", action="store_true")
   p.add_argument("--resume", action="store_true")
   args = p.parse_args()
+  assert not (args.resume and args.init), "--resume and --init are exclusive"
+  assert 0.0 <= args.warmup_ratio < 1.0
+  assert args.replay_ratio is None or args.replay_ratio >= 0.0
 
   torch.manual_seed(SEED)
   train0   = load_split_rows(args.dataset, "train", shard=0, limit=args.limit)
@@ -305,18 +358,59 @@ def main():
   )
   assert train0 and train1, "run scripts/dataset/partition_dataset.py first"
 
+  focus_domains = (
+    [x.strip() for x in args.focus_domains.split(",") if x.strip()]
+    if args.focus_domains else []
+  )
+  assert all(x in DOMAINS for x in focus_domains), f"bad {focus_domains}"
+  extra_rows = []
+  if args.extra_dataset is not None:
+    extra_rows = load_jsonl(args.extra_dataset)
+    if args.limit is not None:
+      extra_rows = extra_rows[:args.limit]
+    for r in extra_rows:
+      r.setdefault("_domain", r.get("domain", "chat_extra"))
+    assert args.extra_cache is not None, "--extra-cache required"
+  focus_mode = bool(focus_domains or extra_rows)
+
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
   heads   = load_frozen_heads(args.model, device="cuda", dtype=torch.bfloat16)
   params     = Params(model=Model(hidden_size=d_model))
   drafter    = MixDraft(params).cuda()
   num_params = sum(x.numel() for x in drafter.parameters())
+  if args.init is not None:
+    drafter.load_state_dict(
+      torch.load(args.init, map_location="cpu", weights_only=True),
+    )
+    drafter.conf_head.temps.fill_(1.0)
 
-  shards      = (train0, train1)
-  steps_ep    = (
-    math.ceil(len(train0) / args.grad_accum)
-    + math.ceil(len(train1) / args.grad_accum)
-  )
-  total_steps = args.epochs * steps_ep
+  shards = (train0, train1)
+  base_focus, base_replay = [], []
+  if focus_mode:
+    focus_set = set(focus_domains)
+    all_base  = (
+      build_cache(train0, args.model, args.cache, "train_shard0")[0]
+      + build_cache(train1, args.model, args.cache, "train_shard1")[0]
+    )
+    for pair in all_base:
+      if pair[0]["_domain"] in focus_set:
+        base_focus.append(pair)
+      else:
+        base_replay.append(pair)
+    n_focus  = len(base_focus) + len(extra_rows)
+    n_replay = (
+      len(base_replay) if args.replay_ratio is None
+      else min(len(base_replay), round(n_focus * args.replay_ratio))
+    )
+    assert n_focus + n_replay > 0
+    steps_ep = math.ceil((n_focus + n_replay) / args.grad_accum)
+  else:
+    steps_ep = (
+      math.ceil(len(train0) / args.grad_accum)
+      + math.ceil(len(train1) / args.grad_accum)
+    )
+  total_steps  = args.epochs * steps_ep
+  warmup_steps = int(round(total_steps * args.warmup_ratio))
   opt   = torch.optim.AdamW(
     drafter.parameters(), lr=args.lr, weight_decay=args.weight_decay,
   )
@@ -341,7 +435,14 @@ def main():
       "chunk_anchors":       args.chunk_anchors,
       "chunk_prefix_tokens": args.chunk_prefix_tokens,
       "lr":                  args.lr,
+      "warmup_ratio":        args.warmup_ratio,
       "weight_decay":  args.weight_decay,
+      "init":          str(args.init) if args.init else None,
+      "extra_dataset": str(args.extra_dataset) if args.extra_dataset else None,
+      "extra_rows":    len(extra_rows),
+      "extra_slice":   args.extra_slice if extra_rows else None,
+      "focus_domains": focus_domains or None,
+      "replay_ratio":  args.replay_ratio,
     },
     "train_steps": [],
     "val_epochs":  [],
@@ -364,15 +465,18 @@ def main():
     t_offset = report["train_steps"][-1]["elapsed_s"]
     for pg in opt.param_groups:
       pg["initial_lr"] = args.lr
-  def lr_factor(s):
-    return 0.5 * (1.0 + math.cos(math.pi * min(s, total_steps) / total_steps))
 
-  sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor, last_epoch=step - 1)
+  sched = torch.optim.lr_scheduler.LambdaLR(
+    opt, lambda s: _lr_factor(s, total_steps, warmup_steps),
+    last_epoch=step - 1,
+  )
   save_report(args.report, report)
+  extra_info = f" extra={len(extra_rows)}" if extra_rows else ""
   print(
     f"[init] DSpark params={num_params / 1e6:.2f}M steps={total_steps} "
-    f"train={len(train0)}+{len(train1)} valid={len(val_rows)} "
-    f"test={len(tst_rows)} start_ep={start_ep} step={step}",
+    f"warmup={warmup_steps} train={len(train0)}+{len(train1)}{extra_info} "
+    f"valid={len(val_rows)} test={len(tst_rows)} "
+    f"start_ep={start_ep} step={step}",
     flush=True,
   )
 
@@ -408,39 +512,69 @@ def main():
     })
     if step == 1 or step % 10 == 0 or step == total_steps:
       print(
-        f"[ep {epoch + 1}/{args.epochs} s{shard_id} off={offset}] "
+        f"[ep {epoch + 1}/{args.epochs} {shard_id} off={offset}] "
         f"step {step}/{total_steps} anc={n_anc} pre={n_pre} "
         f"loss={m_tot:.4f} (blk={m_blk:.4f} pre={m_pre:.4f}) lr={lr:.2e}",
         flush=True,
       )
 
-  ep_rng = random.Random(SEED)
+  ep_rng      = random.Random(SEED)
+  offset_pool = []
   for _ in range(start_ep):
     ep_rng.randrange(args.stride)
   for epoch in range(start_ep, args.epochs):
-    ep_t0  = time.perf_counter()
-    offset = ep_rng.randrange(args.stride)
-    order  = (0, 1) if epoch % 2 == 0 else (1, 0)
-    for shard_id in order:
-      shard_items, _ = build_cache(
-        shards[shard_id], args.model, args.cache, f"train_shard{shard_id}",
-        clean_dirs=(f"train_shard{1 - shard_id}", "test"),
-      )
-      drafter.train()
-      rng    = random.Random(SEED + epoch * 2 + shard_id)
-      ds     = DSparkDataset(shard_items, d.normal_size)
-      loader = DataLoader(
-        ds, batch_size=None, shuffle=True, num_workers=args.workers,
-        prefetch_factor=2 if args.workers else None,
-      )
+    ep_t0 = time.perf_counter()
+    if focus_mode or args.init is not None:
+      if not offset_pool:
+        offset_pool = list(range(args.stride))
+        ep_rng.shuffle(offset_pool)
+      offset = offset_pool.pop()
+    else:
+      offset = ep_rng.randrange(args.stride)
+
+    if focus_mode:
+      rng = random.Random(SEED + epoch)
       buf = []
-      for item in loader:
-        buf.append(item)
-        if len(buf) == args.grad_accum:
-          flush(buf, epoch, shard_id, offset, rng)
-          buf.clear()
+      slices = _iter_focus_slices(
+        base_focus, base_replay, extra_rows, args.replay_ratio,
+        args.extra_slice, args.model, args.extra_cache, ep_rng,
+      )
+      for tag, slice_items in slices:
+        drafter.train()
+        ds     = DSparkDataset(slice_items, d.normal_size)
+        loader = DataLoader(
+          ds, batch_size=None, shuffle=True, num_workers=args.workers,
+          prefetch_factor=2 if args.workers else None,
+        )
+        for item in loader:
+          buf.append(item)
+          if len(buf) == args.grad_accum:
+            flush(buf, epoch, tag, offset, rng)
+            buf.clear()
       if buf:
-        flush(buf, epoch, shard_id, offset, rng)
+        flush(buf, epoch, "end", offset, rng)
+    else:
+      order = (0, 1) if epoch % 2 == 0 else (1, 0)
+      for shard_id in order:
+        shard_items, _ = build_cache(
+          shards[shard_id], args.model, args.cache, f"train_shard{shard_id}",
+          clean_dirs=(f"train_shard{1 - shard_id}", "test"),
+        )
+        drafter.train()
+        rng    = random.Random(SEED + epoch * 2 + shard_id)
+        ds     = DSparkDataset(shard_items, d.normal_size)
+        loader = DataLoader(
+          ds, batch_size=None, shuffle=True, num_workers=args.workers,
+          prefetch_factor=2 if args.workers else None,
+        )
+        buf = []
+        for item in loader:
+          buf.append(item)
+          if len(buf) == args.grad_accum:
+            flush(buf, epoch, f"s{shard_id}", offset, rng)
+            buf.clear()
+        if buf:
+          flush(buf, epoch, f"s{shard_id}", offset, rng)
 
     val_res  = eval_split(
       _to_bf16_eval(drafter), heads, val_items, args.stride,

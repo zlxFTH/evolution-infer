@@ -27,7 +27,7 @@ def model_cfg():
     hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
     num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
     num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
-    vocab_size=64, num_layers=4,
+    vocab_size=64, num_layers=4, selected_hidden_layers=(0, 1, 2, 3),
   )
 
 class FixedHeads(nn.Module):
@@ -56,7 +56,6 @@ class CopyGenRefactorTest(unittest.TestCase):
       scheduler=Scheduler(max_seqs=2, max_batched_tokens=32),
       cache=Cache(block_size=4),
       model=self.model_cfg,
-      spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )
 
   def engine(self, mode="none", l_locator=None, r_locator=None):

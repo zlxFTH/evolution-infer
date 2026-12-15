@@ -10,7 +10,8 @@ from ..norm import rms_norm_gated
 os.environ.setdefault("CUDA_HOME", "/usr/local/cuda")
 
 CHUNK_SIZE = 64
-HEAD_DIM = 128
+HEAD_DIM   = 128
+QK_L2_EPS  = 1e-6
 
 def build_gdn_chunks(q_offsets, device):
   starts, lens, seq_off = [], [], [0]
@@ -455,8 +456,8 @@ def fused_chunk_gdn(
     q = q.reshape(num_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
     k = k.reshape(num_tok, h_kq, head_dim).repeat_interleave(repeat, dim=1)
     v = v.reshape(num_tok, h_v, head_dim)
-    q = F.normalize(q.float(), p=2, dim=-1, eps=1e-6) * (head_dim ** -0.5)
-    k = F.normalize(k.float(), p=2, dim=-1, eps=1e-6)
+    q = F.normalize(q.float(), p=2, dim=-1, eps=QK_L2_EPS) * (head_dim ** -0.5)
+    k = F.normalize(k.float(), p=2, dim=-1, eps=QK_L2_EPS)
     beta = b.sigmoid().float()
     g = -A_log.float().exp() * F.softplus(a.float() + dt_bias)
     out = batch_gated_delta(

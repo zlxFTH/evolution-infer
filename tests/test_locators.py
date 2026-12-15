@@ -25,7 +25,7 @@ from scripts.train_r_locator import eval_split
 from train.r_locator import train as train_r
 from train.utils.features import prefetch_items
 
-HIDDEN_LAYERS = Spec().hidden_layers
+SELECTED_HIDDEN_LAYERS = Model().selected_hidden_layers
 MIN_COPY = Spec().min_copy
 
 DIMS = {"d_model": 32, "d": 16}
@@ -54,7 +54,9 @@ def make_r(**overrides):
   return RLocator(params)
 
 def hidden_states(length):
-  return tuple(torch.randn(length, DIMS["d_model"]) for _ in HIDDEN_LAYERS)
+  return tuple(
+    torch.randn(length, DIMS["d_model"]) for _ in SELECTED_HIDDEN_LAYERS
+  )
 
 class LLocatorTest(unittest.TestCase):
   def setUp(self):
@@ -173,7 +175,8 @@ class LLocatorTest(unittest.TestCase):
 
     for ids_list, hs in ((prompts, h_p), (extras, h_e)):
       packed = tuple(
-        torch.cat([h[i] for h in hs], dim=0) for i in range(len(HIDDEN_LAYERS))
+        torch.cat([h[i] for h in hs], dim=0)
+        for i in range(len(SELECTED_HIDDEN_LAYERS))
       )
       spans, last_idx, off = [], [], 0
       for ids in ids_list:
@@ -441,7 +444,7 @@ class DecoupledRBackendTest(unittest.TestCase):
     self.tokens = list(range(1, length + 1))
     self.labels = [(length - 1, 0, 32), (length - 2, 4, 20)]
     self.hidden = tuple(
-      torch.randn(length - 1, DIMS["d_model"]) for _ in HIDDEN_LAYERS
+      torch.randn(length - 1, DIMS["d_model"]) for _ in SELECTED_HIDDEN_LAYERS
     )
 
   def test_eval_r_without_end_head(self):

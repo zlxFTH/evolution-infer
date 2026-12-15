@@ -29,7 +29,7 @@ class LinearAttention(nn.Module):
 
     self.dt_bias = nn.Parameter(torch.ones(m.num_linear_v_heads))
     self.A_log = nn.Parameter(torch.zeros(m.num_linear_v_heads))
-    self.norm = RMSNormGated(m.linear_head_dim)
+    self.norm = RMSNormGated(m.linear_head_dim, m.rms_norm_eps)
     self.out_proj = nn.Linear(m.v_dim, m.hidden_size, bias=False)
     self._conv_w = None
 
@@ -64,7 +64,7 @@ class LinearAttention(nn.Module):
     out = fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
       cache.recur_state[self.layer_id], batch,
-      m.num_linear_kq_heads, m.num_linear_v_heads, m.rms_norm_eps,
+      m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps,
     )
     return self.out_proj(out)
 
@@ -81,5 +81,5 @@ class LinearAttention(nn.Module):
     fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
       cache.recur_state[self.layer_id], batch,
-      m.num_linear_kq_heads, m.num_linear_v_heads, m.rms_norm_eps,
+      m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps,
     )

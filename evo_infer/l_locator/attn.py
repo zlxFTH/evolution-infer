@@ -7,10 +7,11 @@ import torch.nn.functional as F
 from ..ops.activation import silu_and_mul
 from ..ops.norm import fused_add_rms_norm
 from ..ops.rope import ROPE_BASE, apply_interleaved_rope
+from ..params import RMS_NORM_EPS
 from ..utils.encoder import FeatureEncoder
 from ..utils.index import StartIndex
 from ..utils.mlp import GatedMLP
-from ..utils.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.norm import RMSNorm
 
 def _threshold_logit(threshold):
   return math.log(threshold / (1.0 - threshold))
@@ -71,7 +72,7 @@ class CrossAttn(nn.Module):
     self.num_heads = num_heads
     self.head_dim  = d // num_heads
 
-    self.norm   = RMSNorm(d)
+    self.norm   = RMSNorm(d, RMS_NORM_EPS)
     self.q_proj = nn.Linear(d, d, bias=False)
     self.o_proj = nn.Linear(d, d, bias=False)
     self.ffn    = GatedMLP(d, d * 2, d)
@@ -85,7 +86,8 @@ class CrossAttn(nn.Module):
     q   = apply_interleaved_rope(q, pos[:, None], ROPE_BASE)[:, :, None, :]
     out = F.scaled_dot_product_attention(q, k_win, v_win, attn_mask=mask)
     z, s = fused_add_rms_norm(
-      self.o_proj(out.reshape(m, d)), s, self.ffn.norm.weight, RMS_NORM_EPS,
+      self.o_proj(out.reshape(m, d)), s,
+      self.ffn.norm.weight, self.ffn.norm.eps,
     )
     return s + self.ffn.down(silu_and_mul(self.ffn.gate(z), self.ffn.up(z)))
 
@@ -102,7 +104,7 @@ class LLocator(nn.Module):
     self.params        = params
     self.src_encoder   = FeatureEncoder(params, d)
     self.query_encoder = FeatureEncoder(params, d)
-    self.kv_norm       = RMSNorm(d)
+    self.kv_norm       = RMSNorm(d, RMS_NORM_EPS)
     self.k_proj        = nn.Linear(d, d, bias=False)
     self.v_proj        = nn.Linear(d, d, bias=False)
     self.meta_proj     = nn.Linear(2, d, bias=False)

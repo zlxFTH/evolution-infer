@@ -58,20 +58,24 @@ class Scheduler:
     self.block_manager.dealloc(seq)
     self.waiting.appendleft(seq)
 
-  def postprocess(
-    self, seqs, token_ids, is_prefill,
-  ):
-    for seq, tok in zip(seqs, token_ids):
+  def postprocess(self, seqs, outputs, is_prefill):
+    for seq, output in zip(seqs, outputs, strict=True):
       seq.num_cached_tokens += seq.num_scheduled_tokens
       seq.num_scheduled_tokens = 0
-      if is_prefill and seq.num_cached_tokens < seq.num_tokens:
+      if not output:
+        assert is_prefill and seq.num_cached_tokens < seq.num_tokens
         continue
-      assert tok is not None
-      seq.append_token(tok)
-      if (
-        self.params.model.is_eos(tok)
-        or seq.num_gen_tokens >= seq.max_gen_tokens
-      ):
+
+      # Accepted draft tokens are already in token_ids. Only the last is new.
+      seq.append_token(output[-1])
+      finished = seq.num_gen_tokens >= seq.max_gen_tokens
+      for i, tok in enumerate(output):
+        if self.params.model.is_eos(tok):
+          start = seq.num_tokens - len(output)
+          del seq.token_ids[start + i + 1:]
+          finished = True
+          break
+      if finished:
         seq.status = SequenceStatus.FINISHED
         self.block_manager.dealloc(seq)
         self.running.remove(seq)

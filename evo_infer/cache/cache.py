@@ -9,11 +9,7 @@ class PagedCache:
     m           = params.model
 
     def alloc(full, shape, dtype):
-      ids = [
-        i
-        for i in range(m.num_layers)
-          if (i % m.block == 3) == full
-      ]
+      ids = [i for i in range(m.num_layers) if m.is_full(i) == full]
       buf = torch.empty((len(ids), *shape), dtype=dtype, device=device)
       layers = [None] * m.num_layers
       for j, i in enumerate(ids):

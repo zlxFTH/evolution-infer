@@ -5,21 +5,26 @@ from pathlib import Path
 from unittest.mock import patch
 
 import torch
+import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
   sys.path.insert(0, str(ROOT))
 
 from evo_infer.cache.batch import Batch
-from evo_infer.cache.block_manager import BlockManager, auto_num_blocks
+from evo_infer.cache.block_manager import (
+  BlockManager, auto_num_blocks, gdn_state_bytes,
+)
 from evo_infer.cache.cache import PagedCache
 from evo_infer.ops.attention.kv_store import store_kvcache
 from evo_infer.ops.gdn.chunk_gdn import CHUNK_SIZE, build_gdn_chunks
+from evo_infer.ops.norm import fused_add_rms_norm, rms_norm, rms_norm_gated
 from evo_infer.engine.engine import LLMEngine
 from evo_infer.engine.sequence import Sequence, SequenceStatus
 from evo_infer.model.qwen import Qwen
 from evo_infer.params import (
-  Cache as CacheParams, Model, Params, Runtime, Scheduler, Spec,
+  Cache as CacheParams, DSpark, Model, Params, Runtime, Scheduler, Spec,
+  SPEC_MODES,
 )
 
 def model_cfg():
@@ -27,7 +32,7 @@ def model_cfg():
     hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
     num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
     num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
-    vocab_size=64, num_layers=4,
+    vocab_size=64, num_layers=4, selected_hidden_layers=(),
   )
 
 class InferEngineTest(unittest.TestCase):
@@ -48,7 +53,6 @@ class InferEngineTest(unittest.TestCase):
       ),
       cache=CacheParams(block_size=block_size),
       model=cfg or self.model_cfg,
-      spec=Spec(hidden_layers=()),
     )
 
   def engine(self, *, num_blocks=16, max_seqs=3):
@@ -58,6 +62,96 @@ class InferEngineTest(unittest.TestCase):
         self.model, params=self.params(max_seqs=max_seqs),
       )
 
+  def test_layer_layout_matches_cache_and_budget(self):
+    cases = (
+      (1, 3, [0, 1, 2]),
+      (3, 8, [2, 5]),
+      (4, 9, [3, 7]),
+      (5, 12, [4, 9]),
+    )
+    for block, count, full in cases:
+      with self.subTest(block=block, num_layers=count):
+        m = replace(self.model_cfg, block=block, num_layers=count)
+        params = self.params(cfg=m)
+        layers = Qwen(params).model.layers
+        cache  = PagedCache(1, params)
+        self.assertEqual(m.num_full_layers, len(full))
+        self.assertEqual(m.num_gdn_layers, count - len(full))
+        for i, layer in enumerate(layers):
+          self.assertEqual(layer.is_full, i in full)
+          self.assertEqual(cache.k_cache[i] is not None, i in full)
+          self.assertEqual(cache.v_cache[i] is not None, i in full)
+          self.assertEqual(cache.conv_state[i] is None, i in full)
+          self.assertEqual(cache.recur_state[i] is None, i in full)
+
+        gdn = cache.conv_buf.nbytes + cache.recur_buf.nbytes
+        kv  = sum(
+          cache.k_cache[i].nbytes + cache.v_cache[i].nbytes for i in full
+        )
+        self.assertEqual(gdn_state_bytes(params), gdn)
+        params.runtime.device = torch.device("cuda:0")
+        params.cache.gpu_memory_utilization = 1.0
+        total = gdn + 7 * kv
+        with patch.object(
+          torch.cuda, "mem_get_info", return_value=(total, total),
+        ):
+          self.assertEqual(auto_num_blocks(params, 0, 0), 7)
+
+  @torch.inference_mode()
+  def test_model_eps_reaches_rms_norms_but_not_gdn_l2(self):
+    eps    = 0.125
+    params = self.params(cfg=replace(self.model_cfg, rms_norm_eps=eps))
+    model  = Qwen(params)
+    batch  = Batch.single(torch.tensor([1, 2, 3]), params)
+    cache  = PagedCache(1, params)
+    cache.reset_gdn(0)
+    with (
+      patch("evo_infer.utils.norm.rms_norm", wraps=rms_norm) as plain,
+      patch(
+        "evo_infer.model.decoder_block.fused_add_rms_norm",
+        wraps=fused_add_rms_norm,
+      ) as residual,
+      patch(
+        "evo_infer.ops.gdn.chunk_gdn.rms_norm_gated", wraps=rms_norm_gated,
+      ) as gated,
+      patch.object(F, "normalize", wraps=F.normalize) as l2,
+    ):
+      model(batch, cache, last_only=False)
+    for op in (plain, residual, gated):
+      self.assertEqual({c.args[-1] for c in op.call_args_list}, {eps})
+    self.assertEqual({c.kwargs["eps"] for c in l2.call_args_list}, {1e-6})
+
+  def test_full_attention_shares_one_rope_per_model(self):
+    params = self.params(cfg=replace(self.model_cfg, num_layers=12))
+    model  = Qwen(params)
+    layers = model.model.layers
+    rope   = layers[3].self_attn.rope
+    self.assertIs(layers[7].self_attn.rope, rope)
+    self.assertIs(layers[11].self_attn.rope, rope)
+    self.assertIsNot(Qwen(params).model.layers[3].self_attn.rope, rope)
+    self.assertFalse(any(".rope." in key for key in model.state_dict()))
+
+  def test_gdn_only_model_skips_rope(self):
+    params = self.params(cfg=replace(self.model_cfg, num_layers=2))
+    with patch("evo_infer.model.qwen_model.RoPE") as rope:
+      Qwen(params)
+      rope.assert_not_called()
+
+  def test_gdn_only_model_needs_logical_blocks_without_a_kv_drafter(self):
+    m = replace(self.model_cfg, num_layers=2, block=4)
+    params = self.params(max_seqs=3, block_size=4, cfg=m)
+    params.runtime.max_tot_tokens = 9
+    self.assertEqual(m.num_full_layers, 0)
+    with patch("evo_infer.cache.batch.plan_attention") as plan:
+      Batch.single(torch.tensor([1, 2]), params)
+      plan.assert_not_called()
+    params.runtime.device = torch.device("cuda:0")
+    self.assertEqual(auto_num_blocks(params, 0, 0), 3 * 3)
+    params.cache.gpu_memory_utilization = 1.0
+    total = gdn_state_bytes(params) + 5 * 128
+    with patch.object(torch.cuda, "mem_get_info", return_value=(total, total)):
+      self.assertEqual(auto_num_blocks(params, 128, 0), 5)
+
   def test_auto_num_blocks_uses_free_cuda_memory(self):
     free, total = 3 << 30, 4 << 30
     params = Params(
@@ -66,34 +160,48 @@ class InferEngineTest(unittest.TestCase):
       cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
       model=self.model_cfg,
     )
-    with patch.object(torch.cuda, "mem_get_info", return_value=(free, total)):
-      actual = auto_num_blocks(params)
-    # One attention layer (i % 4 == 3), three GDN layers.
-    gdn = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
-    block = 2 * 4 * 16 * 2
+    # One full attention layer and three GDN layers.
+    gdn    = 3 * 2 * (40 * 3 * 2 + 6 * 4 * 4 * 4)
+    block  = 2 * 4 * 16 * 2
     budget = int(total * 0.5) - (total - free) - gdn
-    self.assertEqual(actual, max(1, budget // block))
-
-  def test_auto_num_blocks_deducts_spec_snapshot_and_sessions(self):
-    free, total = 3 << 30, 4 << 30
-    base = Params(
-      runtime=Runtime(device="cuda:0", max_tot_tokens=1024),
-      scheduler=Scheduler(max_seqs=2),
-      cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
-      model=self.model_cfg,
-      spec=Spec(mode="none"),
-    )
-    mix = Params(
-      runtime=Runtime(device="cuda:0", max_tot_tokens=1024),
-      scheduler=Scheduler(max_seqs=2),
-      cache=CacheParams(block_size=4, gpu_memory_utilization=0.5),
-      model=self.model_cfg,
-      spec=Spec(mode="mix"),
-    )
     with patch.object(torch.cuda, "mem_get_info", return_value=(free, total)):
-      n_base = auto_num_blocks(base)
-      n_mix  = auto_num_blocks(mix)
-    self.assertLess(n_mix, n_base)
+      self.assertEqual(auto_num_blocks(params, 0, 0), budget // block)
+      self.assertEqual(
+        auto_num_blocks(params, 128, 4096), (budget - 4096) // (block + 128),
+      )
+      self.assertEqual(auto_num_blocks(params, 0, budget), 1)
+
+  def test_engine_accounts_for_one_snapshot_and_each_drafter(self):
+    cfg = replace(self.model_cfg, selected_hidden_layers=(0, 1, 2, 3))
+    params = self.params(max_seqs=2, block_size=4, cfg=cfg)
+    params.runtime.max_tot_tokens = 128
+    params.dspark = DSpark(
+      normal_size=4, mix_size=16, num_layers=2, num_heads=4,
+      num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
+    )
+    cache    = PagedCache(1, params)
+    snapshot = cache.conv_buf.nbytes + cache.recur_buf.nbytes
+    sessions = 2 * 128 * 3 * 16 * 2
+    block    = 2 * 2 * 4 * 2 * 8 * 2
+    budgets = {
+      "none":                (0,     0),
+      "ngram":               (0,     snapshot),
+      "copygen":             (0,     snapshot),
+      "copy_locator":        (0,     snapshot + sessions),
+      "dspark":              (block, snapshot),
+      "copygen+dspark":      (block, snapshot),
+      "copy_locator+dspark": (block, snapshot + sessions),
+      "mix":                 (block, snapshot + sessions),
+    }
+    self.assertCountEqual(budgets, SPEC_MODES)
+    for mode, (block_bytes, reserve_bytes) in budgets.items():
+      with self.subTest(mode=mode):
+        params.spec = Spec(mode=mode, locator_dim=16)
+        with patch(
+          "evo_infer.engine.engine.auto_num_blocks", return_value=16,
+        ) as auto:
+          LLMEngine(self.model, params)
+        auto.assert_called_once_with(params, block_bytes, reserve_bytes)
 
   def test_dealloc_trims_or_frees_all_blocks(self):
     params = self.params(max_seqs=2, block_size=4)
@@ -222,6 +330,60 @@ class InferEngineTest(unittest.TestCase):
     self.assertCountEqual([seq for batch in completed for seq in batch], seqs)
     for seq, prompt, count in zip(seqs, self.prompts, limits):
       self.assertEqual(seq.gen_token_ids, self.reference(prompt, count))
+    self.assert_released(engine, 16, 3)
+
+  def test_step_outputs_for_chunked_prefill_and_ar(self):
+    for temp in (0.0, 0.7):
+      with self.subTest(temperature=temp):
+        engine = self.engine()
+        engine.params.runtime.temperature = temp
+        engine.params.scheduler.max_batched_tokens = 4
+        first = engine.add_request([2, 3], 2)
+        other = engine.add_request([4, 5, 6], 2)
+        scheduler = engine.scheduler
+        with patch.object(
+          scheduler, "postprocess", wraps=scheduler.postprocess,
+        ) as post:
+          engine.step()
+          post.assert_called_once_with(
+            [first, other], [first.gen_token_ids, []], True,
+          )
+          self.assertEqual(other.num_cached_tokens, 2)
+          self.assertEqual(other.gen_token_ids, [])
+          post.reset_mock()
+          engine.step()
+          post.assert_called_once_with([other], [other.gen_token_ids], True)
+          post.reset_mock()
+          engine.step()
+          post.assert_called_once_with(
+            [first, other], [first.gen_token_ids[1:], other.gen_token_ids[1:]],
+            False,
+          )
+        self.assert_released(engine, 16, 3)
+
+  def test_temperature_samples_only_ready_rows_once_per_step(self):
+    engine = self.engine()
+    engine.params.runtime.temperature = 0.7
+    engine.params.scheduler.max_batched_tokens = 4
+    seqs = [
+      engine.add_request(prompt, 2)
+      for prompt in ([1, 2, 3, 4, 5], [6, 7], [8, 9, 10])
+    ]
+    with patch.object(torch, "multinomial", wraps=torch.multinomial) as draw:
+      rng = torch.get_rng_state()
+      engine.step()
+      draw.assert_not_called()
+      self.assertTrue(torch.equal(torch.get_rng_state(), rng))
+
+      engine.step()
+      self.assertEqual([s.num_gen_tokens for s in seqs], [1, 1, 0])
+      engine.step()
+      self.assertEqual([s.num_gen_tokens for s in seqs], [1, 1, 1])
+      engine.step()
+      self.assertEqual([s.num_gen_tokens for s in seqs], [2, 2, 2])
+    self.assertEqual(
+      [call.args[0].size(0) for call in draw.call_args_list], [2, 1, 3],
+    )
     self.assert_released(engine, 16, 3)
 
   def test_ar_releases_unused_page_for_waiting_request(self):

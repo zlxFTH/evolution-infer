@@ -15,7 +15,10 @@ if str(ROOT) not in sys.path:
 from evo_infer.cache.batch import Batch
 from evo_infer.cache.cache import PagedCache
 from evo_infer.model.attention import Attention
+from evo_infer.model.rope import RoPE
 from evo_infer.ops.attention import paged_attn, paged_attention
+from evo_infer.ops.norm import rms_norm
+from evo_infer.ops.rope import apply_rope
 from evo_infer.params import Cache as CacheParams, Model, Params, Runtime
 
 class WrapperStub:
@@ -208,7 +211,7 @@ class AttnOpsTest(unittest.TestCase):
         self.assertTrue(kw['causal'])
 
   def test_attention_forward(self):
-    attn = Attention(3, self.params).eval()
+    attn = Attention(3, self.params, RoPE(self.params)).eval()
     x = torch.randn(5, self.params.model.hidden_size)
     batch = self.make_case([3, 2], [3, 2], is_prefill=True)['batch']
     cache = PagedCache(2, self.params)
@@ -216,6 +219,35 @@ class AttnOpsTest(unittest.TestCase):
       out = attn(x, cache, batch)
     self.assertEqual(out.shape, x.shape)
     self.assertGreater(out.abs().sum().item(), 0)
+
+  @torch.inference_mode()
+  def test_fused_and_plain_qk_norm_use_the_same_eps(self):
+    self.params.model.rms_norm_eps = 0.125
+    attn  = Attention(3, self.params, RoPE(self.params)).eval()
+    batch = Batch.single(torch.tensor([1, 2, 3]), self.params)
+    cache = PagedCache(1, self.params)
+    x     = torch.randn(3, self.params.model.hidden_size)
+    ref   = attn(x, cache, batch)
+
+    def fused(q_gate, k, pos, cos, sin, q_weight, k_weight, eps):
+      self.assertEqual(eps, self.params.model.rms_norm_eps)
+      q, gate = q_gate.chunk(2, dim=-1)
+      q = rms_norm(q, q_weight, eps)
+      k = rms_norm(k, k_weight, eps)
+      q, k = apply_rope(q, k, cos[pos], sin[pos])
+      return q, k, gate.flatten(1)
+
+    with (
+      patch(
+        "evo_infer.model.attention.can_use_fused_qk_norm_rope",
+        return_value=True,
+      ),
+      patch(
+        "evo_infer.model.attention.fused_qk_norm_rope", side_effect=fused,
+      ) as kernel,
+    ):
+      torch.testing.assert_close(attn(x, cache, batch), ref, rtol=0, atol=0)
+      kernel.assert_called_once()
 
   def test_paged_cross_attention_matches_dense(self):
     devices = [('cpu', torch.float32)]

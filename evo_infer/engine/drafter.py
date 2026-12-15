@@ -68,6 +68,18 @@ def _load_optional(path):
     return None
   return torch.load(path, map_location='cpu', weights_only=True)
 
+def _dspark_block_bytes(params):
+  d = params.dspark
+  return (
+    2 * d.num_layers * params.cache.block_size * d.num_kv_heads * d.head_dim
+    * params.runtime.dtype.itemsize
+  )
+
+def _locator_session_bytes(params):
+  capacity = params.scheduler.max_seqs * params.runtime.max_tot_tokens
+  # LSession stores K and V, RSession stores X.
+  return 3 * capacity * params.spec.locator_dim * params.runtime.dtype.itemsize
+
 class _StateDrafter:
   def init_cache(self, num_blocks):
     pass
@@ -81,6 +93,8 @@ class _StateDrafter:
 
 class CopyGenDrafter(_StateDrafter):
   need_selected = False
+  block_bytes   = 0
+  session_bytes = 0
 
   def __init__(self, heads):
     self.heads    = heads
@@ -118,12 +132,14 @@ class CopyGenDrafter(_StateDrafter):
 
 class CopyLocatorDrafter(_StateDrafter):
   need_selected = True
+  block_bytes   = 0
 
   def __init__(self, l_locator, r_locator):
-    self.l_locator = l_locator
-    self.r_locator = r_locator
-    self.states    = {}
-    self.min_copy  = l_locator.params.spec.min_copy
+    self.l_locator     = l_locator
+    self.r_locator     = r_locator
+    self.states        = {}
+    self.min_copy      = l_locator.params.spec.min_copy
+    self.session_bytes = _locator_session_bytes(l_locator.params)
 
   def commit(self, seqs, hidden, selected, spans, kv_slots):
     if not seqs:
@@ -183,6 +199,8 @@ class CopyLocatorDrafter(_StateDrafter):
 
 class NGramDrafter(_StateDrafter):
   need_selected = False
+  block_bytes   = 0
+  session_bytes = 0
 
   def __init__(self, ngram_size, draft_len):
     self.ngram_size = ngram_size
@@ -215,6 +233,7 @@ class NGramDrafter(_StateDrafter):
 
 class DSparkDrafter(_StateDrafter):
   need_selected = True
+  session_bytes = 0
 
   def __init__(self, model, embed_tokens, lm_head):
     self.model          = model
@@ -222,6 +241,7 @@ class DSparkDrafter(_StateDrafter):
     self.lm_head        = lm_head
     self.conf_scheduler = dspark.Scheduler(model.params)
     self.cache          = None
+    self.block_bytes    = _dspark_block_bytes(model.params)
 
   def init_cache(self, num_blocks):
     self.cache = dspark.KVCache(num_blocks, self.model)
@@ -267,11 +287,13 @@ class MixDrafter(_StateDrafter):
   need_selected = True
 
   def __init__(self, model, embed_tokens, lm_head):
-    self.model        = model
-    self.embed_tokens = embed_tokens
-    self.lm_head      = lm_head
-    self.states       = {}
-    self.d_cache      = None
+    self.model         = model
+    self.embed_tokens  = embed_tokens
+    self.lm_head       = lm_head
+    self.states        = {}
+    self.d_cache       = None
+    self.block_bytes   = _dspark_block_bytes(model.params)
+    self.session_bytes = _locator_session_bytes(model.params)
 
   def init_cache(self, num_blocks):
     self.d_cache = dspark.KVCache(num_blocks, self.model.draft)
@@ -313,6 +335,8 @@ class ChainDrafter:
     self.first         = first
     self.second        = second
     self.need_selected = first.need_selected or second.need_selected
+    self.block_bytes   = first.block_bytes + second.block_bytes
+    self.session_bytes = first.session_bytes + second.session_bytes
 
   def init_cache(self, num_blocks):
     self.first.init_cache(num_blocks)

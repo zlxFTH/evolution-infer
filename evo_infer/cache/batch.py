@@ -49,7 +49,7 @@ class Batch:
     )
     if self.q_offsets_t.is_cuda and self.max_q_len > FUSED_GDN_MAX_Q:
       self.gdn_chunks = build_gdn_chunks(self.q_offsets, device)
-    if params is not None:
+    if params is not None and params.model.num_full_layers:
       self.attn_plan = plan_attention(self, params)
 
   @classmethod

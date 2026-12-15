@@ -29,7 +29,7 @@ from train.r_locator import train as train_r
 from train.utils.data import conversation_spans, token_ids
 from train.utils.locator import LocatorDataset
 
-HIDDEN_LAYERS = Spec().hidden_layers
+SELECTED_HIDDEN_LAYERS = Model().selected_hidden_layers
 L_MIN_COPY = Spec().min_copy
 
 DIMS = {"d_model": 8, "d": 8}
@@ -73,7 +73,7 @@ class MultiTurnLocatorTest(unittest.TestCase):
     )
     self.hidden = tuple(
       torch.randn(len(self.tokens) - 1, DIMS["d_model"])
-      for _ in HIDDEN_LAYERS
+      for _ in SELECTED_HIDDEN_LAYERS
     )
     _, self.r_labels = train_r.r_labels(LOCATOR_ROW, 5)
     self.num_pos = len(self.r_labels)

@@ -7,12 +7,13 @@ from torch import nn
 from ..cache.batch import Batch
 from ..ops.activation import silu_and_mul
 from ..ops.gdn import (
-  can_use_fused_gdn_decode, conv, fused_chunk_gdn, fused_gdn_decode,
+  QK_L2_EPS, can_use_fused_gdn_decode, conv, fused_chunk_gdn, fused_gdn_decode,
   gated_delta_recur,
 )
 from ..ops.norm import fused_add_rms_norm
+from ..params import RMS_NORM_EPS
 from .mlp import GatedMLP
-from .norm import RMS_NORM_EPS, RMSNorm, RMSNormGated
+from .norm import RMSNorm, RMSNormGated
 
 CONV_KERNEL = 4
 CONV_WIDTH  = CONV_KERNEL - 1
@@ -33,7 +34,7 @@ class GDN(nn.Module):
     self.num_heads = num_heads
     self.head_dim  = d // num_heads
 
-    self.norm        = RMSNorm(d)
+    self.norm        = RMSNorm(d, RMS_NORM_EPS)
     self.in_proj_qkv = nn.Linear(d, 3 * d, bias=False)
     self.in_proj_a   = nn.Linear(d, num_heads, bias=False)
     self.in_proj_b   = nn.Linear(d, num_heads, bias=False)
@@ -43,7 +44,7 @@ class GDN(nn.Module):
     )
     self.dt_bias    = nn.Parameter(torch.ones(num_heads))
     self.A_log      = nn.Parameter(torch.zeros(num_heads))
-    self.norm_gated = RMSNormGated(self.head_dim)
+    self.norm_gated = RMSNormGated(self.head_dim, RMS_NORM_EPS)
     self.out_proj   = nn.Linear(d, d, bias=False)
     self.ffn        = GatedMLP(d, d * 2, d)
     self._in_key    = None
@@ -97,7 +98,7 @@ class GDN(nn.Module):
     )
     out = fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm_gated.weight,
-      recur, batch, h, h, RMS_NORM_EPS,
+      recur, batch, h, h, self.norm_gated.eps,
     )
     return out, conv_state, recur[0]
 
@@ -113,8 +114,8 @@ class GDN(nn.Module):
     new_conv = window[:, -CONV_WIDTH :]
 
     q, k, v = qkv.transpose(0, 1).reshape(s, 3, h, hd).unbind(1)
-    q    = F.normalize(q.float(), p=2, dim=-1, eps=RMS_NORM_EPS) * (hd ** -0.5)
-    k    = F.normalize(k.float(), p=2, dim=-1, eps=RMS_NORM_EPS)
+    q    = F.normalize(q.float(), p=2, dim=-1, eps=QK_L2_EPS) * (hd ** -0.5)
+    k    = F.normalize(k.float(), p=2, dim=-1, eps=QK_L2_EPS)
     beta = b.sigmoid().float()
     g    = -self.A_log.float().exp() * F.softplus(a.float() + self.dt_bias)
 
@@ -143,7 +144,7 @@ class GDN(nn.Module):
     out, conv_state, recur_state = fn(qkv, z, a, b, conv_state, recur_state)
 
     z_ffn, x = fused_add_rms_norm(
-      self.out_proj(out), x, self.ffn.norm.weight, RMS_NORM_EPS,
+      self.out_proj(out), x, self.ffn.norm.weight, self.ffn.norm.eps,
     )
     out = x + self.ffn.down(
       silu_and_mul(self.ffn.gate(z_ffn), self.ffn.up(z_ffn)),

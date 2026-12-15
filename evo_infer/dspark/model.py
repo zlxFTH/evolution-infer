@@ -2,6 +2,7 @@ import torch
 from torch import nn
 
 from ..engine.sampling import sample_tokens
+from ..params import RMS_NORM_EPS
 from ..utils.encoder import FeatureEncoder
 from ..utils.norm import RMSNorm
 from .cache import build_paged_ctx
@@ -21,7 +22,7 @@ class Model(nn.Module):
 
     self.src_encoder = FeatureEncoder(params, dim)
     self.layers      = nn.ModuleList(Layer(params) for _ in range(d.num_layers))
-    self.out_norm    = RMSNorm(dim)
+    self.out_norm    = RMSNorm(dim, RMS_NORM_EPS)
     self.markov      = MarkovHead(params)
     self.conf_head   = ConfHead(params)
 

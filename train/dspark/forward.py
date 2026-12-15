@@ -29,7 +29,7 @@ def _head_name(name):
 def load_frozen_heads(model_dir, device, dtype):
   m = Params().model
   embed = nn.Embedding(m.vocab_size, m.hidden_size)
-  norm  = RMSNorm(m.hidden_size)
+  norm  = RMSNorm(m.hidden_size, m.rms_norm_eps)
   lm    = nn.Linear(m.hidden_size, m.vocab_size, bias=False)
   targets = {
     "model.embed_tokens.weight": embed.weight,

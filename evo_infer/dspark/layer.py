@@ -6,8 +6,9 @@ from ..ops.activation import silu_and_mul
 from ..ops.attention.paged_attn import paged_cross_attention
 from ..ops.norm import fused_add_rms_norm
 from ..ops.rope import apply_interleaved_rope, split_qkv_interleaved_rope
+from ..params import RMS_NORM_EPS
 from ..utils.mlp import GatedMLP
-from ..utils.norm import RMS_NORM_EPS, RMSNorm
+from ..utils.norm import RMSNorm
 
 class Layer(nn.Module):
   def __init__(self, params):
@@ -19,7 +20,7 @@ class Layer(nn.Module):
     kv_dim = d.num_kv_heads * d.head_dim
 
     self.params    = params
-    self.attn_norm = RMSNorm(dim)
+    self.attn_norm = RMSNorm(dim, RMS_NORM_EPS)
     self.q_proj    = nn.Linear(dim, q_dim, bias=False)
     self.k_proj    = nn.Linear(dim, kv_dim, bias=False)
     self.v_proj    = nn.Linear(dim, kv_dim, bias=False)
@@ -66,6 +67,6 @@ class Layer(nn.Module):
     )
     z, x = fused_add_rms_norm(
       self.attn_out(out.reshape(n, nh * hd)), x,
-      self.ffn.norm.weight, RMS_NORM_EPS,
+      self.ffn.norm.weight, self.ffn.norm.eps,
     )
     return x + self.ffn.down(silu_and_mul(self.ffn.gate(z), self.ffn.up(z)))

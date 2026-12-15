@@ -21,14 +21,15 @@ from evo_infer.params import (
   Cache, DSpark, Mix as MixParams, Model, Params, Runtime, Scheduler, Spec,
 )
 from evo_infer.r_locator import RLocator
+from evo_infer.utils.norm import RMSNorm, RMSNormGated
 
 LAYERS = (0, 1, 2, 3)
 
 def mix_params():
   return Params(
     runtime=Runtime(device="cpu"),
-    model=Model(hidden_size=32, vocab_size=64),
-    spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
+    model=Model(hidden_size=32, vocab_size=64, selected_hidden_layers=LAYERS),
+    spec=Spec(locator_dim=16, min_copy=4),
     dspark=DSpark(
       normal_size=4, mix_size=16, num_layers=2, num_heads=4,
       num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
@@ -60,6 +61,16 @@ class MixTest(unittest.TestCase):
     self.embed_tokens = torch.nn.Embedding(64, 32)
     self.lm_head = torch.nn.Linear(32, 64, bias=False)
 
+  def test_drafter_eps_is_independent_of_target(self):
+    self.params.model.rms_norm_eps = 0.125
+    mix = Mix(self.params)
+    for component in (mix.draft, mix.start, mix.end):
+      eps = {
+        norm.eps for norm in component.modules()
+        if isinstance(norm, (RMSNorm, RMSNormGated))
+      }
+      self.assertEqual(eps, {1e-6})
+
   def _commit_kv(self, drafter, hiddens):
     n     = len(hiddens[0])
     bs    = drafter.params.cache.block_size
@@ -85,8 +96,7 @@ class MixTest(unittest.TestCase):
 
   def test_load_components_from_standalone_models(self):
     ds = MixDraft(Params(
-      model=Model(hidden_size=32, vocab_size=64),
-      spec=Spec(hidden_layers=LAYERS),
+      model=Model(hidden_size=32, vocab_size=64, selected_hidden_layers=LAYERS),
       dspark=DSpark(
         normal_size=4, mix_size=16, num_layers=2, num_heads=4,
         num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
@@ -152,8 +162,8 @@ class MixTest(unittest.TestCase):
   def test_decoupled_locator_and_draft_dims(self):
     params = Params(
       runtime=Runtime(device="cpu"),
-      model=Model(hidden_size=32, vocab_size=64),
-      spec=Spec(hidden_layers=LAYERS, locator_dim=16, min_copy=4),
+      model=Model(hidden_size=32, vocab_size=64, selected_hidden_layers=LAYERS),
+      spec=Spec(locator_dim=16, min_copy=4),
       dspark=DSpark(
         normal_size=4, mix_size=16, num_layers=2, num_heads=4,
         num_kv_heads=2, head_dim=6, head_hidden=16, markov_rank=8,
@@ -322,14 +332,13 @@ class MixTest(unittest.TestCase):
       hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
       num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
       num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
-      vocab_size=64, num_layers=4,
+      vocab_size=64, num_layers=4, selected_hidden_layers=LAYERS,
     )
     params = Params(
       runtime=Runtime(device="cpu"),
       scheduler=Scheduler(max_seqs=3, max_batched_tokens=32),
       cache=Cache(block_size=4),
       model=cfg,
-      spec=Spec(hidden_layers=LAYERS),
     )
     model = Qwen(params).eval()
     prompts = [[1, 2, 3, 4, 5, 1, 2, 3], [6, 7], [8, 9, 10]]
@@ -338,7 +347,7 @@ class MixTest(unittest.TestCase):
       scheduler=Scheduler(max_seqs=3, max_batched_tokens=32),
       cache=Cache(block_size=4),
       model=cfg,
-      spec=Spec(mode="mix", hidden_layers=LAYERS),
+      spec=Spec(mode="mix"),
     )
     with (
       patch("evo_infer.engine.engine.auto_num_blocks", return_value=16),
@@ -360,15 +369,13 @@ class MixTest(unittest.TestCase):
       hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
       num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
       num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
-      vocab_size=64, num_layers=4,
+      vocab_size=64, num_layers=4, selected_hidden_layers=LAYERS,
     )
     dspark_cfg = DSpark(
       normal_size=4, mix_size=16, num_layers=2, num_heads=4,
       num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
     )
-    ds = MixDraft(Params(
-      model=cfg, spec=Spec(hidden_layers=LAYERS), dspark=dspark_cfg,
-    )).eval()
+    ds = MixDraft(Params(model=cfg, dspark=dspark_cfg)).eval()
     with tempfile.NamedTemporaryFile(suffix=".pt") as tmp:
       torch.save(ds.state_dict(), tmp.name)
       mix_params = Params(
@@ -376,10 +383,7 @@ class MixTest(unittest.TestCase):
         scheduler=Scheduler(max_seqs=2, max_batched_tokens=32),
         cache=Cache(block_size=4),
         model=cfg,
-        spec=Spec(
-          mode="mix", locator_dim=16, hidden_layers=LAYERS,
-          dspark_ckpt=tmp.name,
-        ),
+        spec=Spec(mode="mix", locator_dim=16, dspark_ckpt=tmp.name),
         dspark=dspark_cfg,
       )
       model = Qwen(mix_params).eval()

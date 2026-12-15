@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 
 import torch
 
+RMS_NORM_EPS = 1e-6
+
 @dataclass
 class Runtime:
   device        : torch.device = torch.device('cuda')
@@ -31,7 +33,6 @@ class Spec:
   min_copy      : int             = 5
   verify_cost   : float           = 0.003
   undo_cost     : float           = 0.01
-  hidden_layers : tuple[int, ...] = (3, 19, 47, 63)
   copygen_ckpt  : str | None      = None
   l_ckpt        : str | None      = None
   r_ckpt        : str | None      = None
@@ -89,7 +90,7 @@ class Cache:
 class Model:
   hidden_size        : int   = 5120
   intermediate_size  : int   = 17408
-  rms_norm_eps       : float = 1e-6
+  rms_norm_eps       : float = RMS_NORM_EPS
   max_positions      : int   = 262144
   base               : float = 10000000.0
   rotary_dim         : int   = 64
@@ -101,9 +102,22 @@ class Model:
   num_linear_v_heads : int   = 48
   linear_head_dim    : int   = 128
   block              : int   = 4
-  vocab_size         : int                   = 248320
-  eos_token_id       : int | tuple[int, ...] = (248046, 248044)
-  num_layers         : int                   = 64
+
+  vocab_size            : int                   = 248320
+  eos_token_id          : int | tuple[int, ...] = (248046, 248044)
+  num_layers            : int                   = 64
+  selected_hidden_layers: tuple[int, ...]       = (3, 19, 47, 63)
+
+  def is_full(self, layer_id):
+    return (layer_id + 1) % self.block == 0
+
+  @property
+  def num_full_layers(self):
+    return self.num_layers // self.block
+
+  @property
+  def num_gdn_layers(self):
+    return self.num_layers - self.num_full_layers
 
   @property
   def qk_dim(self):

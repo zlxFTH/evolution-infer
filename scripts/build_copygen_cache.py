@@ -16,7 +16,7 @@ from safetensors import safe_open
 import torch
 
 from evo_infer.ops.norm import rms_norm
-from evo_infer.utils.norm import RMS_NORM_EPS
+from evo_infer.params import Model
 from scripts.build_cache import (
   DATASET_DIR, DOMAINS, load_split_rows, model_cache_key,
 )
@@ -41,7 +41,7 @@ def load_norm_weight(model):
           return f.get_tensor(name)
   raise KeyError(f"missing final norm weight in {model}")
 
-def load_final_hidden(source, device, norm_weight=None, h_idx=None):
+def load_final_hidden(source, device, norm_weight, h_idx, eps):
   if torch.is_tensor(source):
     h = source[h_idx] if h_idx is not None else source
     return h.to(device, non_blocking=True)
@@ -54,7 +54,7 @@ def load_final_hidden(source, device, norm_weight=None, h_idx=None):
     h = h.to(device, non_blocking=True)
     if kind == "layer63":
       w = norm_weight.to(device=device, dtype=h.dtype)
-      return rms_norm(h, w, RMS_NORM_EPS)
+      return rms_norm(h, w, eps)
     return h
   raw = torch.load(source, map_location="cpu", weights_only=True, mmap=True)
   h   = raw[h_idx] if h_idx is not None else raw
@@ -138,7 +138,9 @@ def build_copygen_cache(rows, model, cache_dir, subdir, clean_dirs=()):
 
   norm_w  = load_norm_weight(model) if num_reused else None
   d_model = (
-    load_final_hidden(sources[0], torch.device("cpu"), norm_w).size(-1)
+    load_final_hidden(
+      sources[0], torch.device("cpu"), norm_w, None, Model().rms_norm_eps,
+    ).size(-1)
     if sources else 0
   )
   return list(zip(rows, sources)), d_model, norm_w

@@ -38,14 +38,13 @@ def model_cfg():
     hidden_size=32, intermediate_size=48, max_positions=128, rotary_dim=4,
     num_heads=4, num_kv_heads=2, head_dim=8, num_linear_kernel=4,
     num_linear_kq_heads=2, num_linear_v_heads=6, linear_head_dim=4, block=4,
-    vocab_size=64, num_layers=4,
+    vocab_size=64, num_layers=4, selected_hidden_layers=(0, 1, 2, 3),
   )
 
 def draft_params():
   return Params(
     runtime=Runtime(device="cpu"),
     model=model_cfg(),
-    spec=Spec(hidden_layers=(0, 1, 2, 3)),
     dspark=DSpark(
       normal_size=4, mix_size=16, num_layers=2, num_heads=4,
       num_kv_heads=2, head_dim=8, head_hidden=16, markov_rank=8,
@@ -99,7 +98,6 @@ class EngineTest(unittest.TestCase):
       ),
       cache=Cache(block_size=values["block_size"]),
       model=values.get("model", self.model_cfg),
-      spec=Spec(hidden_layers=values.get("hidden_layers", (0, 1, 2, 3))),
     )
 
   def limits(self, **overrides):
@@ -131,8 +129,8 @@ class EngineTest(unittest.TestCase):
 
   @torch.inference_mode()
   def test_packed_hidden_and_logits(self):
-    layers = (3, 0)
-    params = self.params(dtype=torch.float32, hidden_layers=layers)
+    cfg = replace(self.model_cfg, selected_hidden_layers=(3, 0))
+    params = self.params(dtype=torch.float32, model=cfg)
     model = Qwen(params).eval()
     with self.limits():
       engine = LLMEngine(model, params=params)
@@ -151,6 +149,9 @@ class EngineTest(unittest.TestCase):
     packed_len = sum(map(len, self.prompts))
     self.assertEqual(full.shape, (packed_len, self.model_cfg.vocab_size))
     self.assertEqual(hidden.shape, (packed_len, self.model_cfg.hidden_size))
+    self.assertEqual(len(selected), 2)
+    # Layer 3 is requested first, before layer 0.
+    torch.testing.assert_close(model.model.norm(selected[0]), hidden)
     torch.testing.assert_close(last, full[[4, 6, 10]])
     torch.testing.assert_close(hidden_last, hidden, rtol=0, atol=0)
     torch.testing.assert_close(selected, hiddens, rtol=0, atol=0)
@@ -189,8 +190,14 @@ class EngineTest(unittest.TestCase):
       patch.object(
         engine, "_replay_gdn", wraps=engine._replay_gdn,
       ) as replay_gdn,
+      patch.object(
+        engine.scheduler, "postprocess", wraps=engine.scheduler.postprocess,
+      ) as post,
     ):
       self.assertEqual(engine.step(), [])
+    post.assert_called_once_with(
+      seqs, [expected[0][1:4], expected[1][1:3], expected[2][1:2]], False,
+    )
     self.assertEqual([
       (c.args[0].q_lens, c.args[2])
       for c in forward.call_args_list
@@ -268,7 +275,8 @@ class EngineTest(unittest.TestCase):
       order.append("drafter")
       return None
 
-    def fake_auto(p):
+    def fake_auto(p, block_bytes, reserve_bytes):
+      self.assertEqual((block_bytes, reserve_bytes), (0, 0))
       order.append("auto_num_blocks")
       return 16
 
@@ -304,13 +312,13 @@ class ModelTest(unittest.TestCase):
   def test_greedy_drafts_match_forward_train(self):
     torch.manual_seed(18)
     params = draft_params()
-    m, s, d = params.model, params.spec, params.dspark
+    m, d = params.model, params.dspark
     drafter = dspark.Model(params).eval()
     embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
     t_len = 7
     prefix = tuple(
-      torch.randn(t_len, m.hidden_size) for _ in s.hidden_layers
+      torch.randn(t_len, m.hidden_size) for _ in m.selected_hidden_layers
     )
     starts = torch.tensor([3, 5])
     start_toks = torch.tensor([1, 2])
@@ -335,11 +343,13 @@ class ModelTest(unittest.TestCase):
   def test_forward_train_has_no_future_leakage(self):
     torch.manual_seed(7)
     params = draft_params()
-    m, s = params.model, params.spec
+    m = params.model
     drafter = dspark.Model(params).eval()
     embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
-    prefix = tuple(torch.randn(8, m.hidden_size) for _ in s.hidden_layers)
+    prefix = tuple(
+      torch.randn(8, m.hidden_size) for _ in m.selected_hidden_layers
+    )
     perturbed = tuple(h.clone() for h in prefix)
     for h in perturbed:
       h[4:].add_(10.0)
@@ -359,12 +369,14 @@ class ModelTest(unittest.TestCase):
   def test_verify_prefix_is_causal(self):
     torch.manual_seed(31)
     params = draft_params()
-    m, s = params.model, params.spec
+    m = params.model
     drafter = MixDraft(params).eval()
     embed_tokens = torch.nn.Embedding(m.vocab_size, m.hidden_size)
     lm_head = torch.nn.Linear(m.hidden_size, m.vocab_size, bias=False)
     ctx_len = 6
-    prefix = tuple(torch.randn(ctx_len, m.hidden_size) for _ in s.hidden_layers)
+    prefix = tuple(
+      torch.randn(ctx_len, m.hidden_size) for _ in m.selected_hidden_layers
+    )
     cache, btable, t = _commit_kv(drafter, prefix)
 
     pref_t = torch.tensor([1, 3, 4, 5, 6, 7], dtype=torch.long)
@@ -398,7 +410,6 @@ class TrainTest(unittest.TestCase):
   def _target(self):
     target = Qwen(Params(
       runtime=Runtime(device="cpu", dtype=torch.float32), model=model_cfg(),
-      spec=Spec(hidden_layers=(0, 1, 2, 3)),
     )).eval()
     target.requires_grad_(False)
     heads = FrozenHeads(

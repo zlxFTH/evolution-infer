@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 import torch
 
-from evo_infer.params import Spec
+from evo_infer.params import Model
 from train.utils.common import CACHE_DIR, load_jsonl
 from train.utils.data import token_ids
 from train.utils.features import HiddenExtractor, load_cached
@@ -43,7 +43,8 @@ DISPLAY_NAMES = {
 def model_cache_key(model):
   files = [model / "config.json", *sorted(model.glob("*.safetensors"))]
   sig   = [f"{f.name}:{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in files]
-  return sha256(repr((Spec().hidden_layers, sig)).encode()).hexdigest()[:16]
+  key   = (Model().selected_hidden_layers, sig)
+  return sha256(repr(key).encode()).hexdigest()[:16]
 
 def load_split_rows(dataset_dir, split, shard=None, domains=None, limit=None):
   allowed = set(domains) if domains else None
