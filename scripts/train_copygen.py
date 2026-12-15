@@ -69,10 +69,10 @@ def eval_split(
 ):
   heads.eval()
   cfg            = heads.params.copygen
-  min_match      = cfg.min_match
   max_candidates = cfg.max_candidates
   th             = cfg.trigger_threshold
   min_copy       = heads.params.spec.min_copy
+  min_match      = min_copy
   dev            = model_device(heads)
 
   by_dom, by_len, by_think = (
@@ -161,9 +161,9 @@ def eval_split(
 def sweep_thresholds(heads, items, norm_w, cost_ratio, thresholds=THRESHOLDS):
   heads.eval()
   cfg            = heads.params.copygen
-  min_match      = cfg.min_match
   max_candidates = cfg.max_candidates
   min_copy       = heads.params.spec.min_copy
+  min_match      = min_copy
   dev            = model_device(heads)
   totals         = [Counter() for _ in thresholds]
 
@@ -256,7 +256,7 @@ def main():
 
   stats = _dataset_stats(
     {"train": train_rows, "valid": val_rows, "test": test_rows},
-    cfg.max_candidates, cfg.min_match, min_copy,
+    cfg.max_candidates, min_copy, min_copy,
   )
   report = {
     "config": {
@@ -267,7 +267,7 @@ def main():
       "workers":    args.workers,
       "lr":         args.lr,
       "len_weight": args.len_weight,
-      "min_match":  cfg.min_match,
+      "min_match":  min_copy,
       "min_copy":   min_copy,
       "dropout":    COPYGEN_DROPOUT,
       "cost_ratio": cost_ratio,

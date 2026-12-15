@@ -49,7 +49,7 @@ class Batch:
     )
     if self.q_offsets_t.is_cuda and self.max_q_len > FUSED_GDN_MAX_Q:
       self.gdn_chunks = build_gdn_chunks(self.q_offsets, device)
-    if params is not None and params.model.num_full_layers:
+    if params is not None:
       self.attn_plan = plan_attention(self, params)
 
   @classmethod
@@ -61,7 +61,7 @@ class Batch:
     for seq in seqs:
       start = seq.num_cached_tokens
       end   = start + seq.num_scheduled_tokens
-      input_ids.extend(seq.token_ids[start:end])
+      input_ids.extend(seq.tokens[start:end])
       positions.extend(range(start, end))
       for pos in range(start, end):
         page, offset = divmod(pos, block_size)
@@ -76,7 +76,7 @@ class Batch:
       q_lens=q_lens, kv_lens=kv_lens,
       kv_slots=torch.tensor(kv_slots, dtype=torch.long, device=device),
       block_tables=[seq.block_table for seq in seqs],
-      gdn_ids=[seq.gdn_id for seq in seqs],
+      gdn_ids=[seq.gdn for seq in seqs],
       need_selected=need_selected,
     )
     # Only verification may need to replay a partially accepted draft.

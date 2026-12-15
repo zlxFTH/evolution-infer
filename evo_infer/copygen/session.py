@@ -24,7 +24,7 @@ class CopyGenSession:
     cfg      = self.heads.params.copygen
     min_copy = self.heads.params.spec.min_copy
     matcher  = self.matcher
-    if matcher.longest < cfg.min_match or budget < min_copy:
+    if matcher.longest < min_copy or budget < min_copy:
       return []
     starts = [
       s for s in matcher.candidates(cfg.max_candidates)

@@ -1,7 +1,7 @@
 import torch
 
 from ..cache.batch import Batch
-from ..cache.block_manager import BlockManager, auto_num_blocks, gdn_state_bytes
+from ..cache.block_manager import BlockManager, auto_num_blocks, calc_gdn_bytes
 from ..cache.cache import PagedCache
 from .drafter import build_drafter
 from .sampling import sample_tokens, verify_draft, verify_greedy
@@ -10,8 +10,8 @@ from .sequence import Sequence, SequenceStatus
 
 class LLMEngine:
   def __init__(self, model, params):
-    self.params  = params
     self.model   = model
+    self.params  = params
     self.drafter = build_drafter(model, params)
     if self.drafter is None:
       self.need_selected = False
@@ -21,7 +21,7 @@ class LLMEngine:
       # All drafters share one GDN rollback snapshot.
       self.need_selected = self.drafter.need_selected
       block_bytes        = self.drafter.block_bytes
-      reserve_bytes      = gdn_state_bytes(params) + self.drafter.session_bytes
+      reserve_bytes      = calc_gdn_bytes(params) + self.drafter.session_bytes
 
     self.num_kvcache_blocks = auto_num_blocks(
       params, block_bytes, reserve_bytes,
@@ -32,19 +32,23 @@ class LLMEngine:
     self.block_manager      = BlockManager(self.num_kvcache_blocks, params)
     self.scheduler          = Scheduler(params, self.block_manager)
 
-  def add_request(self, prompt_ids, max_gen_tokens):
-    if torch.is_tensor(prompt_ids):
-      prompt_ids = prompt_ids.tolist()
+  def gen_seq(self, tokens, max_gen_tokens):
     max_gen_tokens = min(
       max_gen_tokens,
-      max(0, self.params.runtime.max_tot_tokens - len(prompt_ids)),
+      max(0, self.params.runtime.max_tot_tokens - len(tokens)),
     )
-    seq = Sequence(prompt_ids, max_gen_tokens, self.params)
-    if max_gen_tokens <= 0:
-      seq.status = SequenceStatus.FINISHED
-      return seq
+    seq = Sequence(tokens, max_gen_tokens)
+
     assert seq.num_tokens
-    assert seq.num_blocks <= self.num_kvcache_blocks
+    assert max_gen_tokens >= 0
+    if max_gen_tokens == 0:
+      seq.status = SequenceStatus.DONE
+      return seq
+    assert (
+      self.block_manager.calc_num_blocks(seq.num_tokens + 1)
+      <= self.num_kvcache_blocks
+    )
+
     self.scheduler.add(seq)
     return seq
 
@@ -52,7 +56,7 @@ class LLMEngine:
     if is_prefill:
       for seq in seqs:
         if seq.num_cached_tokens == 0:
-          self.cache.reset_gdn(seq.gdn_id)
+          self.cache.reset_gdn(seq.gdn)
     return Batch.from_seqs(seqs, self.params, is_prefill, self.need_selected)
 
   def _forward(self, batch):
@@ -81,28 +85,37 @@ class LLMEngine:
         b   = torch.cat([raw_b[s : e] for s, e in spans], dim=0)
       layer.linear_attn.replay_gdn(qkv, z, a, b, self.cache, batch)
 
-  def _sample(self, logits):
+  def _sample_and_append(self, seqs, logits):
+    if not seqs:
+      return
     tokens, _ = sample_tokens(logits, self.params.runtime.temperature)
-    return tokens[:, None].tolist()
+    for seq, token in zip(seqs, tokens.tolist()):
+      seq.tokens.append(token)
+      if self.params.model.is_eos(token):
+        seq.status = SequenceStatus.DONE
 
   def _prefill(self, seqs):
     batch = self._pack(seqs, is_prefill=True)
     logits, hidden, selected = self._forward(batch)
     if self.drafter is not None:
       spans = list(zip(batch.q_offsets, batch.q_offsets[1:]))
-      self.drafter.commit(seqs, hidden, selected, spans, batch.kv_slots)
-    # The scheduler fills the token budget in order. Only the last
-    # request can end this step partway through its prompt.
-    if batch.kv_lens[-1] < seqs[-1].num_tokens:
-      if len(seqs) == 1:
-        return [[]]
-      return self._sample(logits[:-1]) + [[]]
-    return self._sample(logits)
+      self.drafter.commit(
+        seqs, hidden, selected, spans, batch.positions, batch.kv_slots,
+      )
+    for seq in seqs:
+      seq.num_cached_tokens += seq.num_scheduled_tokens
+      seq.num_scheduled_tokens = 0
+    # Only the last sequence can finish partway through its prompt.
+    ready = seqs[:-1] if batch.kv_lens[-1] < seqs[-1].num_tokens else seqs
+    self._sample_and_append(ready, logits[:len(ready)])
 
   def _decode(self, seqs):
     batch = self._pack(seqs, is_prefill=False)
     logits, _, _ = self._forward(batch)
-    return self._sample(logits)
+    for seq in seqs:
+      seq.num_cached_tokens += 1
+      seq.num_scheduled_tokens = 0
+    self._sample_and_append(seqs, logits)
 
   def _spec(self, seqs):
     temp   = self.params.runtime.temperature
@@ -110,31 +123,41 @@ class LLMEngine:
     extras, draft_probs, _ = self.drafter.propose(
       seqs, budget, self.block_manager, temp,
     )
-    gdn_ids   = [seq.gdn_id for seq in seqs if seq.num_scheduled_tokens > 1]
+    gdn_ids   = [seq.gdn for seq in seqs if seq.num_scheduled_tokens > 1]
     snap      = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
     batch = self._pack(seqs, is_prefill=False)
     logits, hidden, selected = self._forward(batch)
     picks = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
-    outputs, replay_ids, replay_spans, commit_spans = [], [], [], []
+    replay_ids, replay_spans, commit_spans = [], [], []
     for i, seq in enumerate(seqs):
       start, end = batch.q_offsets[i:i + 2]
-      extra      = extras.get(seq.seq_id, ())
+      extra      = extras.get(seq.id, ())
       if picks is not None:
         output, accepted = verify_greedy(picks[start:end], extra)
       else:
         output, accepted = verify_draft(
-          logits[start:end], extra, draft_probs.get(seq.seq_id), temp,
+          logits[start:end], extra, draft_probs.get(seq.id), temp,
         )
-      outputs.append(output)
       keep = accepted + 1
-      seq.num_scheduled_tokens = keep
+      seq.num_cached_tokens += keep
+      seq.num_scheduled_tokens = 0
       commit_spans.append((start, start + keep))
       if accepted < len(extra):
-        del seq.token_ids[seq.num_cached_tokens + keep:]
-        replay_ids.append(seq.gdn_id)
+        del seq.tokens[seq.num_cached_tokens:]
+        self.block_manager.sync(seq)
+        replay_ids.append(seq.gdn)
         replay_spans.append((start, start + keep))
-    self.drafter.commit(seqs, hidden, selected, commit_spans, batch.kv_slots)
+      # Accepted drafts are already in seq.tokens; only the last is new.
+      seq.tokens.append(output[-1])
+      for j, token in enumerate(output):
+        if self.params.model.is_eos(token):
+          del seq.tokens[seq.num_tokens - len(output) + j + 1:]
+          seq.status = SequenceStatus.DONE
+          break
+    self.drafter.commit(
+      seqs, hidden, selected, commit_spans, batch.positions, batch.kv_slots,
+    )
     del logits, hidden, selected, draft_probs
     if replay_ids:
       indices = [gdn_index[gdn_id] for gdn_id in replay_ids]
@@ -142,31 +165,24 @@ class LLMEngine:
         replay_ids, tuple(s[:, indices] for s in snap),
       )
       self._replay_gdn(replay_ids, replay_spans, batch.gdn_trace)
-    return outputs
 
   @torch.inference_mode()
   def step(self):
     seqs, is_prefill = self.scheduler.schedule()
-    if self.drafter is not None:
-      self.drafter.prune({seq.seq_id for seq in self.scheduler.running})
-    if not seqs:
-      assert self.scheduler.is_finished()
-      return []
     if is_prefill:
-      outputs = self._prefill(seqs)
+      self._prefill(seqs)
     elif self.drafter is None:
-      outputs = self._decode(seqs)
+      self._decode(seqs)
     else:
-      outputs = self._spec(seqs)
-    self.scheduler.postprocess(seqs, outputs, is_prefill)
-    finished = [seq for seq in seqs if seq.status is SequenceStatus.FINISHED]
+      self._spec(seqs)
+    done = self.scheduler.upd_status(seqs)
     if self.drafter is not None:
-      for seq in finished:
-        self.drafter.drop(seq.seq_id)
-    return finished
+      for seq in done:
+        self.drafter.drop(seq.id)
+    return done
 
-  def generate(self, prompts, max_gen_tokens):
-    seqs = [self.add_request(ids, max_gen_tokens) for ids in prompts]
-    while any(seq.status is not SequenceStatus.FINISHED for seq in seqs):
+  def generate(self, batch_tokens, max_gen_tokens):
+    seqs = [self.gen_seq(tokens, max_gen_tokens) for tokens in batch_tokens]
+    while any(seq.status is not SequenceStatus.DONE for seq in seqs):
       self.step()
-    return [seq.gen_token_ids for seq in seqs]
+    return [seq.gen_tokens for seq in seqs]

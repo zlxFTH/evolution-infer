@@ -125,7 +125,7 @@ class DSparkDataset(Dataset):
     if ex is None:
       return None
     tokens, anchors, copy_segs = ex
-    selected = load_cached(path, mmap=False)
+    selected = None if path is None else load_cached(path, mmap=False)
     return {
       "tokens":    tokens,
       "anchors":   anchors,

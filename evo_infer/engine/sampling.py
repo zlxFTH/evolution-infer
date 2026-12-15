@@ -5,12 +5,6 @@ def _softmax_temp(logits, temperature):
   shifted = (x - x.amax(dim=-1, keepdim=True)) / temperature
   return shifted.softmax(dim=-1)
 
-def sample_token(logits, temperature):
-  if temperature == 0.0:
-    return int(logits.argmax(dim=-1).item())
-  probs = _softmax_temp(logits, temperature)
-  return int(torch.multinomial(probs, 1).item())
-
 def sample_tokens(logits, temperature):
   if temperature == 0.0:
     return logits.argmax(dim=-1), None

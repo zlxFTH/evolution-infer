@@ -11,7 +11,7 @@ class QwenModel(nn.Module):
     assert all(0 <= i < m.num_layers for i in m.selected_hidden_layers)
     self.params = params
     self.embed_tokens = nn.Embedding(m.vocab_size, m.hidden_size)
-    rope = RoPE(params) if m.num_full_layers else None
+    rope = RoPE(params)
     self.layers = nn.ModuleList(
       [DecoderBlock(i, params, rope) for i in range(m.num_layers)]
     )

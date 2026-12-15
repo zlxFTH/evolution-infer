@@ -169,12 +169,12 @@ class MixEnd(RLocator):
     return best_idx + 1, best_util
 
   def _scan_only(self, x, l, q, span_cap, p_copy, agree):
-    s, mx = self.params.spec, self.params.mix
-    src   = x[l : l + span_cap]
+    s, r, mx = self.params.spec, self.params.r_locator, self.params.mix
+    src      = x[l : l + span_cap]
     _, conv, recur = self.gdn.forward_seq(q, None, None)
     logits, log_surv, start = [], 0.0, 0
     while start < len(src):
-      end = min(start + mx.scan_chunk, len(src))
+      end = min(start + r.scan_chunk, len(src))
       feat, conv, recur = self.gdn.forward_seq(src[start : end], conv, recur)
       scores = self._score(feat, q)
       logits.append(scores)
@@ -199,14 +199,14 @@ class MixEnd(RLocator):
     return p_copy * cont.cumsum(0)[1 : num_extra + 1].exp()
 
   def _scan_with_prefix(self, x, l, q, span_cap, agree, v_surv):
-    s, mx = self.params.spec, self.params.mix
-    w     = v_surv.numel()
-    v_end = float(v_surv[-1].item())
-    src   = x[l : l + span_cap]
+    s, r, mx = self.params.spec, self.params.r_locator, self.params.mix
+    w        = v_surv.numel()
+    v_end    = float(v_surv[-1].item())
+    src      = x[l : l + span_cap]
     _, conv, recur = self.gdn.forward_seq(q, None, None)
     logits, tail_log, start = [], 0.0, 0
     while start < len(src):
-      end = min(start + mx.scan_chunk, len(src))
+      end = min(start + r.scan_chunk, len(src))
       feat, conv, recur = self.gdn.forward_seq(src[start : end], conv, recur)
       scores = self._score(feat, q)
       logits.append(scores)

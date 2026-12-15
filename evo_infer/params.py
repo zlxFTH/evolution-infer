@@ -37,7 +37,6 @@ class Spec:
   l_ckpt        : str | None      = None
   r_ckpt        : str | None      = None
   dspark_ckpt   : str | None      = None
-  mix_ckpt      : str | None      = None
   ngram_size    : int             = 4
   ngram_draft   : int             = 16
 
@@ -46,7 +45,6 @@ class Spec:
 
 @dataclass
 class CopyGen:
-  min_match        : int   = 5
   max_candidates   : int   = 8
   trigger_threshold: float = 0.5
 
@@ -77,7 +75,6 @@ class DSpark:
 @dataclass
 class Mix:
   top_r           : int   = 8
-  scan_chunk      : int   = 64
   early_stop_eps  : float = 1e-3
   branch_threshold: float = 0.8
 
@@ -143,9 +140,9 @@ class Model:
   def recur_shape(self):
     return (self.num_linear_v_heads, self.linear_head_dim, self.linear_head_dim)
 
-  def is_eos(self, tok):
+  def is_eos(self, token):
     eos = self.eos_token_id
-    return tok in eos if isinstance(eos, tuple) else tok == eos
+    return token in eos if isinstance(eos, tuple) else token == eos
 
 @dataclass
 class Params:

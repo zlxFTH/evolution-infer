@@ -4,7 +4,6 @@ import json
 import math
 from pathlib import Path
 import random
-import shutil
 import sys
 import time
 
@@ -27,7 +26,7 @@ from train.dspark.data import (
   prefix_positions, strided_anchors, training_example,
 )
 from train.dspark.forward import (
-  blocks_hidden, load_frozen_heads, prefix_hidden, score_blocks,
+  FrozenHeads, blocks_hidden, load_frozen_heads, prefix_hidden, score_blocks,
 )
 from train.dspark.loss import mean_losses, mode_a_loss, mode_b_loss
 from train.dspark.train import backward_dual_loss, fit_sts_temperatures
@@ -271,42 +270,6 @@ def eval_split(
     out["_sts"] = (torch.cat(sts_logits), torch.cat(sts_acc))
   return out
 
-def _iter_focus_slices(
-  base_focus, base_replay, extra_rows, replay_ratio,
-  extra_slice, model, extra_cache, rng,
-):
-  n_focus  = len(base_focus) + len(extra_rows)
-  n_replay = (
-    len(base_replay) if replay_ratio is None
-    else min(len(base_replay), round(n_focus * replay_ratio))
-  )
-  replay   = rng.sample(base_replay, n_replay) if n_replay else []
-  cached   = list(base_focus) + replay
-  rng.shuffle(cached)
-  if not extra_rows:
-    yield "mix", cached
-    return
-
-  assert extra_cache is not None and extra_slice > 0
-  extra = list(extra_rows)
-  rng.shuffle(extra)
-  num_slices = math.ceil(len(extra) / extra_slice)
-  try:
-    for si in range(num_slices):
-      ex_chunk = extra[si * extra_slice : (si + 1) * extra_slice]
-      c_lo     = si * len(cached) // num_slices
-      c_hi     = (si + 1) * len(cached) // num_slices
-      if extra_cache.exists():
-        shutil.rmtree(extra_cache)
-      extra_cache.mkdir(parents=True, exist_ok=True)
-      if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-      ex_items, _ = build_cache(ex_chunk, model, extra_cache, "slice")
-      yield f"x{si}", ex_items + cached[c_lo:c_hi]
-      shutil.rmtree(extra_cache, ignore_errors=True)
-  finally:
-    shutil.rmtree(extra_cache, ignore_errors=True)
-
 def _lr_factor(step, total_steps, warmup_steps):
   if warmup_steps > 0 and step < warmup_steps:
     return (step + 1) / warmup_steps
@@ -326,8 +289,6 @@ def main():
   )
   p.add_argument("--init", type=Path)
   p.add_argument("--extra-dataset", type=Path)
-  p.add_argument("--extra-cache", type=Path)
-  p.add_argument("--extra-slice", type=int, default=200)
   p.add_argument("--focus-domains", type=str)
   p.add_argument("--replay-ratio", type=float)
   p.add_argument("--warmup-ratio", type=float, default=0.0)
@@ -370,11 +331,21 @@ def main():
       extra_rows = extra_rows[:args.limit]
     for r in extra_rows:
       r.setdefault("_domain", r.get("domain", "chat_extra"))
-    assert args.extra_cache is not None, "--extra-cache required"
   focus_mode = bool(focus_domains or extra_rows)
 
   val_items, d_model = build_cache(val_rows, args.model, args.cache, "valid")
-  heads   = load_frozen_heads(args.model, device="cuda", dtype=torch.bfloat16)
+  if extra_rows:
+    extractor = HiddenExtractor(args.model)
+    heads     = FrozenHeads(
+      extractor.backbone.model.embed_tokens,
+      extractor.backbone.model.norm,
+      extractor.backbone.lm_head,
+    )
+  else:
+    extractor = None
+    heads     = load_frozen_heads(
+      args.model, device="cuda", dtype=torch.bfloat16,
+    )
   params     = Params(model=Model(hidden_size=d_model))
   drafter    = MixDraft(params).cuda()
   num_params = sum(x.numel() for x in drafter.parameters())
@@ -440,7 +411,6 @@ def main():
       "init":          str(args.init) if args.init else None,
       "extra_dataset": str(args.extra_dataset) if args.extra_dataset else None,
       "extra_rows":    len(extra_rows),
-      "extra_slice":   args.extra_slice if extra_rows else None,
       "focus_domains": focus_domains or None,
       "replay_ratio":  args.replay_ratio,
     },
@@ -533,26 +503,32 @@ def main():
       offset = ep_rng.randrange(args.stride)
 
     if focus_mode:
-      rng = random.Random(SEED + epoch)
-      buf = []
-      slices = _iter_focus_slices(
-        base_focus, base_replay, extra_rows, args.replay_ratio,
-        args.extra_slice, args.model, args.extra_cache, ep_rng,
+      n_focus  = len(base_focus) + len(extra_rows)
+      n_replay = (
+        len(base_replay) if args.replay_ratio is None
+        else min(len(base_replay), round(n_focus * args.replay_ratio))
       )
-      for tag, slice_items in slices:
-        drafter.train()
-        ds     = DSparkDataset(slice_items, d.normal_size)
-        loader = DataLoader(
-          ds, batch_size=None, shuffle=True, num_workers=args.workers,
-          prefetch_factor=2 if args.workers else None,
-        )
-        for item in loader:
-          buf.append(item)
-          if len(buf) == args.grad_accum:
-            flush(buf, epoch, tag, offset, rng)
-            buf.clear()
+      replay   = ep_rng.sample(base_replay, n_replay) if n_replay else []
+      ep_items = list(base_focus) + replay + [(r, None) for r in extra_rows]
+      drafter.train()
+      rng    = random.Random(SEED + epoch)
+      ds     = DSparkDataset(ep_items, d.normal_size)
+      loader = DataLoader(
+        ds, batch_size=None, shuffle=True, num_workers=args.workers,
+        prefetch_factor=2 if args.workers else None,
+      )
+      buf = []
+      for item in loader:
+        if item is not None and item["selected"] is None:
+          item["selected"] = tuple(
+            h.cpu() for h in extractor(item["tokens"][:-1])
+          )
+        buf.append(item)
+        if len(buf) == args.grad_accum:
+          flush(buf, epoch, "mix", offset, rng)
+          buf.clear()
       if buf:
-        flush(buf, epoch, "end", offset, rng)
+        flush(buf, epoch, "mix", offset, rng)
     else:
       order = (0, 1) if epoch % 2 == 0 else (1, 0)
       for shard_id in order:
@@ -576,6 +552,8 @@ def main():
         if buf:
           flush(buf, epoch, f"s{shard_id}", offset, rng)
 
+    if extractor is not None:
+      torch.cuda.empty_cache()
     val_res  = eval_split(
       _to_bf16_eval(drafter), heads, val_items, args.stride,
       args.chunk_anchors, args.chunk_prefix_tokens,
@@ -608,6 +586,9 @@ def main():
       )
       break
 
+  if extractor is not None:
+    del extractor
+    torch.cuda.empty_cache()
   assert best_ep > 0, "no checkpoint saved"
   drafter.load_state_dict(
     torch.load(args.output, map_location="cpu", weights_only=True),

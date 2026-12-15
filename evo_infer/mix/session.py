@@ -62,7 +62,7 @@ def _try_copy_known_prefix(
     w         = min(ds.mix_size, max_extra)
     if w >= 1:
       pref = torch.tensor(
-        seq.token_ids[l_star : l_star + 1 + w], dtype=torch.long, device=dev,
+        seq.tokens[l_star : l_star + 1 + w], dtype=torch.long, device=dev,
       )
       v_probs = mix.draft.verify_prefix(
         d_cache, btable, sess.t, pref, embed_tokens, lm_head,
@@ -72,10 +72,10 @@ def _try_copy_known_prefix(
   else:
     win = min(ds.mix_size, max_len)
     branches = [
-      seq.token_ids[pos + 1 : min(sess.t, pos + 1 + win)] for pos, _ in top
+      seq.tokens[pos + 1 : min(sess.t, pos + 1 + win)] for pos, _ in top
     ]
     b_scores, b_probs = mix.draft.evaluate_branches(
-      d_cache, btable, sess.t, seq.token_ids[-1], branches,
+      d_cache, btable, sess.t, seq.tokens[-1], branches,
       embed_tokens, lm_head,
     )
     fine_logits = torch.tensor(
@@ -86,7 +86,7 @@ def _try_copy_known_prefix(
     l_star    = top[best_i][0]
     max_extra = min(sess.t - l_star - 1, max_len)
     agree     = _build_agree(
-      seq.token_ids, top, probs, best_i, max_extra, dev,
+      seq.tokens, top, probs, best_i, max_extra, dev,
     )
     v_probs = b_probs[best_i]
     want_w  = min(ds.mix_size, max_extra)
@@ -100,7 +100,7 @@ def _try_copy_known_prefix(
     )
     if want_w > have_w and alive and branch_ok:
       pref = torch.tensor(
-        seq.token_ids[l_star : l_star + 1 + want_w],
+        seq.tokens[l_star : l_star + 1 + want_w],
         dtype=torch.long, device=dev,
       )
       v_probs = mix.draft.verify_prefix(
@@ -111,7 +111,7 @@ def _try_copy_known_prefix(
     l_star, p_copy, agree, v_probs, max_len,
   )
   if copy_d >= s.min_copy - 1 and copy_util > 1.0:
-    return list(seq.token_ids[l_star + 1 : l_star + 1 + copy_d])
+    return list(seq.tokens[l_star + 1 : l_star + 1 + copy_d])
   return None
 
 def propose_mix(
@@ -125,11 +125,11 @@ def propose_mix(
   eligible, l_sessions, next_ids = [], [], []
   for seq in seqs:
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
-    sess    = sessions[seq.seq_id]
+    sess    = sessions[seq.id]
     if max_len > 0 and max_len + 1 >= s.min_copy and sess.t >= s.min_copy:
-      eligible.append(seq.seq_id)
+      eligible.append(seq.id)
       l_sessions.append(sess.l_sess)
-      next_ids.append(seq.token_ids[-1])
+      next_ids.append(seq.tokens[-1])
   tops = dict(zip(
     eligible, mix.start.locate_batch(l_sessions, next_ids, mx.top_r),
   ))
@@ -138,8 +138,8 @@ def propose_mix(
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
     if max_len <= 0:
       continue
-    sess = sessions[seq.seq_id]
-    top  = tops.get(seq.seq_id, []) if max_len + 1 >= s.min_copy else []
+    sess = sessions[seq.id]
+    top  = tops.get(seq.id, []) if max_len + 1 >= s.min_copy else []
     if top:
       copy_draft = _try_copy_known_prefix(
         mix, embed_tokens, lm_head, seq, sess, top, max_len,
@@ -147,16 +147,16 @@ def propose_mix(
       if copy_draft:
         extra, budget = reserve(seq, copy_draft, budget, block_manager)
         if extra:
-          extras[seq.seq_id] = extra
+          extras[seq.id] = extra
         continue
     need_draft.append(seq)
 
   if not need_draft or budget <= 0:
     return extras, draft_probs, budget
-  d_cache  = sessions[need_draft[0].seq_id].d_cache
+  d_cache  = sessions[need_draft[0].id].d_cache
   btables  = [seq.block_table for seq in need_draft]
-  ctx_lens = [sessions[seq.seq_id].t for seq in need_draft]
-  last_ids = [seq.token_ids[-1] for seq in need_draft]
+  ctx_lens = [sessions[seq.id].t for seq in need_draft]
+  last_ids = [seq.tokens[-1] for seq in need_draft]
   drafts, conf_probs, probs = mix.draft.draft(
     d_cache, btables, ctx_lens, last_ids, embed_tokens, lm_head, temperature,
   )
@@ -170,7 +170,7 @@ def propose_mix(
       break
     extra, budget = reserve(seq, list(draft[: length]), budget, block_manager)
     if extra:
-      extras[seq.seq_id] = extra
+      extras[seq.id] = extra
       if probs is not None:
-        draft_probs[seq.seq_id] = probs[row, : len(extra)]
+        draft_probs[seq.id] = probs[row, : len(extra)]
   return extras, draft_probs, budget

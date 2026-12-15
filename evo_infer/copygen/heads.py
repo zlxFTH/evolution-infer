@@ -37,10 +37,9 @@ class CopyGenHeads(nn.Module):
     return self.trigger_head(feat), self.log_length(feat)
 
   def loss(self, hidden, match_len, copy_len):
-    cfg      = self.params.copygen
     min_copy = self.params.spec.min_copy
     feat     = self.features(hidden, match_len)
-    copy     = (match_len >= cfg.min_match) & (copy_len >= min_copy)
+    copy     = (match_len >= min_copy) & (copy_len >= min_copy)
     logits   = self.trigger_head(feat).float()
     trig     = (
       F.cross_entropy(logits, copy.long()) if len(match_len) else logits.sum()

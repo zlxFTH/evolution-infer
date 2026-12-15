@@ -13,10 +13,13 @@ class LLM:
     self.engine = LLMEngine(model, params)
 
   def generate(self, prompts):
-    ids = [self.tokenizer.encode(p, add_special_tokens=False) for p in prompts]
+    batch_tokens = [
+      self.tokenizer.encode(p, add_special_tokens=False) for p in prompts
+    ]
     outputs = self.engine.generate(
-      ids, self.engine.params.runtime.max_gen_tokens,
+      batch_tokens, self.engine.params.runtime.max_gen_tokens,
     )
     return [
-      self.tokenizer.decode(out, skip_special_tokens=True) for out in outputs
+      self.tokenizer.decode(tokens, skip_special_tokens=True)
+      for tokens in outputs
     ]
