@@ -10,8 +10,8 @@ if str(ROOT) not in sys.path:
 
 import torch
 
-from evo_infer.cache.batch import Batch
 from evo_infer.cache.cache import PagedCache
+from evo_infer.engine.context import ForwardContext
 from evo_infer.engine.sequence import Sequence
 from evo_infer.model.qwen import load_qwen
 from evo_infer.params import Params, Runtime, Scheduler
@@ -35,7 +35,7 @@ def _build_batch(q_lens, ctx_len, pages_per_seq, params):
     seq.num_cached_tokens    = ctx_len
     seq.num_scheduled_tokens = q_len
     seqs.append(seq)
-  return Batch.build(seqs, params, is_prefill=False, need_selected=True)
+  return ForwardContext.build(seqs, params, is_prefill=False, need_hidden=True)
 
 @torch.inference_mode()
 def _measure_ms(model, cache, batch, warmup, iters):

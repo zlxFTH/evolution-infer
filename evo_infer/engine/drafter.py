@@ -5,7 +5,6 @@ from .. import dspark
 from ..l_locator import LLocator, LSession, commit_l_batch
 from ..mix import Mix, MixSession, propose_mix
 from ..ngram import NGram
-from ..params import SPEC_MODES
 from ..r_locator import RLocator, RSession, commit_r_batch
 
 def _reserve(seq, extra, budget, block_manager):
@@ -70,7 +69,7 @@ def _locator_session_bytes(params):
   return 3 * capacity * params.spec.locator_dim * params.runtime.dtype.itemsize
 
 class Drafter:
-  need_selected = False
+  need_hidden   = False
   block_bytes   = 0
   session_bytes = 0
 
@@ -127,7 +126,7 @@ class CopyGenDrafter(_SessionDrafter):
     return extras, {}, budget
 
 class CopyLocatorDrafter(_SessionDrafter):
-  need_selected = True
+  need_hidden = True
 
   def __init__(self, l_locator, r_locator):
     super().__init__()
@@ -218,7 +217,7 @@ class NGramDrafter(_SessionDrafter):
     return extras, {}, budget
 
 class DSparkDrafter(Drafter):
-  need_selected = True
+  need_hidden = True
 
   def __init__(self, model, embed_tokens, lm_head):
     self.model          = model
@@ -262,7 +261,7 @@ class DSparkDrafter(Drafter):
     return extras, draft_probs, budget
 
 class MixDrafter(_SessionDrafter):
-  need_selected = True
+  need_hidden = True
 
   def __init__(self, model, embed_tokens, lm_head):
     super().__init__()
@@ -313,7 +312,7 @@ class ChainDrafter(Drafter):
   def __init__(self, first, second):
     self.first         = first
     self.second        = second
-    self.need_selected = first.need_selected or second.need_selected
+    self.need_hidden   = first.need_hidden or second.need_hidden
     self.block_bytes   = first.block_bytes + second.block_bytes
     self.session_bytes = first.session_bytes + second.session_bytes
 
@@ -322,7 +321,7 @@ class ChainDrafter(Drafter):
     self.second.init_cache(num_blocks)
 
   def commit(self, seqs, hidden, selected, spans, positions, kv_slots):
-    if self.first.need_selected and self.second.need_selected and seqs:
+    if self.first.need_hidden and self.second.need_hidden and seqs:
       orig = spans
       selected, spans, _ = _pack_selected(selected, orig)
       positions = _pack_1d(positions, orig)

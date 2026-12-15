@@ -42,28 +42,28 @@ class LinearAttention(nn.Module):
       self._conv_w = w.squeeze(1).t().contiguous()
     return self._conv_w
 
-  def forward(self, x, cache, batch):
+  def forward(self, x, cache, ctx):
     m = self.params.model
 
     qkv = self.in_proj_qkv(x)
     z = self.in_proj_z(x)
     a = self.in_proj_a(x)
     b = self.in_proj_b(x)
-    if batch.gdn_trace is not None:
-      batch.gdn_trace[self.layer_id] = (qkv, a, b)
+    if ctx.gdn_trace is not None:
+      ctx.gdn_trace[self.layer_id] = (qkv, a, b)
 
     qkv = conv(
-      qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch.gdn,
+      qkv, self._conv_weight(), cache.conv_state[self.layer_id], ctx.gdn,
     )
 
     fn = (
       fused_gdn_decode
-      if can_use_fused_gdn_decode(qkv, m.linear_head_dim, batch.gdn)
+      if can_use_fused_gdn_decode(qkv, m.linear_head_dim, ctx.gdn)
       else fused_chunk_gdn
     )
     out = fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
-      cache.recur_state[self.layer_id], batch.gdn,
+      cache.recur_state[self.layer_id], ctx.gdn,
       m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps,
     )
     return self.out_proj(out)

@@ -30,10 +30,10 @@ class Attention(nn.Module):
     self.k_norm = RMSNorm(m.head_dim, m.rms_norm_eps)
     self.rope   = rope
 
-  def forward(self, x, cache, batch):
+  def forward(self, x, cache, ctx):
     m         = self.params.model
     seq_len   = x.shape[0]
-    positions = batch.positions
+    positions = ctx.positions
 
     q_gate = self.q_proj(x).view(seq_len, m.num_heads, m.head_dim * 2)
     k = self.k_proj(x).view(seq_len, m.num_kv_heads, m.head_dim)
@@ -53,6 +53,6 @@ class Attention(nn.Module):
 
     out = paged_attention(
       q, k, v, cache.k_cache[self.layer_id], cache.v_cache[self.layer_id],
-      batch,
+      ctx,
     )
     return self.o_proj(mul_sigmoid(out.reshape(seq_len, -1), gate))

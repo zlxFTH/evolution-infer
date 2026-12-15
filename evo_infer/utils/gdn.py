@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..cache.batch import GDNBatch
+from ..engine.context import GDNContext
 from ..ops.activation import silu_and_mul
 from ..ops.gdn import (
   QK_L2_EPS, can_use_fused_gdn_decode, conv, fused_chunk_gdn, fused_gdn_decode,
@@ -25,7 +25,7 @@ def _weight_key(tensors):
 
 @lru_cache(maxsize=64)
 def _single_gdn(length, device):
-  return GDNBatch.build([length], [0], device)
+  return GDNContext.build([length], [0], device)
 
 class GDN(nn.Module):
   def __init__(self, d, num_heads):

@@ -17,13 +17,13 @@ class QwenModel(nn.Module):
     )
     self.norm = RMSNorm(m.hidden_size, m.rms_norm_eps)
 
-  def forward(self, batch, cache):
+  def forward(self, ctx, cache):
     m      = self.params.model
-    x      = self.embed_tokens(batch.input_ids)
-    layers = m.selected_hidden_layers if batch.need_selected else ()
+    x      = self.embed_tokens(ctx.tokens)
+    layers = m.selected_hidden_layers if ctx.need_hidden else ()
     selected = {}
     for i, layer in enumerate(self.layers):
-      x = layer(x, cache, batch)
+      x = layer(x, cache, ctx)
       if i in layers:
         selected[i] = x
     x = self.norm(x)

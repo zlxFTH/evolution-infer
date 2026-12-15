@@ -93,15 +93,15 @@ def plan_attention(
     )
   return "paged", w
 
-def _flashinfer_attention(q, k, v, k_cache, v_cache, batch):
-  kind, wrapper = batch.attn_plan
+def _flashinfer_attention(q, k, v, k_cache, v_cache, ctx):
+  kind, wrapper = ctx.attn_plan
   if kind == "ragged":
     return wrapper.run(q, k, v)
   return wrapper.run(q, (k_cache, v_cache))
 
-def paged_attention(q, k, v, k_cache, v_cache, batch):
-  store_kvcache(k, v, k_cache, v_cache, batch.kv_slots)
-  return _flashinfer_attention(q, k, v, k_cache, v_cache, batch)
+def paged_attention(q, k, v, k_cache, v_cache, ctx):
+  store_kvcache(k, v, k_cache, v_cache, ctx.kv_slots)
+  return _flashinfer_attention(q, k, v, k_cache, v_cache, ctx)
 
 def _local_block_attn(q, k_blk, v_blk, q_offsets, intra_mask):
   total, h_q, d = q.shape

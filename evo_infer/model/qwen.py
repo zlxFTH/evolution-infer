@@ -22,10 +22,10 @@ class Qwen(nn.Module):
 
     self.eval()
 
-  def forward(self, batch, cache, last_only):
-    hidden, selected = self.model(batch, cache)
-    if last_only and batch.gdn.max_len > 1:
-      last_hidden = hidden[batch.gdn.offsets[1:].long() - 1]
+  def forward(self, ctx, cache, last_only):
+    hidden, selected = self.model(ctx, cache)
+    if last_only and ctx.gdn.max_len > 1:
+      last_hidden = hidden[ctx.gdn.offsets[1:].long() - 1]
       logits = self.lm_head(last_hidden)
     else:
       logits = self.lm_head(hidden)

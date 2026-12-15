@@ -19,11 +19,7 @@ def verify_greedy(picks, draft_tokens):
 
 def verify_draft(target_logits, draft_tokens, draft_probs, temperature):
   length = len(draft_tokens)
-  if temperature == 0.0:
-    picks = target_logits[:length + 1].argmax(dim=-1).tolist()
-    return verify_greedy(picks, draft_tokens)
-
-  p_all = _softmax_temp(target_logits[:length + 1], temperature)
+  p_all  = _softmax_temp(target_logits[:length + 1], temperature)
   if length == 0:
     return [int(torch.multinomial(p_all[0], 1).item())], 0
 

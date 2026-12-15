@@ -35,8 +35,8 @@ def load_backbone(path, device):
   return load_qwen(path, params).requires_grad_(False)
 
 def prefill_hidden(backbone, tokens):
-  from evo_infer.cache.batch import Batch
   from evo_infer.cache.cache import PagedCache
+  from evo_infer.engine.context import ForwardContext
   from evo_infer.engine.sequence import Sequence
 
   params                   = backbone.params
@@ -46,7 +46,7 @@ def prefill_hidden(backbone, tokens):
   seq.gdn                  = 0
   seq.block_table          = list(range(pages))
   seq.num_scheduled_tokens = seq.num_tokens
-  batch = Batch.build([seq], params, is_prefill=True, need_selected=True)
+  ctx   = ForwardContext.build([seq], params, is_prefill=True, need_hidden=True)
   cache = getattr(backbone, "_cache", None)
 
   if cache is None or cache.num_blocks < pages:
@@ -54,7 +54,7 @@ def prefill_hidden(backbone, tokens):
     backbone._cache = cache
 
   cache.reset_gdn(0)
-  return backbone.model(batch, cache)
+  return backbone.model(ctx, cache)
 
 def save_checkpoint(model, path):
   path.parent.mkdir(parents=True, exist_ok=True)
