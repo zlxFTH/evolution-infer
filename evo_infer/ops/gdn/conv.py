@@ -1,4 +1,3 @@
-from itertools import pairwise
 from pathlib import Path
 
 import torch
@@ -10,11 +9,10 @@ def _ext():
   src = Path(__file__).resolve().parents[3] / "csrc" / "conv.cu"
   return load_cuda("evo_infer_conv", src)
 
-def _cpu_conv(qkv, weight, states, batch):
+def _cpu_conv(qkv, weight, states, gdn):
   out = torch.empty_like(qkv)
   w0, w1, w2, w3 = (w.float() for w in weight)
-  for i, (start, end) in enumerate(pairwise(batch.q_offsets)):
-    slot = batch.gdn_ids[i]
+  for slot, (start, end) in zip(gdn.ids.tolist(), gdn.spans):
     if slot < 0 or start >= end:
       continue
     state = states[slot]
@@ -30,9 +28,9 @@ def _cpu_conv(qkv, weight, states, batch):
     state[0], state[1], state[2] = r0, r1, r2
   return out
 
-def conv(qkv, weight, states, batch):
+def conv(qkv, weight, states, gdn):
   if qkv.is_cuda:
     return _ext().conv(
-      qkv, weight, states, batch.q_offsets_t, batch.gdn_ids_t, batch.max_q_len,
+      qkv, weight, states, gdn.offsets, gdn.ids, gdn.max_len,
     )
-  return _cpu_conv(qkv, weight, states, batch)
+  return _cpu_conv(qkv, weight, states, gdn)

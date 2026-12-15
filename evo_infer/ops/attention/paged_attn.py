@@ -5,7 +5,6 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from torch.nn.attention.bias import causal_lower_right
 
 from ..cuda_ext import load_cuda
 from .kv_store import store_kvcache
@@ -48,9 +47,9 @@ def _wrapper(device, kind):
     _WRAPPERS[key] = w
   return _WRAPPERS[key]
 
-def _paged_meta(ctx, block_size, device):
+def _paged_meta(block_tables, kv_lens, block_size, device):
   indptr, indices, last_len = [0], [], []
-  for table, kv_len in zip(ctx.block_tables, ctx.kv_lens):
+  for table, kv_len in zip(block_tables, kv_lens):
     pages = (kv_len + block_size - 1) // block_size
     indices.extend(table[:pages])
     indptr.append(len(indices))
@@ -61,27 +60,26 @@ def _paged_meta(ctx, block_size, device):
     torch.tensor(last_len, dtype=torch.int32, device=device),
   )
 
-def _use_flashinfer(device, dtype):
-  return device.type == "cuda" and dtype in (torch.bfloat16, torch.float16)
-
-def plan_attention(batch, params):
-  device     = batch.q_offsets_t.device
-  dtype      = params.runtime.dtype
-  if not _use_flashinfer(device, dtype):
-    return None
-  block_size = params.cache.block_size
-  m          = params.model
+def plan_attention(
+  q_offsets_t, kv_lens, block_tables, max_q_len, is_ragged, params,
+):
+  device       = q_offsets_t.device
+  dtype        = params.runtime.dtype
+  block_size   = params.cache.block_size
+  m            = params.model
   h_q, h_kv, d = m.num_heads, m.num_kv_heads, m.head_dim
-  if batch.is_prefill and batch.q_lens == batch.kv_lens:
+  if is_ragged:
     w = _wrapper(device, "ragged")
     w.plan(
-      batch.q_offsets_t, batch.q_offsets_t, h_q, h_kv, d,
+      q_offsets_t, q_offsets_t, h_q, h_kv, d,
       causal=True, q_data_type=dtype, kv_data_type=dtype,
     )
     return "ragged", w
 
-  indptr, indices, last_len = _paged_meta(batch, block_size, device)
-  if batch.max_q_len == 1:
+  indptr, indices, last_len = _paged_meta(
+    block_tables, kv_lens, block_size, device,
+  )
+  if max_q_len == 1:
     w = _wrapper(device, "decode")
     w.plan(
       indptr, indices, last_len, h_q, h_kv, d, block_size,
@@ -90,7 +88,7 @@ def plan_attention(batch, params):
   else:
     w = _wrapper(device, "paged")
     w.plan(
-      batch.q_offsets_t, indptr, indices, last_len, h_q, h_kv, d, block_size,
+      q_offsets_t, indptr, indices, last_len, h_q, h_kv, d, block_size,
       causal=True, q_data_type=dtype, kv_data_type=dtype,
     )
   return "paged", w
@@ -101,32 +99,9 @@ def _flashinfer_attention(q, k, v, k_cache, v_cache, batch):
     return wrapper.run(q, k, v)
   return wrapper.run(q, (k_cache, v_cache))
 
-def _cpu_paged_attention(q, k_cache, v_cache, batch):
-  out = torch.empty_like(q)
-  block_size = k_cache.shape[1]
-  for i, (start, end) in enumerate(pairwise(batch.q_offsets)):
-    q_len, kv_len = end - start, batch.kv_lens[i]
-    pages = (kv_len + block_size - 1) // block_size
-    ids = torch.tensor(
-      batch.block_tables[i][:pages], dtype=torch.long, device=k_cache.device,
-    )
-    k_i = k_cache.index_select(0, ids).flatten(0, 1)[:kv_len]
-    v_i = v_cache.index_select(0, ids).flatten(0, 1)[:kv_len]
-    mask = causal_lower_right(q_len, kv_len) if q_len > 1 else None
-    qi, ki, vi = (
-      t.transpose(0, 1).unsqueeze(0) for t in (q[start:end], k_i, v_i)
-    )
-    o = F.scaled_dot_product_attention(
-      qi, ki, vi, attn_mask=mask, enable_gqa=True,
-    )
-    out[start:end] = o.squeeze(0).transpose(0, 1)
-  return out
-
 def paged_attention(q, k, v, k_cache, v_cache, batch):
   store_kvcache(k, v, k_cache, v_cache, batch.kv_slots)
-  if batch.attn_plan is not None:
-    return _flashinfer_attention(q, k, v, k_cache, v_cache, batch)
-  return _cpu_paged_attention(q, k_cache, v_cache, batch)
+  return _flashinfer_attention(q, k, v, k_cache, v_cache, batch)
 
 def _local_block_attn(q, k_blk, v_blk, q_offsets, intra_mask):
   total, h_q, d = q.shape
@@ -229,7 +204,9 @@ def paged_cross_attention(
       h_q, d         = q.size(1), q.size(2)
       block_size     = k_cache.size(1)
       h_kv           = k_cache.size(2)
-      indptr, idx, last = _paged_meta(paged_ctx, block_size, q.device)
+      indptr, idx, last = _paged_meta(
+        paged_ctx.block_tables, paged_ctx.kv_lens, block_size, q.device,
+      )
       w = _wrapper(q.device, "paged_nocausal")
       w.plan(
         paged_ctx.q_offsets_t, indptr, idx, last, h_q, h_kv, d, block_size,

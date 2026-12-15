@@ -15,8 +15,7 @@ class HiddenExtractor:
 
   @torch.inference_mode()
   def __call__(self, ids):
-    tokens = torch.as_tensor(ids, dtype=torch.long, device="cuda")
-    _, selected = prefill_hidden(self.backbone, tokens)
+    _, selected = prefill_hidden(self.backbone, ids)
     return selected
 
 def load_cached(source, mmap):

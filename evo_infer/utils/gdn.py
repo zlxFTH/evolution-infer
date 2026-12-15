@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from ..cache.batch import Batch
+from ..cache.batch import GDNBatch
 from ..ops.activation import silu_and_mul
 from ..ops.gdn import (
   QK_L2_EPS, can_use_fused_gdn_decode, conv, fused_chunk_gdn, fused_gdn_decode,
@@ -24,8 +24,8 @@ def _weight_key(tensors):
   )
 
 @lru_cache(maxsize=64)
-def _single_batch(length, device):
-  return Batch.gdn_only([length], [0], device)
+def _single_gdn(length, device):
+  return GDNBatch.build([length], [0], device)
 
 class GDN(nn.Module):
   def __init__(self, d, num_heads):
@@ -82,7 +82,7 @@ class GDN(nn.Module):
   def _fused_gdn(self, qkv, z, a, b, conv_state, recur_state):
     s, d  = z.shape
     h, hd = self.num_heads, self.head_dim
-    batch = _single_batch(s, z.device)
+    gdn   = _single_gdn(s, z.device)
 
     if conv_state is None:
       conv_state = qkv.new_zeros((1, CONV_WIDTH, 3 * d))
@@ -91,14 +91,14 @@ class GDN(nn.Module):
       if recur_state is None else recur_state.unsqueeze(0)
     )
 
-    qkv = conv(qkv, self._packed_conv_w(), conv_state, batch)
+    qkv = conv(qkv, self._packed_conv_w(), conv_state, gdn)
     fn = (
       fused_gdn_decode
-      if can_use_fused_gdn_decode(qkv, hd, batch) else fused_chunk_gdn
+      if can_use_fused_gdn_decode(qkv, hd, gdn) else fused_chunk_gdn
     )
     out = fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm_gated.weight,
-      recur, batch, h, h, self.norm_gated.eps,
+      recur, gdn, h, h, self.norm_gated.eps,
     )
     return out, conv_state, recur[0]
 

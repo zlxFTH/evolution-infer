@@ -112,10 +112,9 @@ def build_copygen_cache(rows, model, cache_dir, subdir, clean_dirs=()):
     ):
       pending = []
       for i, (path, row) in enumerate(missing.items(), start=1):
-        ids    = token_ids(row)[:-1]
-        tokens = torch.as_tensor(ids, dtype=torch.long, device="cuda")
+        ids = token_ids(row)[:-1]
         with torch.inference_mode():
-          final_h, _ = prefill_hidden(backbone, tokens)
+          final_h, _ = prefill_hidden(backbone, ids)
         cpu_h = final_h.cpu()
         tmp   = Path(staging) / path.name
         pending.append(pool.submit(_save_tensor, cpu_h, tmp, path))

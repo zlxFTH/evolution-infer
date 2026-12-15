@@ -1,6 +1,6 @@
 import torch
 
-from ..cache.batch import Batch
+from ..cache.batch import Batch, GDNBatch
 from ..cache.block_manager import BlockManager, auto_num_blocks, calc_gdn_bytes
 from ..cache.cache import PagedCache
 from .drafter import build_drafter
@@ -18,7 +18,6 @@ class LLMEngine:
       block_bytes        = 0
       reserve_bytes      = 0
     else:
-      # All drafters share one GDN rollback snapshot.
       self.need_selected = self.drafter.need_selected
       block_bytes        = self.drafter.block_bytes
       reserve_bytes      = calc_gdn_bytes(params) + self.drafter.session_bytes
@@ -57,7 +56,7 @@ class LLMEngine:
       for seq in seqs:
         if seq.num_cached_tokens == 0:
           self.cache.reset_gdn(seq.gdn)
-    return Batch.from_seqs(seqs, self.params, is_prefill, self.need_selected)
+    return Batch.build(seqs, self.params, is_prefill, self.need_selected)
 
   def _forward(self, batch):
     last_only = batch.is_prefill or self.drafter is None
@@ -66,24 +65,24 @@ class LLMEngine:
   def _replay_gdn(self, gdn_ids, spans, gdn_trace):
     dev    = self.params.runtime.device
     q_lens = [end - start for start, end in spans]
-    batch  = Batch.gdn_only(q_lens, gdn_ids, dev)
+    gdn    = GDNBatch.build(q_lens, gdn_ids, dev)
     m      = self.params.model
-    total  = batch.q_offsets[-1]
     z      = torch.zeros(
-      (total, m.v_dim), dtype=self.params.runtime.dtype, device=dev,
+      (sum(q_lens), m.v_dim), dtype=self.params.runtime.dtype, device=dev,
     )
+
     for layer_id, layer in enumerate(self.model.model.layers):
       if layer.is_full:
         continue
       raw_qkv, raw_a, raw_b = gdn_trace[layer_id]
       if len(spans) == 1:
         s, e = spans[0]
-        qkv, a, b = raw_qkv[s : e], raw_a[s : e], raw_b[s : e]
+        qkv, a, b = raw_qkv[s:e], raw_a[s:e], raw_b[s:e]
       else:
-        qkv = torch.cat([raw_qkv[s : e] for s, e in spans], dim=0)
-        a   = torch.cat([raw_a[s : e] for s, e in spans], dim=0)
-        b   = torch.cat([raw_b[s : e] for s, e in spans], dim=0)
-      layer.linear_attn.replay_gdn(qkv, z, a, b, self.cache, batch)
+        qkv = torch.cat([raw_qkv[s:e] for s, e in spans], dim=0)
+        a   = torch.cat([raw_a[s:e] for s, e in spans], dim=0)
+        b   = torch.cat([raw_b[s:e] for s, e in spans], dim=0)
+      layer.linear_attn.replay_gdn(qkv, z, a, b, self.cache, gdn)
 
   def _sample_and_append(self, seqs, logits):
     if not seqs:
@@ -94,24 +93,65 @@ class LLMEngine:
       if self.params.model.is_eos(token):
         seq.status = SequenceStatus.DONE
 
+  def _trim_eos(self, seq, output):
+    for i, token in enumerate(output):
+      if self.params.model.is_eos(token):
+        del seq.tokens[seq.num_tokens - len(output) + i + 1:]
+        seq.status = SequenceStatus.DONE
+        return
+
+  def _verify(self, seqs, batch, logits, extras, draft_probs):
+    temp  = self.params.runtime.temperature
+    picks = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
+    commit_spans, replay_ids, replay_spans = [], [], []
+
+    for seq, (start, end) in zip(seqs, batch.gdn.spans):
+      extra = extras.get(seq.id, ())
+      if picks is not None:
+        output, accepted = verify_greedy(picks[start:end], extra)
+      else:
+        output, accepted = verify_draft(
+          logits[start:end], extra, draft_probs.get(seq.id), temp,
+        )
+
+      keep = accepted + 1
+      seq.num_cached_tokens += keep
+      seq.num_scheduled_tokens = 0
+      commit_spans.append((start, start + keep))
+
+      if accepted < len(extra):
+        del seq.tokens[seq.num_cached_tokens:]
+        self.block_manager.sync(seq)
+        replay_ids.append(seq.gdn)
+        replay_spans.append((start, start + keep))
+
+      # Accepted drafts are already in seq.tokens; only the last is new.
+      seq.tokens.append(output[-1])
+      self._trim_eos(seq, output)
+    return commit_spans, replay_ids, replay_spans
+
   def _prefill(self, seqs):
     batch = self._pack(seqs, is_prefill=True)
     logits, hidden, selected = self._forward(batch)
+
     if self.drafter is not None:
-      spans = list(zip(batch.q_offsets, batch.q_offsets[1:]))
       self.drafter.commit(
-        seqs, hidden, selected, spans, batch.positions, batch.kv_slots,
+        seqs, hidden, selected, batch.gdn.spans, batch.positions,
+        batch.kv_slots,
       )
+
     for seq in seqs:
       seq.num_cached_tokens += seq.num_scheduled_tokens
       seq.num_scheduled_tokens = 0
-    # Only the last sequence can finish partway through its prompt.
-    ready = seqs[:-1] if batch.kv_lens[-1] < seqs[-1].num_tokens else seqs
+
+    partial = seqs[-1].num_cached_tokens < seqs[-1].num_tokens
+    ready   = seqs[:-1] if partial else seqs
     self._sample_and_append(ready, logits[:len(ready)])
 
   def _decode(self, seqs):
     batch = self._pack(seqs, is_prefill=False)
     logits, _, _ = self._forward(batch)
+
     for seq in seqs:
       seq.num_cached_tokens += 1
       seq.num_scheduled_tokens = 0
@@ -123,42 +163,22 @@ class LLMEngine:
     extras, draft_probs, _ = self.drafter.propose(
       seqs, budget, self.block_manager, temp,
     )
+
     gdn_ids   = [seq.gdn for seq in seqs if seq.num_scheduled_tokens > 1]
     snap      = self.cache.snapshot_gdn(gdn_ids) if gdn_ids else None
     gdn_index = {gdn_id: i for i, gdn_id in enumerate(gdn_ids)}
+
     batch = self._pack(seqs, is_prefill=False)
     logits, hidden, selected = self._forward(batch)
-    picks = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
-    replay_ids, replay_spans, commit_spans = [], [], []
-    for i, seq in enumerate(seqs):
-      start, end = batch.q_offsets[i:i + 2]
-      extra      = extras.get(seq.id, ())
-      if picks is not None:
-        output, accepted = verify_greedy(picks[start:end], extra)
-      else:
-        output, accepted = verify_draft(
-          logits[start:end], extra, draft_probs.get(seq.id), temp,
-        )
-      keep = accepted + 1
-      seq.num_cached_tokens += keep
-      seq.num_scheduled_tokens = 0
-      commit_spans.append((start, start + keep))
-      if accepted < len(extra):
-        del seq.tokens[seq.num_cached_tokens:]
-        self.block_manager.sync(seq)
-        replay_ids.append(seq.gdn)
-        replay_spans.append((start, start + keep))
-      # Accepted drafts are already in seq.tokens; only the last is new.
-      seq.tokens.append(output[-1])
-      for j, token in enumerate(output):
-        if self.params.model.is_eos(token):
-          del seq.tokens[seq.num_tokens - len(output) + j + 1:]
-          seq.status = SequenceStatus.DONE
-          break
+    commit_spans, replay_ids, replay_spans = self._verify(
+      seqs, batch, logits, extras, draft_probs,
+    )
+
     self.drafter.commit(
       seqs, hidden, selected, commit_spans, batch.positions, batch.kv_slots,
     )
     del logits, hidden, selected, draft_probs
+
     if replay_ids:
       indices = [gdn_index[gdn_id] for gdn_id in replay_ids]
       self.cache.restore_gdn(

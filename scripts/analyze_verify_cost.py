@@ -12,6 +12,7 @@ import torch
 
 from evo_infer.cache.batch import Batch
 from evo_infer.cache.cache import PagedCache
+from evo_infer.engine.sequence import Sequence
 from evo_infer.model.qwen import load_qwen
 from evo_infer.params import Params, Runtime, Scheduler
 
@@ -24,29 +25,17 @@ def _parse_ints(text):
   return tuple(int(x.strip()) for x in text.split(",") if x.strip())
 
 def _build_batch(q_lens, ctx_len, pages_per_seq, params):
-  block_size = params.cache.block_size
-  device     = params.runtime.device
-  positions, input_ids, kv_slots = [], [], []
-  kv_lens, block_tables = [], []
+  seqs = []
   for i, q_len in enumerate(q_lens):
-    table = list(range(i * pages_per_seq, (i + 1) * pages_per_seq))
-    block_tables.append(table)
-    for step in range(q_len):
-      pos = ctx_len + step
-      positions.append(pos)
-      input_ids.append(1 + (pos % 1024))
-      kv_slots.append(table[pos // block_size] * block_size + pos % block_size)
-    kv_lens.append(ctx_len + q_len)
-
-  return Batch(
-    device=device, params=params, is_prefill=False,
-    input_ids=torch.tensor(input_ids, dtype=torch.long, device=device),
-    positions=torch.tensor(positions, dtype=torch.long, device=device),
-    q_lens=list(q_lens), kv_lens=kv_lens,
-    kv_slots=torch.tensor(kv_slots, dtype=torch.long, device=device),
-    block_tables=block_tables, gdn_ids=list(range(len(q_lens))),
-    need_selected=True,
-  )
+    tokens = [1 + (pos % 1024) for pos in range(ctx_len + q_len)]
+    start  = i * pages_per_seq
+    seq    = Sequence(tokens, 0)
+    seq.gdn                  = i
+    seq.block_table          = list(range(start, start + pages_per_seq))
+    seq.num_cached_tokens    = ctx_len
+    seq.num_scheduled_tokens = q_len
+    seqs.append(seq)
+  return Batch.build(seqs, params, is_prefill=False, need_selected=True)
 
 @torch.inference_mode()
 def _measure_ms(model, cache, batch, warmup, iters):

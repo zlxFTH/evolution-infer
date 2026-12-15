@@ -1,4 +1,4 @@
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass
 from itertools import accumulate
 
 import torch
@@ -6,54 +6,48 @@ import torch
 from ..ops.attention.paged_attn import plan_attention
 from ..ops.gdn.chunk_gdn import build_gdn_chunks
 from ..ops.gdn.gdn_decode import FUSED_GDN_MAX_Q
-from ..params import Params
 
-@dataclass(slots=True, kw_only=True)
-class Batch:
-  device: InitVar[torch.device]
-  params: InitVar[Params | None]
+def _tensor(values, dtype, device):
+  return torch.tensor(values, dtype=dtype, device=device)
 
-  # Input
-  input_ids : torch.Tensor | None = None
-  positions : torch.Tensor | None = None
-  is_prefill: bool                = False
-
-  # Sequence
-  q_lens     : list[int]
-  q_offsets  : list[int]    = field(init=False)
-  q_offsets_t: torch.Tensor = field(init=False)
-  max_q_len  : int          = field(init=False)
-
-  # Attention
-  kv_lens     : list[int] | None       = None
-  kv_slots    : torch.Tensor | None    = None
-  block_tables: list[list[int]] | None = None
-  attn_plan   : tuple | None           = field(init=False, default=None)
-
-  # GDN
-  gdn_ids   : list[int]
-  gdn_ids_t : torch.Tensor = field(init=False)
-  gdn_chunks: tuple | None = field(init=False, default=None)
-  gdn_trace : list | None  = field(init=False, default=None)
-
-  need_selected: bool = False
-
-  def __post_init__(self, device, params):
-    self.q_offsets   = list(accumulate(self.q_lens, initial=0))
-    self.max_q_len   = max(self.q_lens)
-    self.q_offsets_t = torch.tensor(
-      self.q_offsets, dtype=torch.int32, device=device,
-    )
-    self.gdn_ids_t = torch.tensor(
-      self.gdn_ids, dtype=torch.int32, device=device,
-    )
-    if self.q_offsets_t.is_cuda and self.max_q_len > FUSED_GDN_MAX_Q:
-      self.gdn_chunks = build_gdn_chunks(self.q_offsets, device)
-    if params is not None:
-      self.attn_plan = plan_attention(self, params)
+@dataclass(slots=True)
+class GDNBatch:
+  spans  : list[tuple[int, int]]
+  offsets: torch.Tensor
+  ids    : torch.Tensor
+  max_len: int
+  chunks : tuple | None = None
 
   @classmethod
-  def from_seqs(cls, seqs, params, is_prefill, need_selected):
+  def build(cls, q_lens, gdn_ids, device):
+    offsets = list(accumulate(q_lens, initial=0))
+    spans   = list(zip(offsets, offsets[1:]))
+    max_len = max(q_lens)
+    chunks  = (
+      build_gdn_chunks(spans, device)
+      if max_len > FUSED_GDN_MAX_Q else None
+    )
+    return cls(
+      spans=spans,
+      offsets=_tensor(offsets, torch.int32, device),
+      ids=_tensor(gdn_ids, torch.int32, device),
+      max_len=max_len,
+      chunks=chunks,
+    )
+
+@dataclass(slots=True)
+class Batch:
+  input_ids    : torch.Tensor
+  positions    : torch.Tensor
+  kv_slots     : torch.Tensor
+  is_prefill   : bool
+  need_selected: bool
+  gdn          : GDNBatch
+  attn_plan    : tuple
+  gdn_trace    : list | None = None
+
+  @classmethod
+  def build(cls, seqs, params, is_prefill, need_selected):
     device     = params.runtime.device
     block_size = params.cache.block_size
     input_ids, positions, kv_slots = [], [], []
@@ -69,34 +63,19 @@ class Batch:
       q_lens.append(seq.num_scheduled_tokens)
       kv_lens.append(end)
 
-    batch = cls(
-      device=device, params=params, is_prefill=is_prefill,
-      input_ids=torch.tensor(input_ids, dtype=torch.long, device=device),
-      positions=torch.tensor(positions, dtype=torch.long, device=device),
-      q_lens=q_lens, kv_lens=kv_lens,
-      kv_slots=torch.tensor(kv_slots, dtype=torch.long, device=device),
-      block_tables=[seq.block_table for seq in seqs],
-      gdn_ids=[seq.gdn for seq in seqs],
-      need_selected=need_selected,
+    gdn = GDNBatch.build(q_lens, [seq.gdn for seq in seqs], device)
+    attn_plan = plan_attention(
+      gdn.offsets, kv_lens, [seq.block_table for seq in seqs],
+      gdn.max_len, is_prefill and q_lens == kv_lens, params,
     )
-    # Only verification may need to replay a partially accepted draft.
-    if not is_prefill and batch.max_q_len > 1:
-      batch.gdn_trace = [None] * params.model.num_layers
-    return batch
-
-  @classmethod
-  def single(cls, input_ids, params):
-    length     = input_ids.numel()
-    block_size = params.cache.block_size
-    pages      = (length + block_size - 1) // block_size
-    positions  = torch.arange(length, device=input_ids.device)
+    gdn_trace = (
+      [None] * params.model.num_layers
+      if not is_prefill and gdn.max_len > 1 else None
+    )
     return cls(
-      device=input_ids.device, params=params, is_prefill=True,
-      input_ids=input_ids, positions=positions, q_lens=[length],
-      kv_lens=[length], kv_slots=positions, block_tables=[list(range(pages))],
-      gdn_ids=[0], need_selected=True,
+      input_ids=_tensor(input_ids, torch.long, device),
+      positions=_tensor(positions, torch.long, device),
+      kv_slots=_tensor(kv_slots, torch.long, device),
+      is_prefill=is_prefill, need_selected=need_selected,
+      gdn=gdn, attn_plan=attn_plan, gdn_trace=gdn_trace,
     )
-
-  @classmethod
-  def gdn_only(cls, q_lens, gdn_ids, device):
-    return cls(device=device, params=None, q_lens=q_lens, gdn_ids=gdn_ids)

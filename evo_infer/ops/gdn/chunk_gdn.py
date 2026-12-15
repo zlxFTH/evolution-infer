@@ -1,5 +1,4 @@
 from functools import cache
-from itertools import pairwise
 import os
 
 import torch
@@ -13,9 +12,9 @@ CHUNK_SIZE = 64
 HEAD_DIM   = 128
 QK_L2_EPS  = 1e-6
 
-def build_gdn_chunks(q_offsets, device):
+def build_gdn_chunks(spans, device):
   starts, lens, seq_off = [], [], [0]
-  for s, e in pairwise(q_offsets):
+  for s, e in spans:
     for pos in range(s, e, CHUNK_SIZE):
       starts.append(pos)
       lens.append(min(CHUNK_SIZE, e - pos))
@@ -405,11 +404,10 @@ def gated_delta_recur(q, k, v, g, beta, state):
     state = step(t, state)
   return out, state
 
-def batch_gated_delta(q, k, v, g, beta, states, batch):
+def batch_gated_delta(q, k, v, g, beta, states, gdn):
   out = torch.empty_like(v)
-  for i, (start, end) in enumerate(pairwise(batch.q_offsets)):
+  for gdn_id, (start, end) in zip(gdn.ids.tolist(), gdn.spans):
     span = slice(start, end)
-    gdn_id = batch.gdn_ids[i]
     out[span], state = gated_delta_recur(
       q[span], k[span], v[span], g[span], beta[span], states[gdn_id],
     )
@@ -417,7 +415,7 @@ def batch_gated_delta(q, k, v, g, beta, states, batch):
   return out
 
 def fused_chunk_gdn(
-  qkv, z, a, b, A_log, dt_bias, norm_weight, states, batch, h_kq, h_v, eps,
+  qkv, z, a, b, A_log, dt_bias, norm_weight, states, gdn, h_kq, h_v, eps,
 ):
   num_tok = qkv.size(0)
   if num_tok == 0:
@@ -426,7 +424,7 @@ def fused_chunk_gdn(
   device = qkv.device
 
   if qkv.is_cuda and qkv.dtype == torch.bfloat16 and head_dim == HEAD_DIM:
-    num_chk, chk_starts, chk_lens, seq_chk_off = batch.gdn_chunks
+    num_chk, chk_starts, chk_lens, seq_chk_off = gdn.chunks
     q_buf = torch.empty((num_chk, h_kq, CHUNK_SIZE, HEAD_DIM),
                         dtype=torch.bfloat16, device=device)
     k_buf = torch.empty_like(q_buf)
@@ -438,7 +436,7 @@ def fused_chunk_gdn(
     out = torch.empty((num_tok, h_v, HEAD_DIM),
                       dtype=torch.bfloat16, device=device)
 
-    bv = 64 if len(batch.q_lens) <= 2 else 128
+    bv = 64 if len(gdn.spans) <= 2 else 128
     _wy_prep_kernel(h_kq, h_v)(
       qkv.contiguous(), a.contiguous(), b.contiguous(),
       A_log.contiguous(), dt_bias.contiguous(), chk_starts, chk_lens,
@@ -446,7 +444,7 @@ def fused_chunk_gdn(
     )
     _fused_h_o_kernel(h_kq, h_v, bv)(
       q_buf, k_buf, w_buf, u_buf, g_buf,
-      chk_starts, chk_lens, seq_chk_off, batch.gdn_ids_t, states, out,
+      chk_starts, chk_lens, seq_chk_off, gdn.ids, states, out,
     )
   else:
     qk_dim = h_kq * head_dim
@@ -461,7 +459,7 @@ def fused_chunk_gdn(
     beta = b.sigmoid().float()
     g = -A_log.float().exp() * F.softplus(a.float() + dt_bias)
     out = batch_gated_delta(
-      q, k, v.float(), g, beta, states, batch,
+      q, k, v.float(), g, beta, states, gdn,
     ).to(qkv.dtype)
 
   normed = rms_norm_gated(

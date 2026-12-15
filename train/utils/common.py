@@ -37,11 +37,17 @@ def load_backbone(path, device):
 def prefill_hidden(backbone, tokens):
   from evo_infer.cache.batch import Batch
   from evo_infer.cache.cache import PagedCache
+  from evo_infer.engine.sequence import Sequence
 
-  params = backbone.params
-  batch  = Batch.single(tokens, params)
-  pages  = len(batch.block_tables[0])
-  cache  = getattr(backbone, "_cache", None)
+  params                   = backbone.params
+  block_size               = params.cache.block_size
+  pages                    = (len(tokens) + block_size - 1) // block_size
+  seq                      = Sequence(tokens, 0)
+  seq.gdn                  = 0
+  seq.block_table          = list(range(pages))
+  seq.num_scheduled_tokens = seq.num_tokens
+  batch = Batch.build([seq], params, is_prefill=True, need_selected=True)
+  cache = getattr(backbone, "_cache", None)
 
   if cache is None or cache.num_blocks < pages:
     cache           = PagedCache(pages, params)

@@ -46,16 +46,16 @@ def _pack_1d(tensor, spans):
     return tensor
   return torch.cat([tensor[s:e] for s, e in spans], dim=0)
 
-def _load_module(module, path, device, dtype):
-  if path is not None:
-    state = torch.load(path, map_location='cpu', weights_only=True)
-    module.load_state_dict(state)
-  return module.to(device=device, dtype=dtype).eval()
-
-def _load_optional(path):
+def _load_ckpt(path):
   if path is None:
     return None
   return torch.load(path, map_location='cpu', weights_only=True)
+
+def _load_module(module, path, device, dtype):
+  state = _load_ckpt(path)
+  if state is not None:
+    module.load_state_dict(state)
+  return module.to(device=device, dtype=dtype).eval()
 
 def _dspark_block_bytes(params):
   d = params.dspark
@@ -84,11 +84,11 @@ class _SessionDrafter(Drafter):
   def __init__(self):
     self.states = {}
 
-  def _prepare(self, seq, span, make_fn):
+  def _prepare(self, seq, span):
     sid    = seq.id
     cached = seq.num_cached_tokens
     if sid not in self.states:
-      self.states[sid] = make_fn(seq)
+      self.states[sid] = self._make(seq)
     start, end = span
     return self.states[sid], seq.tokens[cached:cached + end - start]
 
@@ -106,7 +106,7 @@ class CopyGenDrafter(_SessionDrafter):
 
   def commit(self, seqs, hidden, selected, spans, positions, kv_slots):
     for seq, span in zip(seqs, spans):
-      sess, tokens = self._prepare(seq, span, self._make)
+      sess, tokens = self._prepare(seq, span)
       sess.commit(tokens, hidden[span[1] - 1])
 
   def propose(self, seqs, budget, block_manager, temperature):
@@ -115,14 +115,15 @@ class CopyGenDrafter(_SessionDrafter):
       max_len = _max_draft_len(seq, budget)
       if max_len + 1 < self.min_copy:
         continue
+
       last  = seq.tokens[-1]
       draft = self.states[seq.id].propose(last, max_len + 1)
-      if len(draft) >= self.min_copy and draft[0] == last:
-        extra, budget = _reserve(
-          seq, list(draft[1:]), budget, block_manager,
-        )
-        if extra:
-          extras[seq.id] = extra
+      if len(draft) < self.min_copy or draft[0] != last:
+        continue
+
+      extra, budget = _reserve(seq, list(draft[1:]), budget, block_manager)
+      if extra:
+        extras[seq.id] = extra
     return extras, {}, budget
 
 class CopyLocatorDrafter(_SessionDrafter):
@@ -145,12 +146,14 @@ class CopyLocatorDrafter(_SessionDrafter):
   def commit(self, seqs, hidden, selected, spans, positions, kv_slots):
     if not seqs:
       return
+
     l_s, r_s, batch_tokens = [], [], []
     for seq, span in zip(seqs, spans):
-      (l_sess, r_sess), tokens = self._prepare(seq, span, self._make)
+      (l_sess, r_sess), tokens = self._prepare(seq, span)
       l_s.append(l_sess)
       r_s.append(r_sess)
       batch_tokens.append(tokens)
+
     packed, out_spans, last_idx = _pack_selected(selected, spans)
     commit_l_batch(
       self.l_locator, l_s, batch_tokens, packed, out_spans, last_idx,
@@ -166,16 +169,19 @@ class CopyLocatorDrafter(_SessionDrafter):
         eligible.append(seq)
         l_sessions.append(l_sess)
         next_tokens.append(seq.tokens[-1])
+
     tops   = self.l_locator.locate_batch(l_sessions, next_tokens, 1)
     extras = {}
     for seq, top in zip(eligible, tops):
       max_len = _max_draft_len(seq, budget)
-      if not top or max_len <= 0 or max_len + 1 < self.min_copy:
+      if not top or max_len + 1 < self.min_copy:
         continue
+
       l = top[0][0]
       r = self.states[seq.id][1].locate(l)
       if r - l < self.min_copy:
         continue
+
       end = min(r, l + 1 + max_len)
       extra, budget = _reserve(
         seq, seq.tokens[l + 1:end], budget, block_manager,
@@ -195,7 +201,7 @@ class NGramDrafter(_SessionDrafter):
 
   def commit(self, seqs, hidden, selected, spans, positions, kv_slots):
     for seq, span in zip(seqs, spans):
-      sess, tokens = self._prepare(seq, span, self._make)
+      sess, tokens = self._prepare(seq, span)
       sess.commit(tokens)
 
   def propose(self, seqs, budget, block_manager, temperature):
@@ -204,6 +210,7 @@ class NGramDrafter(_SessionDrafter):
       max_len = _max_draft_len(seq, budget)
       if max_len <= 0:
         continue
+
       draft = self.states[seq.id].propose(seq.tokens[-1], max_len)
       extra, budget = _reserve(seq, draft, budget, block_manager)
       if extra:
@@ -240,10 +247,9 @@ class DSparkDrafter(Drafter):
       self.cache, btables, ctx_lens, last_tokens,
       self.embed_tokens, self.lm_head, temperature,
     )
-    max_lens = [
-      max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in seqs
-    ]
-    lengths = self.conf_scheduler.schedule(conf_probs, max_lens)
+
+    max_lens = [_max_draft_len(seq, budget) for seq in seqs]
+    lengths  = self.conf_scheduler.schedule(conf_probs, max_lens)
     extras, draft_probs = {}, {}
     for row, (seq, draft, length) in enumerate(zip(seqs, drafts, lengths)):
       extra, budget = _reserve(
@@ -279,13 +285,15 @@ class MixDrafter(_SessionDrafter):
   def commit(self, seqs, hidden, selected, spans, positions, kv_slots):
     if not seqs:
       return
+
     l_s, r_s, batch_tokens = [], [], []
     for seq, span in zip(seqs, spans):
-      sess, tokens = self._prepare(seq, span, self._make)
+      sess, tokens = self._prepare(seq, span)
       l_s.append(sess.l_sess)
       r_s.append(sess.r_sess)
       batch_tokens.append(tokens)
       sess.t = seq.num_cached_tokens + span[1] - span[0]
+
     packed, out_spans, last_idx = _pack_selected(selected, spans)
     pos   = _pack_1d(positions, spans)
     slots = _pack_1d(kv_slots, spans)
@@ -344,7 +352,6 @@ def build_drafter(model, params):
   mode   = spec.mode
   device = params.runtime.device
   dtype  = params.runtime.dtype
-  assert isinstance(mode, str) and mode in SPEC_MODES
 
   if mode == 'none':
     return None
@@ -352,9 +359,9 @@ def build_drafter(model, params):
   if mode == 'mix':
     mix = Mix(params)
     mix.load_components(
-      _load_optional(spec.dspark_ckpt),
-      _load_optional(spec.l_ckpt),
-      _load_optional(spec.r_ckpt),
+      _load_ckpt(spec.dspark_ckpt),
+      _load_ckpt(spec.l_ckpt),
+      _load_ckpt(spec.r_ckpt),
     )
     mix = mix.to(device=device, dtype=dtype).eval()
     return MixDrafter(mix, model.model.embed_tokens, model.lm_head)

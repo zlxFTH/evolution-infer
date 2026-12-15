@@ -53,33 +53,33 @@ class LinearAttention(nn.Module):
       batch.gdn_trace[self.layer_id] = (qkv, a, b)
 
     qkv = conv(
-      qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch,
+      qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch.gdn,
     )
 
     fn = (
       fused_gdn_decode
-      if can_use_fused_gdn_decode(qkv, m.linear_head_dim, batch)
+      if can_use_fused_gdn_decode(qkv, m.linear_head_dim, batch.gdn)
       else fused_chunk_gdn
     )
     out = fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
-      cache.recur_state[self.layer_id], batch,
+      cache.recur_state[self.layer_id], batch.gdn,
       m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps,
     )
     return self.out_proj(out)
 
-  def replay_gdn(self, qkv, z, a, b, cache, batch):
+  def replay_gdn(self, qkv, z, a, b, cache, gdn):
     m = self.params.model
     qkv = conv(
-      qkv, self._conv_weight(), cache.conv_state[self.layer_id], batch,
+      qkv, self._conv_weight(), cache.conv_state[self.layer_id], gdn,
     )
     fn = (
       fused_gdn_decode
-      if can_use_fused_gdn_decode(qkv, m.linear_head_dim, batch)
+      if can_use_fused_gdn_decode(qkv, m.linear_head_dim, gdn)
       else fused_chunk_gdn
     )
     fn(
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
-      cache.recur_state[self.layer_id], batch,
+      cache.recur_state[self.layer_id], gdn,
       m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps,
     )
