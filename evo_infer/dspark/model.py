@@ -3,7 +3,7 @@ from torch import nn
 
 from ..engine.sampling import sample_tokens
 from ..params import RMS_NORM_EPS
-from ..utils.encoder import FeatureEncoder
+from ..utils.feature_encoder import FeatureEncoder
 from ..utils.norm import RMSNorm
 from .cache import build_paged_ctx
 from .heads import ConfHead, MarkovHead

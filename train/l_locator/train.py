@@ -4,7 +4,7 @@ from collections import defaultdict
 import torch
 import torch.nn.functional as F
 
-from evo_infer.utils.index import StartIndex
+from evo_infer.l_locator.index import StartIndex
 from ..utils.data import conversation_spans, copy_positions, row_turns
 from ..utils.locator import backward_chunks
 from ..utils.ops import (

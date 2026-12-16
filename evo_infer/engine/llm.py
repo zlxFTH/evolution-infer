@@ -37,6 +37,10 @@ class LLM:
     self.block_manager      = BlockManager(
       self.num_kvcache_blocks, params, self.cache,
     )
+    assert self.num_kvcache_blocks >= (
+      params.scheduler.max_seqs
+      * self.block_manager.calc_num_blocks(params.runtime.max_tot_tokens)
+    )
     self.scheduler          = Scheduler(params, self.block_manager)
 
   def gen_seq(self, tokens, max_gen_tokens):
@@ -82,8 +86,6 @@ class LLM:
       layer.linear_attn.replay_gdn(qkv, z, a, b, self.cache, gdn)
 
   def _sample_and_append(self, list_seq, logits):
-    if not list_seq:
-      return
     tokens, _ = sample_tokens(logits, self.params.runtime.temperature)
     for seq, token in zip(list_seq, tokens.tolist()):
       seq.tokens.append(token)
@@ -137,12 +139,9 @@ class LLM:
       self.drafter.commit(list_seq, final_hidden, selected_hidden, ctx)
 
     for seq in list_seq:
-      seq.num_cached_tokens += seq.num_scheduled_tokens
+      seq.num_cached_tokens = seq.num_tokens
       seq.num_scheduled_tokens = 0
-
-    partial = list_seq[-1].num_cached_tokens < list_seq[-1].num_tokens
-    ready   = list_seq[: -1] if partial else list_seq
-    self._sample_and_append(ready, logits[:len(ready)])
+    self._sample_and_append(list_seq, logits)
 
   def _decode(self, list_seq):
     logits = self.decode_graph.run(list_seq)
@@ -154,7 +153,7 @@ class LLM:
 
   def _spec(self, list_seq):
     temp   = self.params.runtime.temperature
-    budget = self.params.scheduler.max_batched_tokens - len(list_seq)
+    budget = self.params.runtime.max_tot_tokens - len(list_seq)
     extras, draft_probs = self.drafter.propose(list_seq, budget, temp)
     for seq in list_seq:
       extra = extras.get(seq.id)

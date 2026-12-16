@@ -13,27 +13,20 @@ class Scheduler:
     self.pending_prefill.append(seq)
 
   def _schedule_prefill(self):
-    list_seq      = []
-    budget        = self.params.scheduler.max_batched_tokens
-    block_manager = self.block_manager
+    list_seq = []
+    budget   = self.params.runtime.max_tot_tokens
+    max_seqs = self.params.scheduler.max_seqs
 
-    while (
-      self.pending_prefill and budget
-      and len(self.pending_decode) < self.params.scheduler.max_seqs
-    ):
+    while self.pending_prefill and len(self.pending_decode) < max_seqs:
       seq = self.pending_prefill[0]
-
-      if not seq.block_table:
-        block_manager.alloc(seq)
-
-      remaining = seq.num_tokens - seq.num_cached_tokens
-      seq.num_scheduled_tokens = min(remaining, budget)
-      budget -= seq.num_scheduled_tokens
+      if seq.num_tokens > budget:
+        break
+      self.block_manager.alloc(seq)
+      seq.num_scheduled_tokens = seq.num_tokens
+      seq.status = SequenceStatus.PENDING_DECODE
+      self.pending_decode.append(self.pending_prefill.popleft())
       list_seq.append(seq)
-
-      if seq.num_scheduled_tokens == remaining:
-        seq.status = SequenceStatus.PENDING_DECODE
-        self.pending_decode.append(self.pending_prefill.popleft())
+      budget -= seq.num_tokens
     return list_seq
 
   def _schedule_decode(self):

@@ -13,6 +13,7 @@ class _GraphBucket:
   meta_cpu   : torch.Tensor
   gdn_ids_gpu: torch.Tensor
   gdn_ids_cpu: torch.Tensor
+  gdn_offsets: torch.Tensor
   wrapper    : object
   logits_out : torch.Tensor
 
@@ -88,7 +89,7 @@ class DecodeGraphRunner:
     return _GraphBucket(
       graph=graph, meta_gpu=meta_gpu, meta_cpu=meta_cpu,
       gdn_ids_gpu=gdn_ids_gpu, gdn_ids_cpu=gdn_ids_cpu,
-      wrapper=wrapper, logits_out=logits_out,
+      gdn_offsets=gdn_offsets, wrapper=wrapper, logits_out=logits_out,
     )
 
   def run(self, list_seq):

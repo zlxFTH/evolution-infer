@@ -4,7 +4,7 @@ import torch
 from torch import nn
 
 from ..utils.mlp import GatedMLP
-from ..utils.encoder import FeatureEncoder
+from ..utils.feature_encoder import FeatureEncoder
 from ..utils.gdn import GDN
 
 def session_bytes(params):

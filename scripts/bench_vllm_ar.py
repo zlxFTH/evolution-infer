@@ -1,12 +1,18 @@
 import argparse
 import json
+from pathlib import Path
+import sys
 import time
 from collections import defaultdict
-from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+  sys.path.insert(0, str(ROOT))
 
 import torch
 
-ROOT = Path(__file__).resolve().parents[1]
+from evo_infer.params import Params
+
 MODEL = str(ROOT / "model/qwen")
 DATASET_DIR = ROOT / "dataset"
 OUT_PATH = ROOT / "results/bench_vllm_ar.json"
@@ -48,14 +54,13 @@ def load_test_groups(dataset_dir):
   return groups
 
 def make_metric(num_reqs, prompt_tokens, output_tokens, wall_time_s, truncated):
-  wt = max(1e-9, wall_time_s)
   return {
     "num_reqs": num_reqs,
     "prompt_tokens": prompt_tokens,
     "output_tokens": output_tokens,
     "wall_time_s": round(wall_time_s, 3),
-    "output_tok_s": round(output_tokens / wt, 2),
-    "total_tok_s": round((prompt_tokens + output_tokens) / wt, 2),
+    "output_tok_s": round(output_tokens / wall_time_s, 2),
+    "total_tok_s": round((prompt_tokens + output_tokens) / wall_time_s, 2),
     "truncated": truncated,
   }
 
@@ -68,10 +73,10 @@ def merge_metrics(items):
     sum(x["truncated"] for x in items),
   )
 
-def run_group(llm, prompt_id_list, max_len, sampling_cls):
+def run_group(llm, prompt_id_list, max_len, temperature, sampling_cls):
   prompts = [{"prompt_token_ids": ids} for ids in prompt_id_list]
   sps = [
-    sampling_cls(temperature=0.0, max_tokens=max_len - len(ids))
+    sampling_cls(temperature=temperature, max_tokens=max_len - len(ids))
     for ids in prompt_id_list
   ]
   torch.cuda.synchronize()
@@ -124,24 +129,39 @@ def print_summary(summary):
         f"{m['truncated']:3d}",
       )
 
-def main():
+def run_bench(default_out, speculative_config=None):
+  params = Params()
   parser = argparse.ArgumentParser()
   parser.add_argument("--model", type=str, default=MODEL)
   parser.add_argument("--dataset-dir", type=Path, default=DATASET_DIR)
-  parser.add_argument("--out", type=Path, default=OUT_PATH)
-  parser.add_argument("--batch-size", type=int, default=16)
-  parser.add_argument("--max-len", type=int, default=16384)
-  parser.add_argument("--max-num-batched-tokens", type=int, default=4096)
-  parser.add_argument("--gpu-memory-utilization", type=float, default=0.9)
+  parser.add_argument("--out", type=Path, default=default_out)
+  parser.add_argument(
+    "--batch-size", type=int, default=params.scheduler.max_seqs,
+  )
+  parser.add_argument(
+    "--max-len", type=int, default=params.runtime.max_tot_tokens,
+  )
+  parser.add_argument(
+    "--max-num-batched-tokens", type=int, default=4096,
+  )
+  parser.add_argument(
+    "--gpu-memory-utilization", type=float,
+    default=params.cache.gpu_memory_utilization,
+  )
   args = parser.parse_args()
 
   import vllm
   from vllm import LLM, SamplingParams
 
-  groups = load_test_groups(args.dataset_dir)
+  dtype_str = str(params.runtime.dtype).split(".")[-1]
+  temp      = params.runtime.temperature
+  groups    = load_test_groups(args.dataset_dir)
+  llm_kwargs = {}
+  if speculative_config is not None:
+    llm_kwargs["speculative_config"] = speculative_config
   llm = LLM(
     model=args.model,
-    dtype="bfloat16",
+    dtype=dtype_str,
     max_model_len=args.max_len,
     max_num_seqs=args.batch_size,
     max_num_batched_tokens=args.max_num_batched_tokens,
@@ -150,12 +170,13 @@ def main():
     enable_chunked_prefill=True,
     enforce_eager=False,
     limit_mm_per_prompt={"image": 0, "video": 0},
+    **llm_kwargs,
   )
 
   # Warmup CUDA graphs and kernels before timing.
   llm.generate(
     [{"prompt_token_ids": [1, 2, 3, 4]}],
-    [SamplingParams(temperature=0.0, max_tokens=16)],
+    [SamplingParams(temperature=temp, max_tokens=16)],
     use_tqdm=False,
   )
   torch.cuda.synchronize()
@@ -166,7 +187,7 @@ def main():
     "torch_version": torch.__version__,
     "vllm_version": vllm.__version__,
     "batch_size": args.batch_size,
-    "temperature": 0.0,
+    "temperature": temp,
     "max_len": args.max_len,
     "max_num_batched_tokens": args.max_num_batched_tokens,
     "gpu_memory_utilization": args.gpu_memory_utilization,
@@ -174,6 +195,8 @@ def main():
     "enable_chunked_prefill": True,
     "enforce_eager": False,
   }
+  if speculative_config is not None:
+    config["speculative_config"] = speculative_config
 
   raw = {}
   args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -182,7 +205,7 @@ def main():
       ids_list = groups.get((dom, mode), [])
       if not ids_list:
         continue
-      m = run_group(llm, ids_list, args.max_len, SamplingParams)
+      m = run_group(llm, ids_list, args.max_len, temp, SamplingParams)
       raw[(dom, mode)] = m
       print(
         f"[{DISPLAY_NAMES[dom]:18s} | {mode:7s}] "
@@ -201,6 +224,9 @@ def main():
   summary = build_summary(raw)
   print_summary(summary)
   print(f"\nSaved baseline to {args.out}", flush=True)
+
+def main():
+  run_bench(OUT_PATH)
 
 if __name__ == "__main__":
   main()

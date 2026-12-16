@@ -18,8 +18,7 @@ class Runtime:
 
 @dataclass
 class Scheduler:
-  max_seqs          : int = 16
-  max_batched_tokens: int = 4096
+  max_seqs: int = 16
 
 SPEC_MODES = (
   'none', 'dspark', 'ngram', 'copygen', 'copy_locator',
@@ -98,7 +97,7 @@ class Model:
   num_linear_kq_heads: int   = 16
   num_linear_v_heads : int   = 48
   linear_head_dim    : int   = 128
-  block              : int   = 4
+  size_layer_group   : int   = 4
 
   vocab_size            : int                   = 248320
   eos_token_id          : int | tuple[int, ...] = (248046, 248044)
@@ -106,11 +105,11 @@ class Model:
   selected_hidden_layers: tuple[int, ...]       = (3, 19, 47, 63)
 
   def is_full(self, layer_id):
-    return (layer_id + 1) % self.block == 0
+    return (layer_id + 1) % self.size_layer_group == 0
 
   @property
   def num_full_layers(self):
-    return self.num_layers // self.block
+    return self.num_layers // self.size_layer_group
 
   @property
   def num_gdn_layers(self):

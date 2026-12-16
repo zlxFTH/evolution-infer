@@ -7,8 +7,8 @@ import torch.nn.functional as F
 from ..ops.activation import silu_and_mul
 from ..ops.norm import fused_add_rms_norm
 from ..params import RMS_NORM_EPS
-from ..utils.encoder import FeatureEncoder
-from ..utils.index import StartIndex
+from ..utils.feature_encoder import FeatureEncoder
+from .index import StartIndex
 from ..utils.mlp import GatedMLP
 from ..utils.norm import RMSNorm
 from ..utils.rope import apply_interleaved_rope

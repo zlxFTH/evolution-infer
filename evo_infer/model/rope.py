@@ -8,7 +8,7 @@ class RoPE(nn.Module):
     inv_freq = 1.0 / (m.base ** (
       torch.arange(0, m.rotary_dim, 2, dtype=torch.float32) / m.rotary_dim
     ))
-    t = torch.arange(m.max_positions, dtype=torch.float32)
+    t = torch.arange(params.runtime.max_tot_tokens, dtype=torch.float32)
     freq = torch.outer(t, inv_freq)
     emb = torch.cat((freq, freq), dim=-1)
 
