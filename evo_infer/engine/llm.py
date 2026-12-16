@@ -203,8 +203,13 @@ class LLM:
       for seq in done:
         self.drafter.remove(seq.id)
 
-  def generate(self, list_tokens, max_gen_tokens):
-    list_seq = [self.gen_seq(tokens, max_gen_tokens) for tokens in list_tokens]
+  def generate(self, list_tokens, list_max_gen_tokens):
+    list_seq = [
+      self.gen_seq(tokens, max_gen)
+      for tokens, max_gen in zip(
+        list_tokens, list_max_gen_tokens, strict=True,
+      )
+    ]
     while any(seq.status is not SequenceStatus.DONE for seq in list_seq):
       self.step()
-    return [seq.tokens[seq.num_prompt_tokens :]  for seq in list_seq]
+    return [seq.tokens[seq.num_prompt_tokens :] for seq in list_seq]

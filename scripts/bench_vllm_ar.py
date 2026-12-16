@@ -16,6 +16,7 @@ from evo_infer.params import Params
 MODEL = str(ROOT / "model/qwen")
 DATASET_DIR = ROOT / "dataset"
 OUT_PATH = ROOT / "results/bench_vllm_ar.json"
+REF_LEN_SCALE = 1.5
 DOMAINS = (
   "code", "contract", "literature", "codex", "claude", "chatgpt", "dspark",
 )
@@ -50,8 +51,13 @@ def load_test_groups(dataset_dir):
         row = json.loads(line)
         dom = row["domain"] if fixed_dom is None else fixed_dom
         mode = "cot_on" if row.get("thinking", False) else "cot_off"
-        groups[(dom, mode)].append(row["prompt_ids"])
+        groups[(dom, mode)].append(
+          (row["prompt_ids"], len(row["cot_ids"]) + len(row["output_ids"])),
+        )
   return groups
+
+def cap_gen_len(prompt_len, ref_len, max_len):
+  return min(max_len - prompt_len, int(ref_len * REF_LEN_SCALE))
 
 def make_metric(num_reqs, prompt_tokens, output_tokens, wall_time_s, truncated):
   return {
@@ -73,11 +79,14 @@ def merge_metrics(items):
     sum(x["truncated"] for x in items),
   )
 
-def run_group(llm, prompt_id_list, max_len, temperature, sampling_cls):
-  prompts = [{"prompt_token_ids": ids} for ids in prompt_id_list]
+def run_group(llm, items, max_len, temperature, sampling_cls):
+  prompts = [{"prompt_token_ids": ids} for ids, _ in items]
   sps = [
-    sampling_cls(temperature=temperature, max_tokens=max_len - len(ids))
-    for ids in prompt_id_list
+    sampling_cls(
+      temperature=temperature,
+      max_tokens=cap_gen_len(len(ids), ref_len, max_len),
+    )
+    for ids, ref_len in items
   ]
   torch.cuda.synchronize()
   t0 = time.perf_counter()
@@ -85,10 +94,10 @@ def run_group(llm, prompt_id_list, max_len, temperature, sampling_cls):
   torch.cuda.synchronize()
   wall = time.perf_counter() - t0
 
-  p_toks = sum(len(ids) for ids in prompt_id_list)
+  p_toks = sum(len(ids) for ids, _ in items)
   o_toks = sum(len(out.outputs[0].token_ids) for out in outputs)
   trunc = sum(out.outputs[0].finish_reason != "stop" for out in outputs)
-  return make_metric(len(prompt_id_list), p_toks, o_toks, wall, trunc)
+  return make_metric(len(items), p_toks, o_toks, wall, trunc)
 
 def build_summary(raw):
   out = {"cot_on": {}, "cot_off": {}, "all": {}}
@@ -188,6 +197,7 @@ def run_bench(default_out, speculative_config=None):
     "vllm_version": vllm.__version__,
     "batch_size": args.batch_size,
     "temperature": temp,
+    "ref_len_scale": REF_LEN_SCALE,
     "max_len": args.max_len,
     "max_num_batched_tokens": args.max_num_batched_tokens,
     "gpu_memory_utilization": args.gpu_memory_utilization,
@@ -202,10 +212,10 @@ def run_bench(default_out, speculative_config=None):
   args.out.parent.mkdir(parents=True, exist_ok=True)
   for dom in DOMAINS:
     for mode in ("cot_on", "cot_off"):
-      ids_list = groups.get((dom, mode), [])
-      if not ids_list:
+      items = groups.get((dom, mode), [])
+      if not items:
         continue
-      m = run_group(llm, ids_list, args.max_len, temp, SamplingParams)
+      m = run_group(llm, items, args.max_len, temp, SamplingParams)
       raw[(dom, mode)] = m
       print(
         f"[{DISPLAY_NAMES[dom]:18s} | {mode:7s}] "

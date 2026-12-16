@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Evolution-Infer" width="360">
+</p>
+
 Dataset
 
 CopyGen
