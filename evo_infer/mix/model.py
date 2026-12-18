@@ -47,12 +47,28 @@ def _build_prefix_trie(last_tok, branches, starts, can_extend):
 
 def _trie_anc_mask(parents, device):
   n = len(parents)
-  anc = torch.zeros((n, n), dtype=torch.bool, device=device)
+  anc = torch.zeros((n, n), dtype=torch.bool)
   for i, p in enumerate(parents):
     if p >= 0:
       anc[i] = anc[p]
     anc[i, i] = True
-  return anc
+  return anc.to(device)
+
+def _score_edges(h, lm_head, parent_idx, tok_targets, chunk=64):
+  uniq_p, inv = parent_idx.unique(return_inverse=True)
+  u = uniq_p.numel()
+  out = torch.empty(
+    tok_targets.numel(), dtype=torch.float32, device=h.device,
+  )
+  for s in range(0, u, chunk):
+    e = min(s + chunk, u)
+    logits = lm_head(h[uniq_p[s:e]]).float()
+    lse = torch.logsumexp(logits, dim=-1)
+    sel = (inv >= s) & (inv < e)
+    if sel.any():
+      row = inv[sel] - s
+      out[sel] = (logits[row, tok_targets[sel]] - lse[row]).exp()
+  return out
 
 class MixDraft(dspark.Model):
   @torch.inference_mode()
@@ -84,9 +100,44 @@ class MixDraft(dspark.Model):
     pctx = dspark.build_paged_ctx([block_table], [ctx_len], [len(tokens)], dev)
     h = self(embed_tokens(tok_t), pos_t, cache, pctx, anc)
     parent_idx = torch.tensor(parents[1:], dtype=torch.long, device=dev)
-    uniq_p, inv = parent_idx.unique(return_inverse=True)
-    probs = lm_head(h[uniq_p]).float().softmax(dim=-1)
-    return probs[inv, tok_t[1:]]
+    return _score_edges(h, lm_head, parent_idx, tok_t[1:])
+
+  @torch.inference_mode()
+  def score_trie_batch(
+    self, cache, block_tables, ctx_lens,
+    list_tokens, list_parents, list_depths, embed_tokens, lm_head,
+  ):
+    if not list_tokens:
+      return []
+    dev = cache.k[0].device
+    flat_tok, flat_pos, masks, p_idx, e_tok = [], [], [], [], []
+    q_lens, edge_lens = [], []
+    off = 0
+    for clen, toks, pars, deps in zip(
+      ctx_lens, list_tokens, list_parents, list_depths,
+    ):
+      n = len(toks)
+      q_lens.append(n)
+      edge_lens.append(n - 1)
+      flat_tok.extend(toks)
+      flat_pos.extend(d + clen for d in deps)
+      masks.append(_trie_anc_mask(pars, dev))
+      p_idx.extend(off + p for p in pars[1:])
+      e_tok.extend(toks[1:])
+      off += n
+
+    tok_t = torch.tensor(flat_tok, dtype=torch.long, device=dev)
+    pos_t = torch.tensor(flat_pos, dtype=torch.long, device=dev)
+    pctx = dspark.build_paged_ctx(block_tables, ctx_lens, q_lens, dev)
+    h = self(embed_tokens(tok_t), pos_t, cache, pctx, masks)
+    p_t = torch.tensor(p_idx, dtype=torch.long, device=dev)
+    e_t = torch.tensor(e_tok, dtype=torch.long, device=dev)
+    probs = _score_edges(h, lm_head, p_t, e_t).tolist()
+    res, pos = [], 0
+    for m in edge_lens:
+      res.append(probs[pos : pos + m])
+      pos += m
+    return res
 
 class Mix(nn.Module):
   def __init__(self, params):

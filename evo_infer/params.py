@@ -30,13 +30,13 @@ class Spec:
   mode          : str             = 'none'
   locator_dim   : int             = 512
   min_copy      : int             = 5
-  verify_cost   : float           = 0.003
-  undo_cost     : float           = 0.01
+  verify_cost   : float           = 0.001
+  undo_cost     : float           = 0.04
   copygen_ckpt  : str | None      = None
   l_ckpt        : str | None      = None
   r_ckpt        : str | None      = None
   dspark_ckpt   : str | None      = None
-  eager_cost    : float           = 0.0
+  eager_cost    : float           = 0.02
   max_batch_draft: int            = 0
 
   def __post_init__(self):

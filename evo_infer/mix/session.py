@@ -20,8 +20,8 @@ class MixSession:
   def locate(self, next_id):
     return self.l_sess.locate(next_id, self.params.mix.top_r)
 
-def _try_copy_trie(mix, embed_tokens, lm_head, seq, sess, top, max_len):
-  s, ds, mx = mix.params.spec, mix.params.dspark, mix.params.mix
+def _prepare_trie(mix, seq, sess, top, max_len):
+  s, ds = mix.params.spec, mix.params.dspark
   top = [(pos, sc) for pos, sc in top if sess.t - pos >= s.min_copy]
   if not top:
     return None
@@ -35,17 +35,12 @@ def _try_copy_trie(mix, embed_tokens, lm_head, seq, sess, top, max_len):
     starts.append(pos)
     can_extend.append(len(b) == w and end < sess.t and w < max_len)
 
-  tokens, parents, depths, children, min_rank, best_l, ext_l = (
-    _build_prefix_trie(seq.tokens[-1], branches, starts, can_extend)
-  )
-  if len(tokens) <= 1:
-    return None
+  trie = _build_prefix_trie(seq.tokens[-1], branches, starts, can_extend)
+  return trie if len(trie[0]) > 1 else None
 
-  edge_p = mix.draft.score_trie(
-    sess.d_cache, seq.block_table, sess.t, tokens, parents, depths,
-    embed_tokens, lm_head,
-  ).tolist()
-
+def _finish_trie(mix, seq, sess, trie, edge_p, max_len):
+  mx = mix.params.mix
+  _, _, depths, children, min_rank, best_l, ext_l = trie
   u, stopped_early = 0, False
   while children[u]:
     valid = [
@@ -66,9 +61,7 @@ def _try_copy_trie(mix, embed_tokens, lm_head, seq, sess, top, max_len):
   else:
     extra = []
 
-  if len(extra) < 3:
-    return None
-  return list(extra)
+  return list(extra) if len(extra) >= 3 else None
 
 def propose_mix(
   mix, embed_tokens, lm_head, sessions, list_seq, budget, temperature,
@@ -76,7 +69,6 @@ def propose_mix(
 ):
   s, mx = mix.params.spec, mix.params.mix
   extras, draft_probs = {}, {}
-  need_draft = []
 
   eligible, l_sessions, next_ids = [], [], []
   for seq in list_seq:
@@ -90,15 +82,44 @@ def propose_mix(
     eligible, mix.start.locate_batch(l_sessions, next_ids, mx.top_r),
   ))
 
+  tries = {}
+  b_tables, b_ctx, b_tok, b_par, b_dep, b_ids = [], [], [], [], [], []
   for seq in list_seq:
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
     if max_len <= 0:
       continue
     sess = sessions[seq.id]
     top = tops.get(seq.id, []) if max_len + 1 >= s.min_copy else []
-    if top:
-      copy_draft = _try_copy_trie(
-        mix, embed_tokens, lm_head, seq, sess, top, max_len,
+    if not top:
+      continue
+    trie = _prepare_trie(mix, seq, sess, top, max_len)
+    if trie is None:
+      continue
+    tries[seq.id] = trie
+    b_ids.append(seq.id)
+    b_tables.append(seq.block_table)
+    b_ctx.append(sess.t)
+    b_tok.append(trie[0])
+    b_par.append(trie[1])
+    b_dep.append(trie[2])
+
+  scored = {}
+  if b_ids:
+    d_cache = sessions[b_ids[0]].d_cache
+    edge_list = mix.draft.score_trie_batch(
+      d_cache, b_tables, b_ctx, b_tok, b_par, b_dep, embed_tokens, lm_head,
+    )
+    scored = dict(zip(b_ids, edge_list))
+
+  need_draft = []
+  for seq in list_seq:
+    max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
+    if max_len <= 0:
+      continue
+    trie = tries.get(seq.id)
+    if trie is not None:
+      copy_draft = _finish_trie(
+        mix, seq, sessions[seq.id], trie, scored[seq.id], max_len,
       )
       if copy_draft:
         extra = copy_draft[: budget]

@@ -31,6 +31,7 @@ DISPLAY_NAMES = {
   "bench_evo_infer_copygen": "CopyGen",
   "bench_evo_infer_copy_locator_sft": "CopyLocator\n(Pre-RL)",
   "bench_evo_infer_copy_locator": "CopyLocator\n(RL)",
+  "bench_evo_infer_copy_locator_dspark": "CopyLocator\n+ DSpark",
   "bench_evo_infer_dspark": "DSpark",
   "bench_evo_infer_mix": "Mix",
 }
@@ -109,12 +110,12 @@ def plot_section(items, section, baseline_name, out_path):
   labels = [r[2] for r in rows]
   colors = [COLORS[r[3]] for r in rows]
 
-  bar_w = 0.44
-  fig_w = max(9.6, 0.92 * len(rows) + 1.8)
+  bar_w = 0.53
+  fig_w = max(7.8, 0.78 * len(rows) + 1.4)
   fig, ax = plt.subplots(figsize=(fig_w, 3.05))
   x_pos = list(range(len(rows)))
   max_y = max(speeds)
-  ax.set_xlim(-0.58, len(rows) - 0.42)
+  ax.set_xlim(-0.52, len(rows) - 0.48)
   ax.set_ylim(0, max_y * 1.24)
   ax.axhline(1.0, color=REF_COLOR, linestyle="--", linewidth=1.2, zorder=2)
 

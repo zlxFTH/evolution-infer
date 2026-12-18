@@ -5,7 +5,7 @@ from ..dspark.cache import block_bytes as dspark_block_bytes
 from ..engine.drafter import SessionDrafter, load_ckpt, pack_1d, pack_selected
 from ..l_locator import commit_l_batch, session_bytes as l_session_bytes
 from ..r_locator import commit_r_batch, session_bytes as r_session_bytes
-from .model import Mix
+from . import model as mix_model
 from . import session as mix_session
 
 class MixDrafter(SessionDrafter):
@@ -27,7 +27,7 @@ class MixDrafter(SessionDrafter):
   @classmethod
   def build(cls, model, params):
     spec = params.spec
-    mix  = Mix(params)
+    mix  = mix_model.Mix(params)
     mix.load_components(
       load_ckpt(spec.dspark_ckpt),
       load_ckpt(spec.l_ckpt),

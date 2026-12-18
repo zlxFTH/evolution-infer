@@ -50,6 +50,17 @@ def paged_cross_attention(
     paged_ctx.plan = w
 
   o_ctx, lse_ctx = paged_ctx.plan.run(q, (k_cache, v_cache), return_lse=True)
+  if isinstance(intra_mask, list):
+    ext = _local_merge_ext()
+    outs = [
+      ext.local_attn_merge(
+        _contig(q[s:e]), _contig(k_blk[s:e]), _contig(v_blk[s:e]),
+        _contig(o_ctx[s:e]), _contig(lse_ctx[s:e]), _contig(m),
+        1, e - s, 2,
+      )
+      for (s, e), m in zip(pairwise(paged_ctx.q_offsets), intra_mask)
+    ]
+    return outs[0] if len(outs) == 1 else torch.cat(outs, dim=0)
   q_lens = [e - s for s, e in pairwise(paged_ctx.q_offsets)]
   if intra_mask in (None, "causal"):
     mode = 0 if intra_mask is None else 1

@@ -16,7 +16,7 @@ from scripts.bench_vllm_ar import (
   DATASET_DIR, DISPLAY_NAMES, build_summary, load_test_groups,
 )
 
-def _build_params(job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov):
+def _build_params(job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov, mix_ov):
   d = params_mod.Params()
   rt = replace(d.runtime, max_tot_tokens=job.get("max_len", 16384))
   sc = replace(d.scheduler, max_seqs=job.get("batch_size", 16))
@@ -29,13 +29,14 @@ def _build_params(job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov):
     l_locator=replace(d.l_locator, **l_ov) if l_ov else d.l_locator,
     r_locator=replace(d.r_locator, **r_ov) if r_ov else d.r_locator,
     copygen=replace(d.copygen, **cg_ov) if cg_ov else d.copygen,
+    mix=replace(d.mix, **mix_ov) if mix_ov else d.mix,
   )
 
 def _eval_cfg(
   model, groups, domains, limit, job, gpu_mem,
-  spec_ov=None, l_ov=None, r_ov=None, cg_ov=None,
+  spec_ov=None, l_ov=None, r_ov=None, cg_ov=None, mix_ov=None,
 ):
-  params = _build_params(job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov)
+  params = _build_params(job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov, mix_ov)
   model.params = params
   llm = None
   try:
@@ -178,6 +179,40 @@ def _run_dspark(run_one, job):
     return max(cands, key=lambda r: r["overall_tok_s"])
   return best_s3
 
+def _run_mix(run_one):
+  sp = {
+    "mode": "mix",
+    "l_ckpt": str(ROOT / "checkpoints/l_locator_rl.pt"),
+    "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
+    "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
+  }
+  # M1: sweep mix.uncertain at start_threshold=0.50
+  m1 = [
+    run_one(
+      f"m1_u{u:.2f}_th0.50", sp, l_ov={"start_threshold": 0.50},
+      mix_ov={"uncertain": u},
+    )
+    for u in (0.01, 0.03, 0.05, 0.10, 0.20)
+  ]
+  if max(m1, key=lambda r: r["overall_tok_s"]) is m1[-1]:
+    for u in (0.30, 0.40):
+      m1.append(run_one(
+        f"m1_u{u:.2f}_th0.50", sp, l_ov={"start_threshold": 0.50},
+        mix_ov={"uncertain": u},
+      ))
+  best_m1 = max(m1, key=lambda r: r["overall_tok_s"])
+  u_best = best_m1["mix"]["uncertain"]
+
+  # M2: sweep relaxed start_threshold at winning uncertain
+  m2 = [best_m1] + [
+    run_one(
+      f"m2_u{u_best:.2f}_th{th:.2f}", sp, l_ov={"start_threshold": th},
+      mix_ov={"uncertain": u_best},
+    )
+    for th in (0.30, 0.20)
+  ]
+  return max(m2, key=lambda r: r["overall_tok_s"])
+
 def main():
   model = globals()["MODEL"]
   job = globals()["JOB"]
@@ -215,10 +250,13 @@ def main():
       encoding="utf-8",
     )
 
-  def run_one(tag, spec_ov=None, l_ov=None, r_ov=None, cg_ov=None):
+  def run_one(
+    tag, spec_ov=None, l_ov=None, r_ov=None, cg_ov=None, mix_ov=None,
+  ):
     emit(f"=== RUN {tag} ===")
     summary = _eval_cfg(
-      model, groups, domains, limit, job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov,
+      model, groups, domains, limit, job, gpu_mem,
+      spec_ov, l_ov, r_ov, cg_ov, mix_ov,
     )
     overall = summary["all"]["Overall"]["output_tok_s"]
     parts = [
@@ -233,6 +271,7 @@ def main():
       "l_locator": l_ov,
       "r_locator": r_ov,
       "copygen": cg_ov,
+      "mix": mix_ov,
       "overall_tok_s": overall,
       "results": summary,
     }
@@ -245,6 +284,8 @@ def main():
       best = _run_copygen(run_one)
     elif task == "dspark":
       best = _run_dspark(run_one, job)
+    elif task == "mix":
+      best = _run_mix(run_one)
     else:
       best = _run_copy_locator(run_one)
     save(best)
