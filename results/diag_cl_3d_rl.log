@@ -1,0 +1,40 @@
+
+[copygen/code   | cot_on ] out= 80238 wall= 100.0s ( 802.3 tok/s) | steps=1422 (graph=150 eager=1272)
+  Time(ms/step): L=1.92 R=3.40 graph=38.74 eager27B=52.52 commit=2.40 snap+replay=6.72 (prefill_tot=6281ms)
+  CopyTriggers=5022 zero_acc=1305 (26.0%) avg_draft=22.84 avg_acc=12.33 avg_waste=10.51
+  OV breakdown: ov=0: n=3747(75%) zero=30% acc=9.9/22.1 | ov=1: n=503(10%) zero=22% acc=14.8/19.7 | ov=2: n=257(5%) zero=13% acc=5.3/7.4 | ov=3+: n=515(10%) zero=11% acc=31.1/39.0
+
+[copygen/code   | cot_off] out= 16213 wall=  16.8s ( 966.4 tok/s) | steps=189 (graph=78 eager=111)
+  Time(ms/step): L=1.60 R=1.47 graph=39.24 eager27B=54.07 commit=2.11 snap+replay=1.70 (prefill_tot=6348ms)
+  CopyTriggers=168 zero_acc=6 (3.6%) avg_draft=95.71 avg_acc=86.96 avg_waste=8.74
+  OV breakdown: ov=0: n=99(59%) zero=4% acc=93.1/100.3 | ov=1: n=18(11%) zero=6% acc=3.8/6.1 | ov=2: n=4(2%) zero=0% acc=11.2/12.0 | ov=3+: n=47(28%) zero=2% acc=112.3/127.5
+
+[codex          | cot_on ] out= 21800 wall= 116.4s ( 187.3 tok/s) | steps=2171 (graph=591 eager=1580)
+  Time(ms/step): L=1.59 R=1.18 graph=37.21 eager27B=41.40 commit=2.03 snap+replay=4.00 (prefill_tot=9279ms)
+  CopyTriggers=3092 zero_acc=1291 (41.8%) avg_draft=6.30 avg_acc=2.85 avg_waste=3.46
+  OV breakdown: ov=0: n=2543(82%) zero=43% acc=3.0/6.5 | ov=1: n=292(9%) zero=45% acc=1.8/5.3 | ov=2: n=102(3%) zero=27% acc=1.8/4.5 | ov=3+: n=155(5%) zero=27% acc=3.4/6.3
+
+[codex          | cot_off] out=  8361 wall=  38.8s ( 215.3 tok/s) | steps=602 (graph=193 eager=409)
+  Time(ms/step): L=1.50 R=1.12 graph=37.26 eager27B=42.81 commit=2.07 snap+replay=3.48 (prefill_tot=9039ms)
+  CopyTriggers=805 zero_acc=220 (27.3%) avg_draft=9.15 avg_acc=4.82 avg_waste=4.33
+  OV breakdown: ov=0: n=559(69%) zero=31% acc=4.5/8.6 | ov=1: n=92(11%) zero=20% acc=5.9/11.0 | ov=2: n=35(4%) zero=11% acc=6.6/9.4 | ov=3+: n=119(15%) zero=21% acc=4.8/10.4
+
+[chatgpt        | cot_on ] out= 38324 wall= 209.9s ( 182.5 tok/s) | steps=4393 (graph=1999 eager=2394)
+  Time(ms/step): L=1.45 R=1.02 graph=36.42 eager27B=41.80 commit=2.11 snap+replay=3.41 (prefill_tot=833ms)
+  CopyTriggers=5438 zero_acc=2596 (47.7%) avg_draft=5.34 avg_acc=1.57 avg_waste=3.78
+  OV breakdown: ov=0: n=4410(81%) zero=51% acc=1.4/5.3 | ov=1: n=557(10%) zero=39% acc=1.6/5.1 | ov=2: n=195(4%) zero=35% acc=2.1/5.0 | ov=3+: n=276(5%) zero=25% acc=4.3/7.2
+
+[chatgpt        | cot_off] out= 24798 wall= 177.0s ( 140.1 tok/s) | steps=3857 (graph=1908 eager=1949)
+  Time(ms/step): L=1.39 R=0.76 graph=36.42 eager27B=40.30 commit=2.07 snap+replay=2.78 (prefill_tot=1008ms)
+  CopyTriggers=3330 zero_acc=1330 (39.9%) avg_draft=5.50 avg_acc=1.80 avg_waste=3.70
+  OV breakdown: ov=0: n=2639(79%) zero=41% acc=1.7/5.4 | ov=1: n=378(11%) zero=40% acc=1.6/5.0 | ov=2: n=135(4%) zero=41% acc=1.6/4.6 | ov=3+: n=178(5%) zero=26% acc=4.1/8.1
+
+[dspark         | cot_on ] out= 29486 wall= 139.6s ( 211.2 tok/s) | steps=2739 (graph=805 eager=1934)
+  Time(ms/step): L=1.65 R=1.45 graph=36.91 eager27B=41.63 commit=2.25 snap+replay=4.68 (prefill_tot=1052ms)
+  CopyTriggers=4628 zero_acc=1975 (42.7%) avg_draft=5.85 avg_acc=1.92 avg_waste=3.93
+  OV breakdown: ov=0: n=3666(79%) zero=45% acc=1.8/5.8 | ov=1: n=483(10%) zero=42% acc=1.5/4.9 | ov=2: n=171(4%) zero=38% acc=1.9/4.9 | ov=3+: n=308(7%) zero=18% acc=4.6/8.2
+
+[dspark         | cot_off] out= 29498 wall= 132.6s ( 222.5 tok/s) | steps=2562 (graph=414 eager=2148)
+  Time(ms/step): L=1.66 R=1.57 graph=37.03 eager27B=41.16 commit=2.17 snap+replay=5.08 (prefill_tot=1121ms)
+  CopyTriggers=4779 zero_acc=1890 (39.5%) avg_draft=5.67 avg_acc=1.96 avg_waste=3.70
+  OV breakdown: ov=0: n=3480(73%) zero=44% acc=1.8/5.5 | ov=1: n=570(12%) zero=35% acc=1.9/6.0 | ov=2: n=227(5%) zero=28% acc=2.3/5.1 | ov=3+: n=502(11%) zero=23% acc=3.4/6.6

@@ -1,0 +1,9 @@
+=== RUN cg_th0.30 ===
+  Overall=234.5 | codex(cot)=92.1 codex(cot)=71.5 chatgpt(cot)=140.8 chatgpt(cot)=153.8
+=== RUN cg_th0.50 ===
+  Overall=224.4 | codex(cot)=103.2 codex(cot)=68.7 chatgpt(cot)=136.4 chatgpt(cot)=171.5
+=== RUN cg_th0.70 ===
+  Overall=237.3 | codex(cot)=94.9 codex(cot)=78.8 chatgpt(cot)=131.6 chatgpt(cot)=167.4
+=== RUN cg_th0.85 ===
+  Overall=259.9 | codex(cot)=133.8 codex(cot)=71.7 chatgpt(cot)=135.0 chatgpt(cot)=172.7
+BEST: cg_th0.85 overall=259.9

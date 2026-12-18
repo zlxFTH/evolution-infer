@@ -9,11 +9,10 @@ from scripts.bench_evo_infer_ar import run_bench
 
 def main():
   run_bench(
-    ROOT / "results/bench_evo_infer_ngram5_16.json",
-    {
-      "mode": "ngram",
-      "ngram_size": 5,
-      "ngram_draft": 16,
+    ROOT / "results/bench_evo_infer_dspark.json",
+    spec_overrides={
+      "mode": "dspark",
+      "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
     },
   )
 

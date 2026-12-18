@@ -21,8 +21,8 @@ class Scheduler:
   max_seqs: int = 16
 
 SPEC_MODES = (
-  'none', 'dspark', 'ngram', 'copygen', 'copy_locator',
-  'copygen+dspark', 'copy_locator+dspark', 'mix',
+  'none', 'dspark', 'copygen', 'copy_locator',
+  'copy_locator+dspark', 'mix',
 )
 
 @dataclass
@@ -36,8 +36,8 @@ class Spec:
   l_ckpt        : str | None      = None
   r_ckpt        : str | None      = None
   dspark_ckpt   : str | None      = None
-  ngram_size    : int             = 4
-  ngram_draft   : int             = 16
+  eager_cost    : float           = 0.0
+  max_batch_draft: int            = 0
 
   def __post_init__(self):
     assert isinstance(self.mode, str) and self.mode in SPEC_MODES
@@ -52,13 +52,13 @@ class LLocator:
   num_heads      : int   = 8
   num_layers     : int   = 2
   right_window   : int   = 64
-  start_threshold: float = 0.5
+  start_threshold: float = 0.02
 
 @dataclass
 class RLocator:
   num_heads     : int   = 4
   scan_chunk    : int   = 64
-  stop_threshold: float = 0.5
+  stop_threshold: float = 0.3
 
 @dataclass
 class DSpark:
@@ -68,14 +68,14 @@ class DSpark:
   num_heads   : int = 16
   num_kv_heads: int = 4
   head_dim    : int = 128
-  head_hidden : int = 512
-  markov_rank : int = 128
+  head_hidden   : int  = 512
+  markov_rank   : int  = 128
+  use_cuda_graph: bool = True
 
 @dataclass
 class Mix:
-  top_r           : int   = 8
-  early_stop_eps  : float = 1e-3
-  branch_threshold: float = 0.8
+  top_r    : int   = 4
+  uncertain: float = 0.05
 
 @dataclass
 class Cache:

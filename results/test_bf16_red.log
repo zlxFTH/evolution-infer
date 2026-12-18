@@ -1,0 +1,5 @@
+=== START test_bf16_red 2026-12-17 04:45:22 ===
+default allow_bf16_reduced_precision_reduction: True
+after set: False
+[bf16_red=False | codex cot_off uncapped] reqs=195 out=84166 time=564.7s out_tok/s=149.0 tot_tok/s=788.8 cut=1
+=== END test_bf16_red EXIT_CODE=0 2026-12-17 05:11:33 ===

@@ -3,7 +3,10 @@ class Scheduler:
     self.params = params
 
   def schedule(self, probs, max_lens):
-    pre_probs = probs.float().cumprod(dim=1).tolist()
+    if isinstance(probs, list):
+      pre_probs = probs
+    else:
+      pre_probs = probs.float().cumprod(dim=1).tolist()
     cands = [
       (p, b)
       for b, (row, lim) in enumerate(zip(pre_probs, max_lens))
@@ -13,6 +16,7 @@ class Scheduler:
     n = len(max_lens)
 
     s        = self.params.spec
+    cap      = s.max_batch_draft
     best_k   = 0
     best_tps = float(n)
     expected = float(n)
@@ -20,10 +24,14 @@ class Scheduler:
     fail_sum = 0.0
 
     for k, (p, b) in enumerate(cands, start=1):
+      if cap > 0 and k > cap:
+        break
       expected   += p
       fail_sum   += cur_surv[b] - p
       cur_surv[b] = p
-      cost = 1.0 + s.verify_cost * k + s.undo_cost * fail_sum
+      cost = (
+        1.0 + s.eager_cost + s.verify_cost * k + s.undo_cost * fail_sum
+      )
       tps  = expected / cost
       if tps > best_tps:
         best_k, best_tps = k, tps

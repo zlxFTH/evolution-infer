@@ -1,36 +1,15 @@
-import math
-
-import torch
-
 from .. import dspark
+from ..dspark import drafter as dspark_drafter
 from ..l_locator import LSession
 from ..r_locator import RSession
-
-def _future_lcp(tokens, pos_a, pos_b, max_len):
-  k = 0
-  while k < max_len and tokens[pos_a + 1 + k] == tokens[pos_b + 1 + k]:
-    k += 1
-  return k
-
-def _build_agree(tokens, top, probs, best_i, max_extra, device):
-  if max_extra <= 0:
-    return torch.empty(0, device=device, dtype=torch.float32)
-  l_star = top[best_i][0]
-  agree  = torch.zeros(max_extra, device=device, dtype=torch.float32)
-  for (pos, _), prob in zip(top, probs.tolist()):
-    lcp = max_extra if pos == l_star else _future_lcp(
-      tokens, pos, l_star, max_extra,
-    )
-    if lcp > 0:
-      agree[: lcp] += prob
-  return agree
+from .model import _build_prefix_trie
 
 class MixSession:
   def __init__(self, mix, prompt_ids, max_new_tokens, d_cache):
-    self.mix     = mix
-    self.params  = mix.params
-    self.l_sess  = LSession(mix.start, prompt_ids, max_new_tokens)
-    self.r_sess  = RSession(mix.end, prompt_ids, max_new_tokens)
+    self.mix = mix
+    self.params = mix.params
+    self.l_sess = LSession(mix.start, prompt_ids, max_new_tokens)
+    self.r_sess = RSession(mix.end, prompt_ids, max_new_tokens)
     self.d_cache = d_cache
 
   @property
@@ -40,85 +19,59 @@ class MixSession:
   def locate(self, next_id):
     return self.l_sess.locate(next_id, self.params.mix.top_r)
 
-  def locate_utility(self, l, p_copy, agree, verify_probs, max_draft_len):
-    r = self.r_sess
-    return self.mix.end.locate_utility(
-      r.x[: r.t], l, r.last_q, p_copy, agree, verify_probs, max_draft_len,
-    )
-
-def _try_copy_known_prefix(
-  mix, embed_tokens, lm_head, seq, sess, top, max_len,
-):
+def _try_copy_trie(mix, embed_tokens, lm_head, seq, sess, top, max_len):
   s, ds, mx = mix.params.spec, mix.params.dspark, mix.params.mix
-  top       = [(pos, sc) for pos, sc in top if sess.t - pos >= s.min_copy]
+  top = [(pos, sc) for pos, sc in top if sess.t - pos >= s.min_copy]
   if not top:
     return None
-  d_cache = sess.d_cache
-  btable  = seq.block_table
-  dev     = d_cache.k[0].device
-  p_copy  = 1.0 / (1.0 + math.exp(-top[0][1]))
 
-  if len(top) == 1:
-    l_star    = top[0][0]
-    agree     = None
-    max_extra = min(sess.t - l_star - 1, max_len)
-    w         = min(ds.mix_size, max_extra)
-    if w >= 1:
-      pref = torch.tensor(
-        seq.tokens[l_star : l_star + 1 + w], dtype=torch.long, device=dev,
-      )
-      v_probs = mix.draft.verify_prefix(
-        d_cache, btable, sess.t, pref, embed_tokens, lm_head,
-      )
-    else:
-      v_probs = None
-  else:
-    win = min(ds.mix_size, max_len)
-    branches = [
-      seq.tokens[pos + 1 : min(sess.t, pos + 1 + win)] for pos, _ in top
-    ]
-    b_scores, b_probs = mix.draft.evaluate_branches(
-      d_cache, btable, sess.t, seq.tokens[-1], branches,
-      embed_tokens, lm_head,
-    )
-    fine_logits = torch.tensor(
-      [sc for _, sc in top], device=dev, dtype=torch.float32,
-    )
-    probs     = (fine_logits + b_scores).softmax(dim=0)
-    best_i    = int(probs.argmax().item())
-    l_star    = top[best_i][0]
-    max_extra = min(sess.t - l_star - 1, max_len)
-    agree     = _build_agree(
-      seq.tokens, top, probs, best_i, max_extra, dev,
-    )
-    v_probs = b_probs[best_i]
-    want_w  = min(ds.mix_size, max_extra)
-    have_w  = v_probs.numel()
-    alive   = (
-      have_w == 0
-      or float(v_probs.cumprod(0)[-1].item()) >= mx.early_stop_eps
-    )
-    branch_ok = (
-      have_w < max_extra and float(agree[have_w]) >= mx.branch_threshold
-    )
-    if want_w > have_w and alive and branch_ok:
-      pref = torch.tensor(
-        seq.tokens[l_star : l_star + 1 + want_w],
-        dtype=torch.long, device=dev,
-      )
-      v_probs = mix.draft.verify_prefix(
-        d_cache, btable, sess.t, pref, embed_tokens, lm_head,
-      )
+  w = min(ds.mix_size, max_len)
+  branches, starts, can_extend = [], [], []
+  for pos, _ in top:
+    end = min(sess.t, pos + 1 + w)
+    b = seq.tokens[pos + 1 : end]
+    branches.append(b)
+    starts.append(pos)
+    can_extend.append(len(b) == w and end < sess.t and w < max_len)
 
-  copy_d, copy_util = sess.locate_utility(
-    l_star, p_copy, agree, v_probs, max_len,
+  tokens, parents, depths, children, min_rank, best_l, ext_l = (
+    _build_prefix_trie(seq.tokens[-1], branches, starts, can_extend)
   )
-  if copy_d >= s.min_copy - 1 and copy_util > 1.0:
-    return list(seq.tokens[l_star + 1 : l_star + 1 + copy_d])
-  return None
+  if len(tokens) <= 1:
+    return None
+
+  edge_p = mix.draft.score_trie(
+    sess.d_cache, seq.block_table, sess.t, tokens, parents, depths,
+    embed_tokens, lm_head,
+  ).tolist()
+
+  u, stopped_early = 0, False
+  while children[u]:
+    valid = [
+      v for v in children[u].values() if edge_p[v - 1] >= mx.uncertain
+    ]
+    if not valid:
+      stopped_early = True
+      break
+    u = min(valid, key=lambda v: min_rank[v])
+
+  if not stopped_early and ext_l[u] is not None:
+    l_star = ext_l[u]
+    r = sess.r_sess.locate(l_star, max_len)
+    extra = seq.tokens[l_star + 1 : r]
+  elif u > 0:
+    l_star = best_l[u]
+    extra = seq.tokens[l_star + 1 : l_star + 1 + depths[u]]
+  else:
+    extra = []
+
+  if len(extra) < 3:
+    return None
+  return list(extra)
 
 def propose_mix(
   mix, embed_tokens, lm_head, sessions, list_seq, budget, temperature,
+  draft_graph=None, scheduler=None,
 ):
   s, mx = mix.params.spec, mix.params.mix
   extras, draft_probs = {}, {}
@@ -127,7 +80,7 @@ def propose_mix(
   eligible, l_sessions, next_ids = [], [], []
   for seq in list_seq:
     max_len = min(seq.max_gen_tokens - seq.num_gen_tokens - 1, budget)
-    sess    = sessions[seq.id]
+    sess = sessions[seq.id]
     if max_len > 0 and max_len + 1 >= s.min_copy and sess.t >= s.min_copy:
       eligible.append(seq.id)
       l_sessions.append(sess.l_sess)
@@ -141,13 +94,13 @@ def propose_mix(
     if max_len <= 0:
       continue
     sess = sessions[seq.id]
-    top  = tops.get(seq.id, []) if max_len + 1 >= s.min_copy else []
+    top = tops.get(seq.id, []) if max_len + 1 >= s.min_copy else []
     if top:
-      copy_draft = _try_copy_known_prefix(
+      copy_draft = _try_copy_trie(
         mix, embed_tokens, lm_head, seq, sess, top, max_len,
       )
       if copy_draft:
-        extra = copy_draft[:budget]
+        extra = copy_draft[: budget]
         if extra:
           extras[seq.id] = extra
           budget -= len(extra)
@@ -156,23 +109,13 @@ def propose_mix(
 
   if not need_draft or budget <= 0:
     return extras, draft_probs
-  d_cache  = sessions[need_draft[0].id].d_cache
-  btables  = [seq.block_table for seq in need_draft]
+  d_cache = sessions[need_draft[0].id].d_cache
   ctx_lens = [sessions[seq.id].t for seq in need_draft]
-  last_ids = [seq.tokens[-1] for seq in need_draft]
-  drafts, conf_probs, probs = mix.draft.draft(
-    d_cache, btables, ctx_lens, last_ids, embed_tokens, lm_head, temperature,
+  sched = scheduler or dspark.Scheduler(mix.params)
+  more, more_probs = dspark_drafter.draft_and_schedule(
+    mix.draft, d_cache, draft_graph, sched, embed_tokens, lm_head,
+    need_draft, ctx_lens, budget, temperature,
   )
-  max_lens = [
-    max(0, seq.max_gen_tokens - seq.num_gen_tokens - 1) for seq in need_draft
-  ]
-  sched   = dspark.Scheduler(mix.params)
-  lengths = sched.schedule(conf_probs, max_lens)
-  for row, (seq, draft, length) in enumerate(zip(need_draft, drafts, lengths)):
-    take = min(length, budget)
-    if take > 0:
-      extras[seq.id] = list(draft[: take])
-      if probs is not None:
-        draft_probs[seq.id] = probs[row, : take]
-      budget -= take
+  extras.update(more)
+  draft_probs.update(more_probs)
   return extras, draft_probs

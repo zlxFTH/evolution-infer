@@ -1,50 +1,50 @@
-[copygen/code       | cot_on ] reqs= 57 out=158620 time= 506.6s out_tok/s= 313.1 tot_tok/s= 497.8 cut=0
-[copygen/code       | cot_off] reqs= 57 out= 32756 time= 119.5s out_tok/s= 274.0 tot_tok/s=1071.6 cut=0
-[copygen/contract   | cot_on ] reqs= 35 out= 86548 time= 391.6s out_tok/s= 221.0 tot_tok/s= 599.9 cut=0
-[copygen/contract   | cot_off] reqs= 35 out= 36249 time= 138.8s out_tok/s= 261.1 tot_tok/s=1350.0 cut=0
-[copygen/literature | cot_on ] reqs= 36 out= 27697 time=  91.1s out_tok/s= 304.0 tot_tok/s= 788.8 cut=0
-[copygen/literature | cot_off] reqs= 36 out=  7970 time=  38.3s out_tok/s= 207.9 tot_tok/s=1374.5 cut=0
-[codex              | cot_on ] reqs=196 out=154883 time= 880.6s out_tok/s= 175.9 tot_tok/s= 631.3 cut=0
-[codex              | cot_off] reqs=195 out= 84166 time= 565.3s out_tok/s= 148.9 tot_tok/s= 788.1 cut=1
-[claude             | cot_on ] reqs=100 out= 43255 time= 300.9s out_tok/s= 143.7 tot_tok/s=1110.1 cut=0
-[claude             | cot_off] reqs=100 out= 18372 time= 129.7s out_tok/s= 141.6 tot_tok/s=2758.7 cut=0
-[chatgpt            | cot_on ] reqs=100 out=191553 time= 820.7s out_tok/s= 233.4 tot_tok/s= 302.9 cut=1
-[chatgpt            | cot_off] reqs=100 out=128946 time= 592.3s out_tok/s= 217.7 tot_tok/s= 326.9 cut=0
-[dspark             | cot_on ] reqs=100 out=127362 time= 413.1s out_tok/s= 308.3 tot_tok/s= 347.8 cut=0
-[dspark             | cot_off] reqs=100 out=108057 time= 584.6s out_tok/s= 184.8 tot_tok/s= 224.5 cut=0
+[copygen/code       | cot_on ] reqs= 57 out=157713 time= 537.6s out_tok/s= 293.4 tot_tok/s= 467.4 cut=3
+[copygen/code       | cot_off] reqs= 57 out= 32756 time= 119.3s out_tok/s= 274.5 tot_tok/s=1073.4 cut=0
+[copygen/contract   | cot_on ] reqs= 35 out= 86251 time= 380.6s out_tok/s= 226.6 tot_tok/s= 616.5 cut=1
+[copygen/contract   | cot_off] reqs= 35 out= 36249 time= 138.7s out_tok/s= 261.3 tot_tok/s=1351.0 cut=0
+[copygen/literature | cot_on ] reqs= 36 out= 27330 time=  90.8s out_tok/s= 301.0 tot_tok/s= 787.4 cut=3
+[copygen/literature | cot_off] reqs= 36 out=  7970 time=  38.3s out_tok/s= 208.0 tot_tok/s=1375.2 cut=0
+[codex              | cot_on ] reqs=196 out=141479 time= 836.0s out_tok/s= 169.2 tot_tok/s= 649.0 cut=19
+[codex              | cot_off] reqs=195 out= 70599 time= 298.5s out_tok/s= 236.6 tot_tok/s=1447.2 cut=23
+[claude             | cot_on ] reqs=100 out= 35418 time= 221.4s out_tok/s= 159.9 tot_tok/s=1473.3 cut=6
+[claude             | cot_off] reqs=100 out= 18687 time= 129.9s out_tok/s= 143.9 tot_tok/s=2758.5 cut=6
+[chatgpt            | cot_on ] reqs=100 out=183530 time= 818.9s out_tok/s= 224.1 tot_tok/s= 293.8 cut=6
+[chatgpt            | cot_off] reqs=100 out=120901 time= 570.3s out_tok/s= 212.0 tot_tok/s= 325.4 cut=7
+[dspark             | cot_on ] reqs=100 out=131176 time= 471.0s out_tok/s= 278.5 tot_tok/s= 313.1 cut=3
+[dspark             | cot_off] reqs=100 out=108658 time= 780.2s out_tok/s= 139.3 tot_tok/s= 169.0 cut=11
 
 === cot_on ===
 domain             | reqs | prompt  | output  | time(s) | out_tok/s | tot_tok/s | cut
-copygen/code       |   57 |   93561 |  158620 |   506.6 |     313.1 |     497.8 |   0
-copygen/contract   |   35 |  148374 |   86548 |   391.6 |     221.0 |     599.9 |   0
-copygen/literature |   36 |   44174 |   27697 |    91.1 |     304.0 |     788.8 |   0
-codex              |  196 |  401084 |  154883 |   880.6 |     175.9 |     631.3 |   0
-claude             |  100 |  290813 |   43255 |   300.9 |     143.7 |    1110.1 |   0
-chatgpt            |  100 |   57073 |  191553 |   820.7 |     233.4 |     302.9 |   1
-dspark             |  100 |   16301 |  127362 |   413.1 |     308.3 |     347.8 |   0
-Overall            |  624 | 1051380 |  789918 |  3404.7 |     232.0 |     540.8 |   1
+copygen/code       |   57 |   93561 |  157713 |   537.6 |     293.4 |     467.4 |   3
+copygen/contract   |   35 |  148374 |   86251 |   380.6 |     226.6 |     616.5 |   1
+copygen/literature |   36 |   44174 |   27330 |    90.8 |     301.0 |     787.4 |   3
+codex              |  196 |  401084 |  141479 |   836.0 |     169.2 |     649.0 |  19
+claude             |  100 |  290813 |   35418 |   221.4 |     159.9 |    1473.3 |   6
+chatgpt            |  100 |   57073 |  183530 |   818.9 |     224.1 |     293.8 |   6
+dspark             |  100 |   16301 |  131176 |   471.0 |     278.5 |     313.1 |   3
+Overall            |  624 | 1051380 |  762897 |  3356.3 |     227.3 |     540.6 |  41
 
 === cot_off ===
 domain             | reqs | prompt  | output  | time(s) | out_tok/s | tot_tok/s | cut
-copygen/code       |   57 |   95346 |   32756 |   119.5 |     274.0 |    1071.6 |   0
-copygen/contract   |   35 |  151139 |   36249 |   138.8 |     261.1 |    1350.0 |   0
-copygen/literature |   36 |   44726 |    7970 |    38.3 |     207.9 |    1374.5 |   0
-codex              |  195 |  361333 |   84166 |   565.3 |     148.9 |     788.1 |   1
-claude             |  100 |  339560 |   18372 |   129.7 |     141.6 |    2758.7 |   0
-chatgpt            |  100 |   64667 |  128946 |   592.3 |     217.7 |     326.9 |   0
-dspark             |  100 |   23177 |  108057 |   584.6 |     184.8 |     224.5 |   0
-Overall            |  623 | 1079948 |  416516 |  2168.7 |     192.1 |     690.0 |   1
+copygen/code       |   57 |   95346 |   32756 |   119.3 |     274.5 |    1073.4 |   0
+copygen/contract   |   35 |  151139 |   36249 |   138.7 |     261.3 |    1351.0 |   0
+copygen/literature |   36 |   44726 |    7970 |    38.3 |     208.0 |    1375.2 |   0
+codex              |  195 |  361333 |   70599 |   298.5 |     236.6 |    1447.2 |  23
+claude             |  100 |  339560 |   18687 |   129.9 |     143.9 |    2758.5 |   6
+chatgpt            |  100 |   64667 |  120901 |   570.3 |     212.0 |     325.4 |   7
+dspark             |  100 |   23177 |  108658 |   780.2 |     139.3 |     169.0 |  11
+Overall            |  623 | 1079948 |  395820 |  2075.2 |     190.7 |     711.2 |  47
 
 === all ===
 domain             | reqs | prompt  | output  | time(s) | out_tok/s | tot_tok/s | cut
-copygen/code       |  114 |  188907 |  191376 |   626.1 |     305.6 |     607.3 |   0
-copygen/contract   |   70 |  299513 |  122797 |   530.4 |     231.5 |     796.1 |   0
-copygen/literature |   72 |   88900 |   35667 |   129.5 |     275.5 |     962.3 |   0
-codex              |  391 |  762417 |  239049 |  1445.9 |     165.3 |     692.6 |   1
-claude             |  200 |  630373 |   61627 |   430.7 |     143.1 |    1606.8 |   0
-chatgpt            |  200 |  121740 |  320499 |  1413.0 |     226.8 |     313.0 |   1
-dspark             |  200 |   39478 |  235419 |   997.7 |     236.0 |     275.5 |   0
-Overall            | 1247 | 2131328 | 1206434 |  5573.4 |     216.5 |     598.9 |   2
+copygen/code       |  114 |  188907 |  190469 |   656.9 |     289.9 |     577.5 |   3
+copygen/contract   |   70 |  299513 |  122500 |   519.3 |     235.9 |     812.7 |   1
+copygen/literature |   72 |   88900 |   35300 |   129.1 |     273.4 |     961.8 |   3
+codex              |  391 |  762417 |  212078 |  1134.4 |     186.9 |     859.0 |  42
+claude             |  200 |  630373 |   54105 |   351.3 |     154.0 |    1948.4 |  12
+chatgpt            |  200 |  121740 |  304431 |  1389.1 |     219.2 |     306.8 |  13
+dspark             |  200 |   39478 |  239834 |  1251.2 |     191.7 |     223.2 |  14
+Overall            | 1247 | 2131328 | 1158717 |  5431.4 |     213.3 |     605.7 |  88
 
-Saved evo_infer AR baseline to /root/autodl-tmp/evolution-infer/results/bench_evo_infer_ar.json
+Saved evo_infer baseline to /root/autodl-tmp/evolution-infer/results/bench_evo_infer_ar.json
 EXIT_CODE=0

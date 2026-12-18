@@ -33,8 +33,9 @@ class RSession:
     self.last_q          = q
 
   @torch.no_grad()
-  def locate(self, l):
-    return self.model.locate(self.x[: self.t], l, self.last_q)
+  def locate(self, l, max_len=None):
+    limit = self.t if max_len is None else min(self.t, l + 1 + max_len)
+    return self.model.locate(self.x[: limit], l, self.last_q)
 
 class RLocator(nn.Module):
   def __init__(self, params):
@@ -57,9 +58,6 @@ class RLocator(nn.Module):
   # hidden: 4 * list[(n, d_model)]
   def encode_src(self, hidden):
     return self.src_encoder(hidden)
-
-  def prepare(self):
-    self.gdn.prepare()
 
   # hidden: 4 * list[(n, d_model)]
   def encode_query(self, hidden):

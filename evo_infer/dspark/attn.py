@@ -9,6 +9,16 @@ from ..ops.cuda_ext import load_cuda
 
 _EMPTY_MASK = {}
 
+def empty_mask(device):
+  mask = _EMPTY_MASK.get(device)
+  if mask is None:
+    mask = torch.empty(0, dtype=torch.bool, device=device)
+    _EMPTY_MASK[device] = mask
+  return mask
+
+def _contig(t):
+  return t if t.is_contiguous() else t.contiguous()
+
 def _local_merge_ext():
   src = Path(__file__).resolve().parents[2] / "csrc" / "local_attn_merge.cu"
   return load_cuda("evo_infer_local_attn_merge", src)
@@ -43,15 +53,12 @@ def paged_cross_attention(
   q_lens = [e - s for s, e in pairwise(paged_ctx.q_offsets)]
   if intra_mask in (None, "causal"):
     mode = 0 if intra_mask is None else 1
-    mask = _EMPTY_MASK.get(q.device)
-    if mask is None:
-      mask = torch.empty(0, dtype=torch.bool, device=q.device)
-      _EMPTY_MASK[q.device] = mask
+    mask = empty_mask(q.device)
   else:
     mode = 2
-    mask = intra_mask.contiguous()
+    mask = _contig(intra_mask)
   return _local_merge_ext().local_attn_merge(
-    q.contiguous(), k_blk.contiguous(), v_blk.contiguous(),
-    o_ctx.contiguous(), lse_ctx.contiguous(), mask,
+    _contig(q), _contig(k_blk), _contig(v_blk),
+    _contig(o_ctx), _contig(lse_ctx), mask,
     len(q_lens), q_lens[0], mode,
   )

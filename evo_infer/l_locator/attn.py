@@ -14,6 +14,7 @@ from ..utils.norm import RMSNorm
 from ..utils.rope import apply_interleaved_rope
 
 ROPE_BASE = 1000.0
+SCORE_CHUNK = 2048
 
 def _threshold_logit(threshold):
   return math.log(threshold / (1.0 - threshold))
@@ -189,8 +190,6 @@ class LLocator(nn.Module):
   def locate_batch(self, sessions, next_ids, top_k):
     if not sessions:
       return []
-    if len(sessions) == 1:
-      return [sessions[0].locate(next_ids[0], top_k)]
 
     out    = [[] for _ in sessions]
     active = []
@@ -220,23 +219,36 @@ class LLocator(nn.Module):
     meta = torch.tensor((pos_l, ov_l, t_l), dtype=torch.long, device=dev)
     pos, ov, t_t = meta[0], meta[1], meta[2]
     offs = torch.arange(w, device=dev)
-    win  = pos[:, None] + offs[None, :]
-    ok   = win < t_t[:, None]
-    safe = win.minimum(t_t[:, None] - 1)
 
-    k_win = ref.new_empty((off, w, nh, hd))
-    v_win = ref.new_empty((off, w, nh, hd))
-    q_all = ref.new_empty((off, d))
-    for _, _, sess, a, b in active:
-      flat = safe[a : b].reshape(-1)
-      torch.index_select(sess.k, 0, flat, out=k_win[a : b].view(-1, nh, hd))
-      torch.index_select(sess.v, 0, flat, out=v_win[a : b].view(-1, nh, hd))
-      q_all[a : b] = sess.last_q
+    scores = []
+    for c0 in range(0, off, SCORE_CHUNK):
+      c1   = min(off, c0 + SCORE_CHUNK)
+      m    = c1 - c0
+      win  = pos[c0 : c1, None] + offs[None, :]
+      ok   = win < t_t[c0 : c1, None]
+      safe = win.minimum(t_t[c0 : c1, None] - 1)
 
-    scores = self._score_windows(
-      k_win.transpose(1, 2), v_win.transpose(1, 2), ok[:, None, None, :],
-      pos, ov, t_t, q_all,
-    ).tolist()
+      k_win = ref.new_empty((m, w, nh, hd))
+      v_win = ref.new_empty((m, w, nh, hd))
+      q_all = ref.new_empty((m, d))
+      for _, _, sess, a, b in active:
+        s0, s1 = max(a, c0), min(b, c1)
+        if s0 >= s1:
+          continue
+        l0, l1 = s0 - c0, s1 - c0
+        flat   = safe[l0 : l1].reshape(-1)
+        torch.index_select(
+          sess.k, 0, flat, out=k_win[l0 : l1].view(-1, nh, hd),
+        )
+        torch.index_select(
+          sess.v, 0, flat, out=v_win[l0 : l1].view(-1, nh, hd),
+        )
+        q_all[l0 : l1] = sess.last_q
+
+      scores.extend(self._score_windows(
+        k_win.transpose(1, 2), v_win.transpose(1, 2), ok[:, None, None, :],
+        pos[c0 : c1], ov[c0 : c1], t_t[c0 : c1], q_all,
+      ).tolist())
     thresh = _threshold_logit(cfg.start_threshold)
     for idx, cands, _, a, b in active:
       sub = scores[a : b]

@@ -13,15 +13,16 @@ class CopyLocatorDrafter(SessionDrafter):
 
   def __init__(self, l_locator, r_locator):
     super().__init__()
-    self.l_locator     = l_locator
-    self.r_locator     = r_locator
-    self.min_copy      = l_locator.params.spec.min_copy
-    self.session_bytes = (
+    self.l_locator       = l_locator
+    self.r_locator       = r_locator
+    self.min_copy        = l_locator.params.spec.min_copy
+    self.session_bytes   = (
       l_session_bytes(l_locator.params) + r_session_bytes(r_locator.params)
     )
 
   @classmethod
   def build(cls, model, params):
+    assert params.spec.l_ckpt and params.spec.r_ckpt
     dev, dtype = params.runtime.device, params.runtime.dtype
     l_loc = load_module(LLocator(params), params.spec.l_ckpt, dev, dtype)
     r_loc = load_module(RLocator(params), params.spec.r_ckpt, dev, dtype)
@@ -67,12 +68,11 @@ class CopyLocatorDrafter(SessionDrafter):
         continue
 
       l = top[0][0]
-      r = self.states[seq.id][1].locate(l)
+      r = self.states[seq.id][1].locate(l, max_len)
       if r - l < self.min_copy:
         continue
 
-      end   = min(r, l + 1 + max_len)
-      extra = seq.tokens[l + 1:end]
+      extra = seq.tokens[l + 1:r]
       if extra:
         extras[seq.id] = extra
         budget -= len(extra)

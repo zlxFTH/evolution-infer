@@ -28,9 +28,8 @@ class LLM:
       params, block_bytes, reserve_bytes,
     )
     self.cache              = PagedCache(self.num_kvcache_blocks, params)
-    self.decode_graph       = (
-      DecodeGraphRunner(self.model, self.cache, params)
-      if self.drafter is None else None
+    self.decode_graph       = DecodeGraphRunner(
+      self.model, self.cache, params, self.need_selected_hidden,
     )
     if self.drafter is not None:
       self.drafter.init_cache(self.num_kvcache_blocks)
@@ -155,6 +154,16 @@ class LLM:
     temp   = self.params.runtime.temperature
     budget = self.params.runtime.max_tot_tokens - len(list_seq)
     extras, draft_probs = self.drafter.propose(list_seq, budget, temp)
+    if not extras:
+      logits, final_hidden, selected_hidden, ctx = self.decode_graph.run(
+        list_seq, return_full=True,
+      )
+      self.drafter.commit(list_seq, final_hidden, selected_hidden, ctx)
+      for seq in list_seq:
+        seq.num_cached_tokens += 1
+        seq.num_scheduled_tokens = 0
+      self._sample_and_append(list_seq, logits)
+      return
     for seq in list_seq:
       extra = extras.get(seq.id)
       if extra:

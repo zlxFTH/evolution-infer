@@ -36,7 +36,9 @@ def run_group(llm, items, params):
   trunc = sum(not (out and params.model.is_eos(out[-1])) for out in outputs)
   return make_metric(len(items), p_toks, o_toks, wall, trunc)
 
-def run_bench(default_out, spec_overrides=None):
+def run_bench(
+  default_out, spec_overrides=None, l_overrides=None, r_overrides=None,
+):
   defaults = Params()
   parser = argparse.ArgumentParser()
   parser.add_argument("--model", type=Path, default=Path(MODEL))
@@ -60,6 +62,14 @@ def run_bench(default_out, spec_overrides=None):
     replace(defaults.spec, **spec_overrides)
     if spec_overrides else defaults.spec
   )
+  l_loc = (
+    replace(defaults.l_locator, **l_overrides)
+    if l_overrides else defaults.l_locator
+  )
+  r_loc = (
+    replace(defaults.r_locator, **r_overrides)
+    if r_overrides else defaults.r_locator
+  )
   params = Params(
     runtime=replace(defaults.runtime, max_tot_tokens=args.max_len),
     scheduler=replace(defaults.scheduler, max_seqs=args.batch_size),
@@ -67,6 +77,8 @@ def run_bench(default_out, spec_overrides=None):
       defaults.cache, gpu_memory_utilization=args.gpu_memory_utilization,
     ),
     spec=spec,
+    l_locator=l_loc,
+    r_locator=r_loc,
   )
 
   groups  = load_test_groups(args.dataset_dir)
@@ -92,10 +104,14 @@ def run_bench(default_out, spec_overrides=None):
     "max_len": args.max_len,
     "gpu_memory_utilization": args.gpu_memory_utilization,
     "spec_mode": params.spec.mode,
-    "decode_cuda_graph": params.spec.mode == "none",
+    "decode_cuda_graph": True,
   }
   if spec_overrides:
     config["spec_overrides"] = spec_overrides
+  if l_overrides:
+    config["l_overrides"] = l_overrides
+  if r_overrides:
+    config["r_overrides"] = r_overrides
 
   raw = {}
   args.out.parent.mkdir(parents=True, exist_ok=True)

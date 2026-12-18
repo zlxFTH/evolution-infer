@@ -1,0 +1,128 @@
+=== START ft_l_rl 2026-12-17 20:19:53 ===
+[cache:valid] total=1250 cached=1250 missing=0 free_disk=11.2GB
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=11.2GB
+[ep 1/3 s0] step 1/1938 loss=-0.5928 rl=-0.5928 kl=0.0000 lr=3.00e-05
+[ep 1/3 s0] step 20/1938 loss=-0.7059 rl=-0.7101 kl=0.0043 lr=3.00e-05
+[ep 1/3 s0] step 40/1938 loss=-0.7503 rl=-0.7558 kl=0.0055 lr=3.00e-05
+[ep 1/3 s0] step 60/1938 loss=-0.7738 rl=-0.7798 kl=0.0060 lr=2.99e-05
+[ep 1/3 s0] step 80/1938 loss=-0.6572 rl=-0.6665 kl=0.0093 lr=2.99e-05
+[ep 1/3 s0] step 100/1938 loss=-0.7778 rl=-0.7852 kl=0.0074 lr=2.98e-05
+[ep 1/3 s0] step 120/1938 loss=-0.7353 rl=-0.7431 kl=0.0078 lr=2.97e-05
+[ep 1/3 s0] step 140/1938 loss=-0.7808 rl=-0.7915 kl=0.0107 lr=2.96e-05
+[ep 1/3 s0] step 160/1938 loss=-0.8632 rl=-0.8709 kl=0.0077 lr=2.95e-05
+[ep 1/3 s0] step 180/1938 loss=-0.7530 rl=-0.7637 kl=0.0108 lr=2.94e-05
+[ep 1/3 s0] step 200/1938 loss=-0.7367 rl=-0.7473 kl=0.0106 lr=2.92e-05
+[ep 1/3 s0] step 220/1938 loss=-0.7525 rl=-0.7618 kl=0.0093 lr=2.91e-05
+[ep 1/3 s0] step 240/1938 loss=-0.7492 rl=-0.7595 kl=0.0103 lr=2.89e-05
+[ep 1/3 s0] step 260/1938 loss=-0.7243 rl=-0.7372 kl=0.0128 lr=2.87e-05
+[ep 1/3 s0] step 280/1938 loss=-0.6712 rl=-0.6817 kl=0.0105 lr=2.85e-05
+[ep 1/3 s0] step 300/1938 loss=-0.6234 rl=-0.6329 kl=0.0095 lr=2.83e-05
+[ep 1/3 s0] step 320/1938 loss=-0.7738 rl=-0.7836 kl=0.0098 lr=2.80e-05
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=11.2GB
+[ep 1/3 s1] step 340/1938 loss=-0.8912 rl=-0.8995 kl=0.0082 lr=2.78e-05
+[ep 1/3 s1] step 360/1938 loss=-0.6311 rl=-0.6432 kl=0.0121 lr=2.75e-05
+[ep 1/3 s1] step 380/1938 loss=-0.7710 rl=-0.7817 kl=0.0106 lr=2.73e-05
+[ep 1/3 s1] step 400/1938 loss=-0.7307 rl=-0.7417 kl=0.0110 lr=2.70e-05
+[ep 1/3 s1] step 420/1938 loss=-0.6812 rl=-0.6933 kl=0.0121 lr=2.67e-05
+[ep 1/3 s1] step 440/1938 loss=-0.8100 rl=-0.8222 kl=0.0122 lr=2.64e-05
+[ep 1/3 s1] step 460/1938 loss=-0.8652 rl=-0.8761 kl=0.0109 lr=2.60e-05
+[ep 1/3 s1] step 480/1938 loss=-0.7810 rl=-0.7962 kl=0.0152 lr=2.57e-05
+[ep 1/3 s1] step 500/1938 loss=-0.9311 rl=-0.9380 kl=0.0069 lr=2.54e-05
+[ep 1/3 s1] step 520/1938 loss=-0.8160 rl=-0.8270 kl=0.0109 lr=2.50e-05
+[ep 1/3 s1] step 540/1938 loss=-0.5926 rl=-0.6052 kl=0.0126 lr=2.46e-05
+[ep 1/3 s1] step 560/1938 loss=-0.7610 rl=-0.7751 kl=0.0141 lr=2.43e-05
+[ep 1/3 s1] step 580/1938 loss=-0.8459 rl=-0.8552 kl=0.0093 lr=2.39e-05
+[ep 1/3 s1] step 600/1938 loss=-0.9078 rl=-0.9154 kl=0.0076 lr=2.35e-05
+[ep 1/3 s1] step 620/1938 loss=-0.8027 rl=-0.8113 kl=0.0086 lr=2.31e-05
+[ep 1/3 s1] step 640/1938 loss=-0.6882 rl=-0.7008 kl=0.0126 lr=2.26e-05
+saved /root/autodl-tmp/evolution-infer/checkpoints/l_locator_rl.pt
+[epoch 1/3] train_time=488.7s (eval skipped)
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=11.2GB
+[ep 2/3 s1] step 660/1938 loss=-0.7638 rl=-0.7743 kl=0.0105 lr=2.22e-05
+[ep 2/3 s1] step 680/1938 loss=-0.8318 rl=-0.8424 kl=0.0106 lr=2.18e-05
+[ep 2/3 s1] step 700/1938 loss=-0.8488 rl=-0.8608 kl=0.0120 lr=2.14e-05
+[ep 2/3 s1] step 720/1938 loss=-0.7322 rl=-0.7484 kl=0.0162 lr=2.09e-05
+[ep 2/3 s1] step 740/1938 loss=-0.6682 rl=-0.6750 kl=0.0068 lr=2.05e-05
+[ep 2/3 s1] step 760/1938 loss=-0.7182 rl=-0.7337 kl=0.0156 lr=2.00e-05
+[ep 2/3 s1] step 780/1938 loss=-0.7792 rl=-0.7927 kl=0.0135 lr=1.95e-05
+[ep 2/3 s1] step 800/1938 loss=-0.7642 rl=-0.7753 kl=0.0111 lr=1.91e-05
+[ep 2/3 s1] step 820/1938 loss=-0.7333 rl=-0.7514 kl=0.0180 lr=1.86e-05
+[ep 2/3 s1] step 840/1938 loss=-0.6441 rl=-0.6559 kl=0.0118 lr=1.81e-05
+[ep 2/3 s1] step 860/1938 loss=-0.7958 rl=-0.8081 kl=0.0123 lr=1.77e-05
+[ep 2/3 s1] step 880/1938 loss=-0.5840 rl=-0.5980 kl=0.0140 lr=1.72e-05
+[ep 2/3 s1] step 900/1938 loss=-0.7848 rl=-0.7999 kl=0.0151 lr=1.67e-05
+[ep 2/3 s1] step 920/1938 loss=-0.8516 rl=-0.8628 kl=0.0112 lr=1.62e-05
+[ep 2/3 s1] step 940/1938 loss=-0.7777 rl=-0.7909 kl=0.0132 lr=1.57e-05
+[ep 2/3 s1] step 960/1938 loss=-0.8605 rl=-0.8722 kl=0.0117 lr=1.52e-05
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=11.2GB
+[ep 2/3 s0] step 980/1938 loss=-0.6589 rl=-0.6743 kl=0.0154 lr=1.48e-05
+[ep 2/3 s0] step 1000/1938 loss=-0.8427 rl=-0.8530 kl=0.0103 lr=1.43e-05
+[ep 2/3 s0] step 1020/1938 loss=-0.7976 rl=-0.8124 kl=0.0148 lr=1.38e-05
+[ep 2/3 s0] step 1040/1938 loss=-0.7590 rl=-0.7684 kl=0.0093 lr=1.33e-05
+[ep 2/3 s0] step 1060/1938 loss=-0.6975 rl=-0.7122 kl=0.0147 lr=1.28e-05
+[ep 2/3 s0] step 1080/1938 loss=-0.7786 rl=-0.7844 kl=0.0058 lr=1.23e-05
+[ep 2/3 s0] step 1100/1938 loss=-0.7935 rl=-0.8074 kl=0.0139 lr=1.19e-05
+[ep 2/3 s0] step 1120/1938 loss=-0.7440 rl=-0.7636 kl=0.0195 lr=1.14e-05
+[ep 2/3 s0] step 1140/1938 loss=-0.8798 rl=-0.8927 kl=0.0129 lr=1.09e-05
+[ep 2/3 s0] step 1160/1938 loss=-0.8137 rl=-0.8245 kl=0.0108 lr=1.05e-05
+[ep 2/3 s0] step 1180/1938 loss=-0.6749 rl=-0.6981 kl=0.0231 lr=9.99e-06
+[ep 2/3 s0] step 1200/1938 loss=-0.7413 rl=-0.7555 kl=0.0143 lr=9.54e-06
+[ep 2/3 s0] step 1220/1938 loss=-0.8111 rl=-0.8219 kl=0.0109 lr=9.09e-06
+[ep 2/3 s0] step 1240/1938 loss=-0.6447 rl=-0.6590 kl=0.0143 lr=8.64e-06
+[ep 2/3 s0] step 1260/1938 loss=-0.7562 rl=-0.7668 kl=0.0105 lr=8.21e-06
+[ep 2/3 s0] step 1280/1938 loss=-0.8127 rl=-0.8251 kl=0.0124 lr=7.78e-06
+saved /root/autodl-tmp/evolution-infer/checkpoints/l_locator_rl.pt
+[epoch 2/3] train_time=476.4s (eval skipped)
+[cache:train_shard0] total=2583 cached=2583 missing=0 free_disk=11.2GB
+[ep 3/3 s0] step 1300/1938 loss=-0.7618 rl=-0.7784 kl=0.0166 lr=7.35e-06
+[ep 3/3 s0] step 1320/1938 loss=-0.6932 rl=-0.7072 kl=0.0140 lr=6.94e-06
+[ep 3/3 s0] step 1340/1938 loss=-0.8501 rl=-0.8589 kl=0.0088 lr=6.53e-06
+[ep 3/3 s0] step 1360/1938 loss=-0.8929 rl=-0.9012 kl=0.0083 lr=6.14e-06
+[ep 3/3 s0] step 1380/1938 loss=-0.6928 rl=-0.7035 kl=0.0107 lr=5.75e-06
+[ep 3/3 s0] step 1400/1938 loss=-0.9234 rl=-0.9377 kl=0.0143 lr=5.37e-06
+[ep 3/3 s0] step 1420/1938 loss=-0.7668 rl=-0.7792 kl=0.0124 lr=5.00e-06
+[ep 3/3 s0] step 1440/1938 loss=-0.6493 rl=-0.6710 kl=0.0217 lr=4.65e-06
+[ep 3/3 s0] step 1460/1938 loss=-0.7680 rl=-0.7813 kl=0.0132 lr=4.30e-06
+[ep 3/3 s0] step 1480/1938 loss=-0.6851 rl=-0.7018 kl=0.0168 lr=3.96e-06
+[ep 3/3 s0] step 1500/1938 loss=-0.6874 rl=-0.7067 kl=0.0193 lr=3.64e-06
+[ep 3/3 s0] step 1520/1938 loss=-0.7090 rl=-0.7266 kl=0.0176 lr=3.33e-06
+[ep 3/3 s0] step 1540/1938 loss=-0.7537 rl=-0.7699 kl=0.0162 lr=3.03e-06
+[ep 3/3 s0] step 1560/1938 loss=-0.7660 rl=-0.7767 kl=0.0107 lr=2.74e-06
+[ep 3/3 s0] step 1580/1938 loss=-0.5461 rl=-0.5588 kl=0.0127 lr=2.47e-06
+[ep 3/3 s0] step 1600/1938 loss=-0.9244 rl=-0.9323 kl=0.0079 lr=2.21e-06
+[cache:train_shard1] total=2581 cached=2581 missing=0 free_disk=11.2GB
+[ep 3/3 s1] step 1620/1938 loss=-0.8297 rl=-0.8421 kl=0.0124 lr=1.96e-06
+[ep 3/3 s1] step 1640/1938 loss=-0.8384 rl=-0.8466 kl=0.0083 lr=1.73e-06
+[ep 3/3 s1] step 1660/1938 loss=-0.8872 rl=-0.8932 kl=0.0060 lr=1.51e-06
+[ep 3/3 s1] step 1680/1938 loss=-0.7498 rl=-0.7667 kl=0.0169 lr=1.30e-06
+[ep 3/3 s1] step 1700/1938 loss=-0.6917 rl=-0.7137 kl=0.0220 lr=1.11e-06
+[ep 3/3 s1] step 1720/1938 loss=-0.7349 rl=-0.7509 kl=0.0160 lr=9.35e-07
+[ep 3/3 s1] step 1740/1938 loss=-0.8357 rl=-0.8470 kl=0.0113 lr=7.74e-07
+[ep 3/3 s1] step 1760/1938 loss=-0.8229 rl=-0.8330 kl=0.0101 lr=6.27e-07
+[ep 3/3 s1] step 1780/1938 loss=-0.7579 rl=-0.7703 kl=0.0124 lr=4.95e-07
+[ep 3/3 s1] step 1800/1938 loss=-0.7820 rl=-0.8000 kl=0.0180 lr=3.79e-07
+[ep 3/3 s1] step 1820/1938 loss=-0.8197 rl=-0.8322 kl=0.0125 lr=2.78e-07
+[ep 3/3 s1] step 1840/1938 loss=-0.7109 rl=-0.7285 kl=0.0176 lr=1.93e-07
+[ep 3/3 s1] step 1860/1938 loss=-0.7406 rl=-0.7579 kl=0.0173 lr=1.23e-07
+[ep 3/3 s1] step 1880/1938 loss=-0.6487 rl=-0.6665 kl=0.0179 lr=6.86e-08
+[ep 3/3 s1] step 1900/1938 loss=-0.7555 rl=-0.7767 kl=0.0212 lr=3.00e-08
+[ep 3/3 s1] step 1920/1938 loss=-0.7449 rl=-0.7612 kl=0.0163 lr=7.11e-09
+[ep 3/3 s1] step 1938/1938 loss=-0.7568 rl=-0.7744 kl=0.0177 lr=1.97e-11
+[epoch 3/3] time=2206.8s VAL (p=0.50) n=60101 tpr=0.825 fpr=0.112 prec=0.775 opt=0.692 top4=0.943 orc= 76.0% loss=2.2640
+=== EPOCH 3 (p=0.50) ===
+copygen/code n=6438 tpr=0.895 fpr=0.088 prec=0.834 opt=0.805 top4=0.973 orc= 83.4% loss=1.3936
+copygen/contract n=5606 tpr=0.969 fpr=0.021 prec=0.954 opt=0.927 top4=0.991 orc= 92.9% loss=0.6967
+copygen/literature n=1679 tpr=0.945 fpr=0.049 prec=0.921 opt=0.889 top4=0.999 orc= 90.3% loss=0.7618
+codex      n=15719 tpr=0.825 fpr=0.105 prec=0.786 opt=0.679 top4=0.950 orc= 72.5% loss=2.1609
+claude     n=7178 tpr=0.835 fpr=0.102 prec=0.785 opt=0.663 top4=0.937 orc= 68.8% loss=2.1969
+chatgpt    n=12096 tpr=0.761 fpr=0.148 prec=0.684 opt=0.596 top4=0.901 orc= 61.2% loss=3.1785
+dspark     n=11385 tpr=0.760 fpr=0.156 prec=0.698 opt=0.616 top4=0.931 orc= 59.3% loss=2.9623
+Overall    n=60101 tpr=0.825 fpr=0.112 prec=0.775 opt=0.692 top4=0.943 orc= 76.0% loss=2.2640
+--- by candidate count ---
+1          n=8637 tpr=0.850 fpr=0.079 prec=0.843 opt=0.850 top4=1.000 orc= 83.6%
+2-8        n=22189 tpr=0.838 fpr=0.110 prec=0.786 opt=0.744 top4=0.994 orc= 78.8%
+9-32       n=16894 tpr=0.804 fpr=0.132 prec=0.747 opt=0.644 top4=0.933 orc= 70.0%
+33+        n=12381 tpr=0.825 fpr=0.119 prec=0.764 opt=0.616 top4=0.863 orc= 75.2%
+saved /root/autodl-tmp/evolution-infer/checkpoints/l_locator_rl.pt
+[done] best_ep=3 best_oracle_pct=76.02%
+=== END ft_l_rl EXIT_CODE=0 2026-12-17 21:13:01 ===

@@ -31,7 +31,7 @@ DISPLAY_NAMES = {
   "Overall": "Overall",
 }
 
-def load_test_groups(dataset_dir):
+def load_test_groups(dataset_dir, split="test"):
   sources = (
     ("copygen", None),
     ("codex", "codex"),
@@ -41,7 +41,7 @@ def load_test_groups(dataset_dir):
   )
   groups = defaultdict(list)
   for folder, fixed_dom in sources:
-    path = dataset_dir / folder / "test.jsonl"
+    path = dataset_dir / folder / f"{split}.jsonl"
     if not path.is_file():
       continue
     with path.open(encoding="utf-8") as stream:

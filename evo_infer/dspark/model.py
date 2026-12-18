@@ -63,26 +63,52 @@ class Model(nn.Module):
     return torch.stack(tokens, dim=1), torch.stack(m_steps, dim=1), probs
 
   @torch.inference_mode()
+  def draft_greedy_tensors(
+    self, last_tok, pos, cache, paged_ctx, embed_tokens, lm_head,
+  ):
+    blocks = self.pack_blocks(embed_tokens(last_tok))
+    b, s, _ = blocks.shape
+    h = self(blocks.flatten(0, 1), pos, cache, paged_ctx, None)
+    h = h.view(b, s, -1)[:, 1:]
+    base_logits = lm_head(h)
+    gates = self.markov.gate(h).sigmoid()
+    prev = last_tok
+    tokens, m_steps = [], []
+    for k in range(self.normal_size):
+      m_k = gates[:, k] * self.markov.in_proj(embed_tokens(prev))
+      bias = self.markov.w2(m_k)
+      prev = base_logits[:, k].add_(bias).argmax(dim=-1)
+      tokens.append(prev)
+      m_steps.append(m_k)
+    tok_t = torch.stack(tokens, dim=1)
+    m_t = torch.stack(m_steps, dim=1)
+    pre_probs = self.conf_head(h, m_t).float().cumprod(dim=1)
+    return tok_t, pre_probs
+
+  @torch.inference_mode()
   def draft(
     self, cache, block_tables, ctx_lens, last_ids,
     embed_tokens, lm_head, temperature,
   ):
     dev      = cache.k[0].device
     last_tok = torch.tensor(last_ids, dtype=torch.long, device=dev)
+    s        = self.normal_size + 1
+    b        = len(last_ids)
+    starts   = torch.tensor(ctx_lens, dtype=torch.long, device=dev)
+    pos      = (starts[:, None] + torch.arange(s, device=dev)).flatten()
+    pctx     = build_paged_ctx(block_tables, ctx_lens, [s] * b, dev)
 
-    # 1. Pack [last_tok, MASK * normal_size] per sequence with positions.
-    blocks  = self.pack_blocks(embed_tokens(last_tok))
-    b, s, _ = blocks.shape
-    starts  = torch.tensor(ctx_lens, dtype=torch.long, device=dev)
-    pos     = (starts[:, None] + torch.arange(s, device=dev)).flatten()
-    pctx    = build_paged_ctx(block_tables, ctx_lens, [s] * b, dev)
+    if temperature == 0.0:
+      tok_t, pre_probs = self.draft_greedy_tensors(
+        last_tok, pos, cache, pctx, embed_tokens, lm_head,
+      )
+      return tok_t.tolist(), pre_probs.tolist(), None
 
-    # 2. Run 4 paged layers and keep only the normal_size MASK positions.
+    blocks = self.pack_blocks(embed_tokens(last_tok))
     h = self(blocks.flatten(0, 1), pos, cache, pctx, None)
     h = h.view(b, s, -1)[:, 1:]
-
-    # 3. Parallel lm_head + lightweight 8-step Markov rollout + confidence.
     tokens, m, probs = self.rollout(
       h, lm_head(h), last_tok, embed_tokens, temperature,
     )
-    return tokens.tolist(), self.conf_head(h, m), probs
+    pre_probs = self.conf_head(h, m).float().cumprod(dim=1)
+    return tokens.tolist(), pre_probs.tolist(), probs

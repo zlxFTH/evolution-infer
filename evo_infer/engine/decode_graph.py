@@ -14,13 +14,16 @@ class _GraphBucket:
   gdn_ids_gpu: torch.Tensor
   gdn_ids_cpu: torch.Tensor
   gdn_offsets: torch.Tensor
-  wrapper    : object
-  logits_out : torch.Tensor
+  wrapper     : object
+  logits_out  : torch.Tensor
+  final_out   : torch.Tensor
+  selected_out: tuple
 
 class DecodeGraphRunner:
-  def __init__(self, model, cache, params):
-    self.params     = params
-    self.block_size = params.cache.block_size
+  def __init__(self, model, cache, params, need_selected_hidden=False):
+    self.params               = params
+    self.block_size           = params.cache.block_size
+    self.need_selected_hidden = need_selected_hidden
     max_seqs        = params.scheduler.max_seqs
     buckets = sorted(
       {b for b in (1, 2, 4, 8, 16) if b <= max_seqs} | {max_seqs},
@@ -73,26 +76,28 @@ class DecodeGraphRunner:
     )
     ctx = ForwardContext(
       tokens=meta_gpu[0], positions=meta_gpu[1], kv_slots=meta_gpu[2],
-      need_selected_hidden=False, gdn=gdn, attn_plan=("paged", wrapper),
+      need_selected_hidden=self.need_selected_hidden,
+      gdn=gdn, attn_plan=("paged", wrapper),
     )
 
     stream = torch.cuda.Stream(device=dev)
     with torch.cuda.stream(stream):
       for _ in range(3):
-        logits_out, _, _ = model(ctx, cache, last_only=True)
+        logits_out, final_out, selected_out = model(ctx, cache, last_only=True)
     torch.cuda.current_stream(dev).wait_stream(stream)
 
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph, pool=pool):
-      logits_out, _, _ = model(ctx, cache, last_only=True)
+      logits_out, final_out, selected_out = model(ctx, cache, last_only=True)
 
     return _GraphBucket(
       graph=graph, meta_gpu=meta_gpu, meta_cpu=meta_cpu,
       gdn_ids_gpu=gdn_ids_gpu, gdn_ids_cpu=gdn_ids_cpu,
       gdn_offsets=gdn_offsets, wrapper=wrapper, logits_out=logits_out,
+      final_out=final_out, selected_out=selected_out,
     )
 
-  def run(self, list_seq):
+  def run(self, list_seq, return_full=False):
     n = len(list_seq)
     b = next(size for size in self.sizes if size >= n)
     bucket     = self.buckets[b]
@@ -129,4 +134,25 @@ class DecodeGraphRunner:
       block_size, q_data_type=dtype, kv_data_type=dtype,
     )
     bucket.graph.replay()
-    return bucket.logits_out[:n]
+    if not return_full:
+      return bucket.logits_out[:n]
+    gdn = GDNContext(
+      spans=[(i, i + 1) for i in range(n)],
+      offsets=bucket.gdn_offsets[:n + 1],
+      ids=bucket.gdn_ids_gpu[:n],
+      max_len=1,
+    )
+    ctx = ForwardContext(
+      tokens=bucket.meta_gpu[0, :n],
+      positions=bucket.meta_gpu[1, :n],
+      kv_slots=bucket.meta_gpu[2, :n],
+      need_selected_hidden=self.need_selected_hidden,
+      gdn=gdn,
+      attn_plan=(),
+    )
+    return (
+      bucket.logits_out[:n],
+      bucket.final_out[:n].clone(),
+      tuple(h[:n] for h in bucket.selected_out),
+      ctx,
+    )

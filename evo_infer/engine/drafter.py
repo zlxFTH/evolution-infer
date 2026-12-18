@@ -119,9 +119,6 @@ def _build_one(name, model, params):
   if name == 'copy_locator':
     from ..copy_locator import CopyLocatorDrafter
     return CopyLocatorDrafter.build(model, params)
-  if name == 'ngram':
-    from ..ngram.ngram import NGramDrafter
-    return NGramDrafter.build(model, params)
   if name == 'dspark':
     from ..dspark.drafter import DSparkDrafter
     return DSparkDrafter.build(model, params)

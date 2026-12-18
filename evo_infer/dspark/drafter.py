@@ -2,8 +2,36 @@ from ..engine.drafter import (
   Drafter, load_module, max_draft_len, pack_1d, pack_selected,
 )
 from .cache import KVCache, block_bytes, commit
+from .draft_graph import DraftGraphRunner
 from .model import Model
 from .scheduler import Scheduler
+
+def draft_and_schedule(
+  model, cache, draft_graph, scheduler, embed_tokens, lm_head,
+  list_seq, ctx_lens, budget, temperature,
+):
+  btables     = [seq.block_table for seq in list_seq]
+  last_tokens = [seq.tokens[-1] for seq in list_seq]
+  if temperature == 0.0 and draft_graph is not None:
+    drafts, conf_probs, probs = draft_graph.run(
+      btables, ctx_lens, last_tokens,
+    )
+  else:
+    drafts, conf_probs, probs = model.draft(
+      cache, btables, ctx_lens, last_tokens, embed_tokens, lm_head, temperature,
+    )
+
+  max_lens = [max(0, max_draft_len(seq, budget)) for seq in list_seq]
+  lengths  = scheduler.schedule(conf_probs, max_lens)
+  extras, draft_probs = {}, {}
+  for row, (seq, draft, length) in enumerate(zip(list_seq, drafts, lengths)):
+    take = min(length, budget)
+    if take > 0:
+      extras[seq.id] = list(draft[:take])
+      if probs is not None:
+        draft_probs[seq.id] = probs[row, :take]
+      budget -= take
+  return extras, draft_probs
 
 class DSparkDrafter(Drafter):
   need_selected_hidden = True
@@ -14,6 +42,7 @@ class DSparkDrafter(Drafter):
     self.lm_head        = lm_head
     self.conf_scheduler = Scheduler(model.params)
     self.cache          = None
+    self.draft_graph    = None
     self.block_bytes    = block_bytes(model.params)
 
   @classmethod
@@ -26,6 +55,11 @@ class DSparkDrafter(Drafter):
 
   def init_cache(self, num_blocks):
     self.cache = KVCache(num_blocks, self.model)
+    if self.model.params.dspark.use_cuda_graph:
+      self.draft_graph = DraftGraphRunner(
+        self.model, self.cache, self.embed_tokens, self.lm_head,
+        self.model.params,
+      )
 
   def commit(self, list_seq, final_hidden, selected_hidden, ctx):
     spans        = ctx.gdn.spans
@@ -35,22 +69,8 @@ class DSparkDrafter(Drafter):
     commit(self.model, self.cache, packed, pos, slots)
 
   def propose(self, list_seq, budget, temperature):
-    btables     = [seq.block_table for seq in list_seq]
-    ctx_lens    = [seq.num_cached_tokens for seq in list_seq]
-    last_tokens = [seq.tokens[-1] for seq in list_seq]
-    drafts, conf_probs, probs = self.model.draft(
-      self.cache, btables, ctx_lens, last_tokens,
-      self.embed_tokens, self.lm_head, temperature,
+    ctx_lens = [seq.num_cached_tokens for seq in list_seq]
+    return draft_and_schedule(
+      self.model, self.cache, self.draft_graph, self.conf_scheduler,
+      self.embed_tokens, self.lm_head, list_seq, ctx_lens, budget, temperature,
     )
-
-    max_lens = [max_draft_len(seq, budget) for seq in list_seq]
-    lengths  = self.conf_scheduler.schedule(conf_probs, max_lens)
-    extras, draft_probs = {}, {}
-    for row, (seq, draft, length) in enumerate(zip(list_seq, drafts, lengths)):
-      take = min(length, budget)
-      if take > 0:
-        extras[seq.id] = list(draft[:take])
-        if probs is not None:
-          draft_probs[seq.id] = probs[row, :take]
-        budget -= take
-    return extras, draft_probs

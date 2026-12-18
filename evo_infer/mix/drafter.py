@@ -4,18 +4,20 @@ from ..engine.drafter import SessionDrafter, load_ckpt, pack_1d, pack_selected
 from ..l_locator import commit_l_batch, session_bytes as l_session_bytes
 from ..r_locator import commit_r_batch, session_bytes as r_session_bytes
 from .model import Mix
-from .session import MixSession, propose_mix
+from . import session as mix_session
 
 class MixDrafter(SessionDrafter):
   need_selected_hidden = True
 
   def __init__(self, model, embed_tokens, lm_head):
     super().__init__()
-    self.model         = model
-    self.embed_tokens  = embed_tokens
-    self.lm_head       = lm_head
-    self.d_cache       = None
-    self.block_bytes   = dspark_block_bytes(model.params)
+    self.model          = model
+    self.embed_tokens   = embed_tokens
+    self.lm_head        = lm_head
+    self.conf_scheduler = dspark.Scheduler(model.params)
+    self.d_cache        = None
+    self.draft_graph    = None
+    self.block_bytes    = dspark_block_bytes(model.params)
     self.session_bytes = (
       l_session_bytes(model.params) + r_session_bytes(model.params)
     )
@@ -36,9 +38,14 @@ class MixDrafter(SessionDrafter):
 
   def init_cache(self, num_blocks):
     self.d_cache = dspark.KVCache(num_blocks, self.model.draft)
+    if self.model.params.dspark.use_cuda_graph:
+      self.draft_graph = dspark.DraftGraphRunner(
+        self.model.draft, self.d_cache, self.embed_tokens, self.lm_head,
+        self.model.params,
+      )
 
   def _make(self, seq):
-    return MixSession(
+    return mix_session.MixSession(
       self.model, seq.tokens[:seq.num_prompt_tokens], seq.max_gen_tokens,
       self.d_cache,
     )
@@ -62,7 +69,7 @@ class MixDrafter(SessionDrafter):
     dspark.commit(self.model.draft, self.d_cache, packed, pos, slots)
 
   def propose(self, list_seq, budget, temperature):
-    return propose_mix(
+    return mix_session.propose_mix(
       self.model, self.embed_tokens, self.lm_head, self.states, list_seq,
-      budget, temperature,
+      budget, temperature, self.draft_graph, self.conf_scheduler,
     )

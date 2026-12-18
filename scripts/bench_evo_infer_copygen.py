@@ -9,12 +9,12 @@ from scripts.bench_evo_infer_ar import run_bench
 
 def main():
   run_bench(
-    ROOT / "results/bench_evo_infer_ngram5_8.json",
-    {
-      "mode": "ngram",
-      "ngram_size": 5,
-      "ngram_draft": 8,
+    ROOT / "results/bench_evo_infer_copygen.json",
+    spec_overrides={
+      "mode": "copygen",
+      "copygen_ckpt": str(ROOT / "checkpoints/copygen.pt"),
     },
+    copygen_overrides={"trigger_threshold": 0.85},
   )
 
 if __name__ == "__main__":

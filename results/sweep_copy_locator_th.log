@@ -1,0 +1,48 @@
+=== START sweep_cl 2026-12-17 13:51:04 ===
+
+=== start_threshold=0.02 ===
+[W1217 14:12:58.700949232 CUDACachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 2113929216 bytes (free: 731774976, total: 101974081536).
+  [copygen/code   | cot_on ] out= 38142 time= 59.9s out_tok/s= 637.1 cut=1
+  [copygen/code   | cot_off] out=  8018 time=  6.7s out_tok/s=1204.4 cut=0
+  [codex          | cot_on ] out= 12659 time= 99.1s out_tok/s= 127.8 cut=2
+  [codex          | cot_off] out=  4358 time= 32.8s out_tok/s= 132.9 cut=0
+  [dspark         | cot_on ] out= 14675 time=129.7s out_tok/s= 113.2 cut=0
+  [dspark         | cot_off] out= 23271 time=212.1s out_tok/s= 109.7 cut=2
+  => ALL Overall (th=0.02): out=101123 time=540.2s out_tok/s=187.2 (elapsed=540.2s)
+
+=== start_threshold=0.10 ===
+  [copygen/code   | cot_on ] out= 40505 time= 57.5s out_tok/s= 705.0 cut=1
+  [copygen/code   | cot_off] out=  8025 time=  6.5s out_tok/s=1230.6 cut=0
+  [codex          | cot_on ] out= 11433 time=100.7s out_tok/s= 113.5 cut=2
+  [codex          | cot_off] out=  4276 time= 28.4s out_tok/s= 150.8 cut=0
+  [dspark         | cot_on ] out= 13484 time=112.9s out_tok/s= 119.5 cut=0
+  [dspark         | cot_off] out= 16745 time=126.2s out_tok/s= 132.7 cut=1
+  => ALL Overall (th=0.10): out=94468 time=432.0s out_tok/s=218.7 (elapsed=432.0s)
+
+=== start_threshold=0.20 ===
+  [copygen/code   | cot_on ] out= 36582 time= 53.3s out_tok/s= 686.0 cut=0
+  [copygen/code   | cot_off] out=  8017 time=  6.6s out_tok/s=1218.9 cut=0
+  [codex          | cot_on ] out= 10297 time=105.4s out_tok/s=  97.7 cut=0
+  [codex          | cot_off] out=  4526 time= 33.6s out_tok/s= 134.8 cut=1
+  [dspark         | cot_on ] out= 14142 time=107.2s out_tok/s= 131.9 cut=0
+  [dspark         | cot_off] out= 16456 time=103.5s out_tok/s= 159.0 cut=1
+  => ALL Overall (th=0.20): out=90020 time=409.6s out_tok/s=219.8 (elapsed=409.6s)
+
+=== start_threshold=0.30 ===
+  [copygen/code   | cot_on ] out= 37262 time= 56.4s out_tok/s= 660.2 cut=1
+  [copygen/code   | cot_off] out=  8011 time=  6.5s out_tok/s=1226.9 cut=0
+  [codex          | cot_on ] out= 10324 time=101.4s out_tok/s= 101.8 cut=1
+  [codex          | cot_off] out=  4245 time= 26.8s out_tok/s= 158.5 cut=0
+  [dspark         | cot_on ] out= 14412 time=123.0s out_tok/s= 117.2 cut=0
+  [dspark         | cot_off] out= 17348 time=121.3s out_tok/s= 143.0 cut=2
+  => ALL Overall (th=0.30): out=91602 time=435.5s out_tok/s=210.3 (elapsed=435.5s)
+
+=== start_threshold=0.50 ===
+  [copygen/code   | cot_on ] out= 39334 time= 60.7s out_tok/s= 648.5 cut=0
+  [copygen/code   | cot_off] out=  8011 time=  6.5s out_tok/s=1227.4 cut=0
+  [codex          | cot_on ] out= 11689 time= 93.2s out_tok/s= 125.4 cut=2
+  [codex          | cot_off] out=  4062 time= 25.5s out_tok/s= 159.2 cut=0
+  [dspark         | cot_on ] out= 14020 time=125.6s out_tok/s= 111.6 cut=0
+  [dspark         | cot_off] out= 15447 time=107.1s out_tok/s= 144.2 cut=1
+  => ALL Overall (th=0.50): out=92563 time=418.6s out_tok/s=221.1 (elapsed=418.6s)
+=== END sweep_cl EXIT_CODE=0 2026-12-17 14:49:49 ===

@@ -1,0 +1,23 @@
+Traceback (most recent call last):
+  File "/root/autodl-tmp/evolution-infer/scripts/evo_worker.py", line 188, in serve
+    print(f"\n=== JOB START {src.name} ===", flush=True)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/evolution-infer/scripts/evo_worker.py", line 76, in _run_job
+    finally:
+      ^^^^^^^
+  File "<frozen runpy>", line 286, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/autodl-tmp/evolution-infer/scripts/diag_dspark.py", line 306, in <module>
+    main()
+  File "/root/autodl-tmp/evolution-infer/scripts/diag_dspark.py", line 218, in main
+    n_par = _check_parity(model, groups[("code", "cot_on")], gpu_mem)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/evolution-infer/scripts/diag_dspark.py", line 187, in _check_parity
+    llm = LLM(model, params)
+          ^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/evolution-infer/evo_infer/engine/llm.py", line 39, in __init__
+    assert self.num_kvcache_blocks >= (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+

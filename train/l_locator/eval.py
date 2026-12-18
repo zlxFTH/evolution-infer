@@ -11,6 +11,11 @@ from .train import l_forward_scores, l_project_kv, make_l_item
 
 TOP_K_RECALL = 4
 
+FPR_BUCKETS = ("0", "1", "2", "3")
+
+def _fpr_bucket(acc):
+  return str(min(max(acc, 0), 3))
+
 def _step_gain(m, min_copy, cost_ratio, undo_cost):
   if m >= min_copy:
     return (m - 1) * (1.0 - cost_ratio)
@@ -22,6 +27,8 @@ def record(
   counts["n"]        += 1
   counts["num_pos"]  += int(is_pos)
   counts["num_neg"]  += int(not is_pos)
+  if not is_pos:
+    counts[f"neg_{_fpr_bucket(best_m - 1)}"] += 1
   counts["topk_hit"] += int(is_pos and topk_hit)
   counts["oracle"]   += max(
     0.0, _step_gain(best_m, min_copy, cost_ratio, undo_cost),
@@ -31,6 +38,9 @@ def record(
   counts["prop"]      += 1
   counts["tp"]        += int(is_pos)
   counts["fp"]        += int(not is_pos)
+  if not is_pos:
+    counts[f"fp_{_fpr_bucket(picked_m - 1)}"] += 1
+    counts[f"fp_cond_{_fpr_bucket(best_m - 1)}"] += 1
   counts["valid_hit"] += int(picked_m >= min_copy)
   counts["opt_hit"]   += int(is_pos and picked_m == best_m)
   counts["saved"]     += _step_gain(picked_m, min_copy, cost_ratio, undo_cost)
@@ -47,6 +57,11 @@ def summarize(c):
     "num_neg":    int(c["num_neg"]),
     "tpr":        c["tp"] / num_pos,
     "fpr":        c["fp"] / num_neg,
+    **{f"fpr_{b}": c[f"fp_{b}"] / num_neg for b in FPR_BUCKETS},
+    **{
+      f"fpr_cond_{b}": c[f"fp_cond_{b}"] / max(c[f"neg_{b}"], 1)
+      for b in FPR_BUCKETS
+    },
     "valid_prec": c["valid_hit"] / prop,
     "opt_hit":    c["opt_hit"] / num_pos,
     "top4_rec":   c["topk_hit"] / num_pos,
@@ -58,8 +73,10 @@ def summarize(c):
   return out
 
 def format_row(label, s):
+  parts = " ".join(f"{b}:{s[f'fpr_{b}']:.3f}" for b in FPR_BUCKETS)
+  fpr_s = f"{s['fpr']:.3f}({parts})"
   line = (
-    f"{label:<10s} n={s['n']:4d} tpr={s['tpr']:.3f} fpr={s['fpr']:.3f} "
+    f"{label:<10s} n={s['n']:4d} tpr={s['tpr']:.3f} fpr={fpr_s} "
     f"prec={s['valid_prec']:.3f} opt={s['opt_hit']:.3f} "
     f"top4={s['top4_rec']:.3f} orc={s['oracle_pct'] * 100:5.1f}%"
   )

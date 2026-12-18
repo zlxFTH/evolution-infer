@@ -1,0 +1,21 @@
+=== RUN 2a_rv2_th0.50_stop0.30 ===
+  Overall=256.4 | codex(cot)=118.7 codex(cot)=68.5 chatgpt(cot)=141.0 chatgpt(cot)=164.7
+=== RUN 2a_rv2_th0.60_stop0.30 ===
+  Overall=246.5 | codex(cot)=104.0 codex(cot)=68.3 chatgpt(cot)=137.9 chatgpt(cot)=164.7
+=== RUN 2a_rv2_th0.70_stop0.30 ===
+  Overall=249.2 | codex(cot)=114.9 codex(cot)=74.9 chatgpt(cot)=144.6 chatgpt(cot)=146.6
+=== RUN 2b_rv2_th0.50_stop0.20 ===
+  Overall=269.8 | codex(cot)=119.4 codex(cot)=70.9 chatgpt(cot)=132.3 chatgpt(cot)=179.3
+=== RUN 2b_rv2_th0.50_stop0.40 ===
+  Overall=263.2 | codex(cot)=132.2 codex(cot)=72.9 chatgpt(cot)=132.8 chatgpt(cot)=165.7
+=== RUN 2c_rrl_ea1_th0.50_stop0.10 ===
+  Overall=257.5 | codex(cot)=111.8 codex(cot)=76.0 chatgpt(cot)=135.9 chatgpt(cot)=150.0
+=== RUN 2c_rrl_ea1_th0.50_stop0.15 ===
+  Overall=261.9 | codex(cot)=106.8 codex(cot)=73.4 chatgpt(cot)=141.2 chatgpt(cot)=164.8
+=== RUN 2c_rrl_ea1_th0.50_stop0.20 ===
+  Overall=255.1 | codex(cot)=103.9 codex(cot)=71.1 chatgpt(cot)=139.8 chatgpt(cot)=167.5
+=== RUN 2d_mb6 ===
+  Overall=253.9 | codex(cot)=104.0 codex(cot)=65.8 chatgpt(cot)=134.5 chatgpt(cot)=167.6
+=== RUN 2d_mb8 ===
+  Overall=230.0 | codex(cot)=84.7 codex(cot)=77.0 chatgpt(cot)=125.9 chatgpt(cot)=168.3
+BEST: 2b_rv2_th0.50_stop0.20 overall=269.8
