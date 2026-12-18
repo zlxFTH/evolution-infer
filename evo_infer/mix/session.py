@@ -1,5 +1,6 @@
 from .. import dspark
 from ..dspark import drafter as dspark_drafter
+from ..dspark import scheduler as ds_scheduler
 from ..l_locator import LSession
 from ..r_locator import RSession
 from .model import _build_prefix_trie
@@ -111,7 +112,7 @@ def propose_mix(
     return extras, draft_probs
   d_cache = sessions[need_draft[0].id].d_cache
   ctx_lens = [sessions[seq.id].t for seq in need_draft]
-  sched = scheduler or dspark.Scheduler(mix.params)
+  sched = scheduler or ds_scheduler.Scheduler(mix.params)
   used = sum(len(v) for v in extras.values())
   more, more_probs = dspark_drafter.draft_and_schedule(
     mix.draft, d_cache, draft_graph, sched, embed_tokens, lm_head,

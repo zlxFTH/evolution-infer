@@ -1,0 +1,379 @@
+{
+  "parity_prompts": 8,
+  "eager_2x16": {
+    "summary": {
+      "cot_on": {
+        "copygen/code": {
+          "num_reqs": 16,
+          "prompt_tokens": 18932,
+          "output_tokens": 39577,
+          "wall_time_s": 37.259,
+          "output_tok_s": 1062.21,
+          "total_tok_s": 1570.32,
+          "truncated": 2
+        },
+        "chatgpt": {
+          "num_reqs": 16,
+          "prompt_tokens": 514,
+          "output_tokens": 11847,
+          "wall_time_s": 76.556,
+          "output_tok_s": 154.75,
+          "total_tok_s": 161.46,
+          "truncated": 2
+        },
+        "Overall": {
+          "num_reqs": 32,
+          "prompt_tokens": 19446,
+          "output_tokens": 51424,
+          "wall_time_s": 113.815,
+          "output_tok_s": 451.82,
+          "total_tok_s": 622.68,
+          "truncated": 4
+        }
+      },
+      "cot_off": {
+        "copygen/code": {
+          "num_reqs": 16,
+          "prompt_tokens": 18978,
+          "output_tokens": 8326,
+          "wall_time_s": 8.862,
+          "output_tok_s": 939.49,
+          "total_tok_s": 3080.93,
+          "truncated": 0
+        },
+        "chatgpt": {
+          "num_reqs": 16,
+          "prompt_tokens": 1080,
+          "output_tokens": 10729,
+          "wall_time_s": 55.921,
+          "output_tok_s": 191.86,
+          "total_tok_s": 211.17,
+          "truncated": 0
+        },
+        "Overall": {
+          "num_reqs": 32,
+          "prompt_tokens": 20058,
+          "output_tokens": 19055,
+          "wall_time_s": 64.783,
+          "output_tok_s": 294.14,
+          "total_tok_s": 603.75,
+          "truncated": 0
+        }
+      },
+      "all": {
+        "copygen/code": {
+          "num_reqs": 32,
+          "prompt_tokens": 37910,
+          "output_tokens": 47903,
+          "wall_time_s": 46.121,
+          "output_tok_s": 1038.64,
+          "total_tok_s": 1860.61,
+          "truncated": 2
+        },
+        "chatgpt": {
+          "num_reqs": 32,
+          "prompt_tokens": 1594,
+          "output_tokens": 22576,
+          "wall_time_s": 132.477,
+          "output_tok_s": 170.41,
+          "total_tok_s": 182.45,
+          "truncated": 2
+        },
+        "Overall": {
+          "num_reqs": 64,
+          "prompt_tokens": 39504,
+          "output_tokens": 70479,
+          "wall_time_s": 178.598,
+          "output_tok_s": 394.62,
+          "total_tok_s": 615.81,
+          "truncated": 4
+        }
+      }
+    },
+    "stats": {
+      "steps": 3145,
+      "graph_steps": 1,
+      "eager_steps": 3144,
+      "draft_ms": 14666.3306504488,
+      "commit_ms": 3828.2928094267845,
+      "graph27b_ms": 36.32297366857529,
+      "eager27b_ms": 127884.60496813059,
+      "snap_ms": 4146.572791039944,
+      "replay_ms": 18082.167223095894,
+      "draft_toks": 70804,
+      "acc_toks": 49497,
+      "fail_seqs": 10845
+    }
+  },
+  "graph_4x32": {
+    "summary": {
+      "cot_on": {
+        "copygen/code": {
+          "num_reqs": 32,
+          "prompt_tokens": 43344,
+          "output_tokens": 80421,
+          "wall_time_s": 75.8,
+          "output_tok_s": 1060.97,
+          "total_tok_s": 1632.79,
+          "truncated": 4
+        },
+        "codex": {
+          "num_reqs": 32,
+          "prompt_tokens": 71764,
+          "output_tokens": 24774,
+          "wall_time_s": 178.926,
+          "output_tok_s": 138.46,
+          "total_tok_s": 539.54,
+          "truncated": 4
+        },
+        "chatgpt": {
+          "num_reqs": 32,
+          "prompt_tokens": 2572,
+          "output_tokens": 31248,
+          "wall_time_s": 123.006,
+          "output_tok_s": 254.04,
+          "total_tok_s": 274.95,
+          "truncated": 3
+        },
+        "dspark": {
+          "num_reqs": 32,
+          "prompt_tokens": 3093,
+          "output_tokens": 39227,
+          "wall_time_s": 259.533,
+          "output_tok_s": 151.14,
+          "total_tok_s": 163.06,
+          "truncated": 0
+        },
+        "Overall": {
+          "num_reqs": 128,
+          "prompt_tokens": 120773,
+          "output_tokens": 175670,
+          "wall_time_s": 637.265,
+          "output_tok_s": 275.66,
+          "total_tok_s": 465.18,
+          "truncated": 11
+        }
+      },
+      "cot_off": {
+        "copygen/code": {
+          "num_reqs": 32,
+          "prompt_tokens": 43546,
+          "output_tokens": 17238,
+          "wall_time_s": 18.856,
+          "output_tok_s": 914.17,
+          "total_tok_s": 3223.51,
+          "truncated": 0
+        },
+        "codex": {
+          "num_reqs": 32,
+          "prompt_tokens": 63380,
+          "output_tokens": 7824,
+          "wall_time_s": 35.424,
+          "output_tok_s": 220.87,
+          "total_tok_s": 2010.04,
+          "truncated": 4
+        },
+        "chatgpt": {
+          "num_reqs": 32,
+          "prompt_tokens": 3384,
+          "output_tokens": 21478,
+          "wall_time_s": 81.063,
+          "output_tok_s": 264.96,
+          "total_tok_s": 306.7,
+          "truncated": 1
+        },
+        "dspark": {
+          "num_reqs": 32,
+          "prompt_tokens": 3589,
+          "output_tokens": 44475,
+          "wall_time_s": 313.619,
+          "output_tok_s": 141.81,
+          "total_tok_s": 153.26,
+          "truncated": 1
+        },
+        "Overall": {
+          "num_reqs": 128,
+          "prompt_tokens": 113899,
+          "output_tokens": 91015,
+          "wall_time_s": 448.962,
+          "output_tok_s": 202.72,
+          "total_tok_s": 456.42,
+          "truncated": 6
+        }
+      },
+      "all": {
+        "copygen/code": {
+          "num_reqs": 64,
+          "prompt_tokens": 86890,
+          "output_tokens": 97659,
+          "wall_time_s": 94.656,
+          "output_tok_s": 1031.73,
+          "total_tok_s": 1949.68,
+          "truncated": 4
+        },
+        "codex": {
+          "num_reqs": 64,
+          "prompt_tokens": 135144,
+          "output_tokens": 32598,
+          "wall_time_s": 214.35,
+          "output_tok_s": 152.08,
+          "total_tok_s": 782.56,
+          "truncated": 8
+        },
+        "chatgpt": {
+          "num_reqs": 64,
+          "prompt_tokens": 5956,
+          "output_tokens": 52726,
+          "wall_time_s": 204.069,
+          "output_tok_s": 258.37,
+          "total_tok_s": 287.56,
+          "truncated": 4
+        },
+        "dspark": {
+          "num_reqs": 64,
+          "prompt_tokens": 6682,
+          "output_tokens": 83702,
+          "wall_time_s": 573.152,
+          "output_tok_s": 146.04,
+          "total_tok_s": 157.7,
+          "truncated": 1
+        },
+        "Overall": {
+          "num_reqs": 256,
+          "prompt_tokens": 234672,
+          "output_tokens": 266685,
+          "wall_time_s": 1086.227,
+          "output_tok_s": 245.51,
+          "total_tok_s": 461.56,
+          "truncated": 17
+        }
+      }
+    },
+    "stats": {
+      "steps": 20133,
+      "graph_steps": 1,
+      "eager_steps": 20132,
+      "draft_ms": 71083.75003933907,
+      "commit_ms": 24466.466560959816,
+      "graph27b_ms": 36.221250891685486,
+      "eager27b_ms": 801372.8007674217,
+      "snap_ms": 20373.491868376732,
+      "replay_ms": 107813.78448754549,
+      "draft_toks": 280528,
+      "acc_toks": 164319,
+      "fail_seqs": 58902
+    }
+  },
+  "graph_cap32_2x16": {
+    "summary": {
+      "cot_on": {
+        "copygen/code": {
+          "num_reqs": 16,
+          "prompt_tokens": 18932,
+          "output_tokens": 40203,
+          "wall_time_s": 59.147,
+          "output_tok_s": 679.71,
+          "total_tok_s": 999.79,
+          "truncated": 3
+        },
+        "chatgpt": {
+          "num_reqs": 16,
+          "prompt_tokens": 514,
+          "output_tokens": 12044,
+          "wall_time_s": 75.244,
+          "output_tok_s": 160.07,
+          "total_tok_s": 166.9,
+          "truncated": 2
+        },
+        "Overall": {
+          "num_reqs": 32,
+          "prompt_tokens": 19446,
+          "output_tokens": 52247,
+          "wall_time_s": 134.391,
+          "output_tok_s": 388.77,
+          "total_tok_s": 533.47,
+          "truncated": 5
+        }
+      },
+      "cot_off": {
+        "copygen/code": {
+          "num_reqs": 16,
+          "prompt_tokens": 18978,
+          "output_tokens": 8333,
+          "wall_time_s": 13.222,
+          "output_tok_s": 630.22,
+          "total_tok_s": 2065.51,
+          "truncated": 0
+        },
+        "chatgpt": {
+          "num_reqs": 16,
+          "prompt_tokens": 1080,
+          "output_tokens": 10597,
+          "wall_time_s": 53.977,
+          "output_tok_s": 196.32,
+          "total_tok_s": 216.33,
+          "truncated": 0
+        },
+        "Overall": {
+          "num_reqs": 32,
+          "prompt_tokens": 20058,
+          "output_tokens": 18930,
+          "wall_time_s": 67.199,
+          "output_tok_s": 281.7,
+          "total_tok_s": 580.19,
+          "truncated": 0
+        }
+      },
+      "all": {
+        "copygen/code": {
+          "num_reqs": 32,
+          "prompt_tokens": 37910,
+          "output_tokens": 48536,
+          "wall_time_s": 72.369,
+          "output_tok_s": 670.67,
+          "total_tok_s": 1194.52,
+          "truncated": 3
+        },
+        "chatgpt": {
+          "num_reqs": 32,
+          "prompt_tokens": 1594,
+          "output_tokens": 22641,
+          "wall_time_s": 129.221,
+          "output_tok_s": 175.21,
+          "total_tok_s": 187.55,
+          "truncated": 2
+        },
+        "Overall": {
+          "num_reqs": 64,
+          "prompt_tokens": 39504,
+          "output_tokens": 71177,
+          "wall_time_s": 201.59,
+          "output_tok_s": 353.08,
+          "total_tok_s": 549.04,
+          "truncated": 5
+        }
+      }
+    },
+    "stats": {
+      "steps": 3705,
+      "graph_steps": 2,
+      "eager_steps": 3703,
+      "draft_ms": 13492.122955620289,
+      "commit_ms": 4495.156429708004,
+      "graph27b_ms": 74.6464878320694,
+      "eager27b_ms": 151914.5708307624,
+      "snap_ms": 5010.68901270628,
+      "replay_ms": 16804.500229656696,
+      "draft_toks": 59016,
+      "acc_toks": 42651,
+      "fail_seqs": 9189
+    }
+  },
+  "phys_anchors": {
+    "ar_g27b_ms": 41.443,
+    "t_base_ms": 46.189,
+    "c_verify": 0.001,
+    "c_undo": 0.03963,
+    "c_eager": 0.02023
+  }
+}

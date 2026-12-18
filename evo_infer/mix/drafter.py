@@ -1,4 +1,6 @@
 from .. import dspark
+from ..dspark import draft_graph as ds_graph
+from ..dspark import scheduler as ds_scheduler
 from ..dspark.cache import block_bytes as dspark_block_bytes
 from ..engine.drafter import SessionDrafter, load_ckpt, pack_1d, pack_selected
 from ..l_locator import commit_l_batch, session_bytes as l_session_bytes
@@ -14,7 +16,7 @@ class MixDrafter(SessionDrafter):
     self.model          = model
     self.embed_tokens   = embed_tokens
     self.lm_head        = lm_head
-    self.conf_scheduler = dspark.Scheduler(model.params)
+    self.conf_scheduler = ds_scheduler.Scheduler(model.params)
     self.d_cache        = None
     self.draft_graph    = None
     self.block_bytes    = dspark_block_bytes(model.params)
@@ -39,7 +41,7 @@ class MixDrafter(SessionDrafter):
   def init_cache(self, num_blocks):
     self.d_cache = dspark.KVCache(num_blocks, self.model.draft)
     if self.model.params.dspark.use_cuda_graph:
-      self.draft_graph = dspark.DraftGraphRunner(
+      self.draft_graph = ds_graph.DraftGraphRunner(
         self.model.draft, self.d_cache, self.embed_tokens, self.lm_head,
         self.model.params,
       )

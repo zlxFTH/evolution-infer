@@ -39,6 +39,8 @@ def _eval_cfg(
   model.params = params
   llm = None
   try:
+    gc.collect()
+    torch.cuda.empty_cache()
     llm = LLM(model, params)
     llm.generate([[1, 2, 3, 4]], [16])
     torch.cuda.synchronize()
@@ -138,28 +140,30 @@ def _run_dspark(run_one, job):
       seen[key] = run_one(tag, ds_spec(v, u, e, mb))
     return seen[key]
 
-  # S1: default vs physical anchor
+  # S1: default vs physical anchor (with and without eager_cost)
   s1 = [cached("s1_default", 0.003, 0.01, 0.0)]
   anchor = job.get("phys_anchor")
   if anchor:
     va, ua, ea = anchor
     s1.append(cached("s1_anchor", va, ua, ea))
+    if ea > 0.0:
+      s1.append(cached("s1_anchor_e0", va, ua, 0.0))
   best_s1 = max(s1, key=lambda r: r["overall_tok_s"])
-  u0 = best_s1["spec"]["undo_cost"]
+  v0 = best_s1["spec"]["verify_cost"]
   e0 = best_s1["spec"]["eager_cost"]
 
-  # S2: sweep verify_cost
+  # S2: sweep undo_cost at (v0, e0)
   s2 = [
-    cached(f"s2_v{v:.3f}_u{u0:.3f}", v, u0, e0)
-    for v in (0.002, 0.005, 0.010, 0.020)
+    cached(f"s2_v{v0:.3f}_u{u:.3f}", v0, u, e0)
+    for u in (0.02, 0.06, 0.10)
   ] + [best_s1]
   best_s2 = max(s2, key=lambda r: r["overall_tok_s"])
-  v_best = best_s2["spec"]["verify_cost"]
+  u_best = best_s2["spec"]["undo_cost"]
 
-  # S3: sweep undo_cost
+  # S3: sweep verify_cost at (u_best, e0)
   s3 = [
-    cached(f"s3_v{v_best:.3f}_u{u:.3f}", v_best, u, e0)
-    for u in (0.01, 0.03, 0.06)
+    cached(f"s3_v{v:.3f}_u{u_best:.3f}", v, u_best, e0)
+    for v in (0.001, 0.005, 0.015)
   ] + [best_s2]
   best_s3 = max(s3, key=lambda r: r["overall_tok_s"])
 
@@ -218,9 +222,9 @@ def main():
     )
     overall = summary["all"]["Overall"]["output_tok_s"]
     parts = [
-      f"{DISPLAY_NAMES[d]}({m[:3]})={summary[m][d]['output_tok_s']:.1f}"
+      f"{k}({m[:3]})={summary[m][k]['output_tok_s']:.1f}"
       for d in domains for m in ("cot_on", "cot_off")
-      if d in summary.get(m, {})
+      for k in (DISPLAY_NAMES[d],) if k in summary.get(m, {})
     ]
     emit(f"  Overall={overall:.1f} | " + " ".join(parts))
     rec = {

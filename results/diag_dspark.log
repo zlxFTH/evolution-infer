@@ -1,23 +1,6 @@
-Traceback (most recent call last):
-  File "/root/autodl-tmp/evolution-infer/scripts/evo_worker.py", line 188, in serve
-    print(f"\n=== JOB START {src.name} ===", flush=True)
-      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/root/autodl-tmp/evolution-infer/scripts/evo_worker.py", line 76, in _run_job
-    finally:
-      ^^^^^^^
-  File "<frozen runpy>", line 286, in run_path
-  File "<frozen runpy>", line 98, in _run_module_code
-  File "<frozen runpy>", line 88, in _run_code
-  File "/root/autodl-tmp/evolution-infer/scripts/diag_dspark.py", line 306, in <module>
-    main()
-  File "/root/autodl-tmp/evolution-infer/scripts/diag_dspark.py", line 218, in main
-    n_par = _check_parity(model, groups[("code", "cot_on")], gpu_mem)
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/root/autodl-tmp/evolution-infer/scripts/diag_dspark.py", line 187, in _check_parity
-    llm = LLM(model, params)
-          ^^^^^^^^^^^^^^^^^^
-  File "/root/autodl-tmp/evolution-infer/evo_infer/engine/llm.py", line 39, in __init__
-    assert self.num_kvcache_blocks >= (
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError
-
+PARITY_OK (8 prompts identical between Eager and DraftGraph)
+AR_G27B_MS: 41.443ms/step
+Eager(2x16)    | overall= 394.6 | steps=3145 (g=1 e=3144) | draft= 4.66ms commit=1.22ms g27b=36.32ms e27b=40.68ms snap=1.32ms replay=5.75ms | dr=22.5 acc=15.7 fail= 3.4
+Graph(4x32)    | overall= 245.5 | steps=20133 (g=1 e=20132) | draft= 3.53ms commit=1.22ms g27b=36.22ms e27b=39.81ms snap=1.01ms replay=5.36ms | dr=13.9 acc= 8.2 fail= 2.9
+GraphC32(2x16) | overall= 353.1 | steps=3705 (g=2 e=3703) | draft= 3.64ms commit=1.21ms g27b=37.32ms e27b=41.02ms snap=1.35ms replay=4.54ms | dr=15.9 acc=11.5 fail= 2.5
+PHYS_ANCHORS: {'ar_g27b_ms': 41.443, 't_base_ms': 46.189, 'c_verify': 0.001, 'c_undo': 0.03963, 'c_eager': 0.02023}

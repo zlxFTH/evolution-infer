@@ -3,8 +3,8 @@ from ..engine.drafter import (
 )
 from .cache import KVCache, block_bytes, commit
 from .draft_graph import DraftGraphRunner
-from .model import Model
-from .scheduler import Scheduler
+from . import model as ds_model
+from . import scheduler as ds_scheduler
 
 def draft_and_schedule(
   model, cache, draft_graph, scheduler, embed_tokens, lm_head,
@@ -43,7 +43,7 @@ class DSparkDrafter(Drafter):
     self.model          = model
     self.embed_tokens   = embed_tokens
     self.lm_head        = lm_head
-    self.conf_scheduler = Scheduler(model.params)
+    self.conf_scheduler = ds_scheduler.Scheduler(model.params)
     self.cache          = None
     self.draft_graph    = None
     self.block_bytes    = block_bytes(model.params)
@@ -51,7 +51,7 @@ class DSparkDrafter(Drafter):
   @classmethod
   def build(cls, model, params):
     ds = load_module(
-      Model(params), params.spec.dspark_ckpt,
+      ds_model.Model(params), params.spec.dspark_ckpt,
       params.runtime.device, params.runtime.dtype,
     )
     return cls(ds, model.model.embed_tokens, model.lm_head)
