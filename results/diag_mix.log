@@ -1,0 +1,2 @@
+MIX_PARITY_OK (8 prompts identical serial vs batched Trie)
+Mix(2x16) | overall= 373.6 | steps=2896 propose=12.69ms | trie_calls=1227 avg_seqs= 2.0 trie=17.88ms/call | peak=88431.1 MiB

@@ -1,0 +1,100 @@
+{
+  "parity_prompts": 8,
+  "summary": {
+    "cot_on": {
+      "copygen/code": {
+        "num_reqs": 16,
+        "prompt_tokens": 18932,
+        "output_tokens": 39846,
+        "wall_time_s": 40.801,
+        "output_tok_s": 976.59,
+        "total_tok_s": 1440.59,
+        "truncated": 4
+      },
+      "chatgpt": {
+        "num_reqs": 16,
+        "prompt_tokens": 514,
+        "output_tokens": 11129,
+        "wall_time_s": 73.717,
+        "output_tok_s": 150.97,
+        "total_tok_s": 157.94,
+        "truncated": 0
+      },
+      "Overall": {
+        "num_reqs": 32,
+        "prompt_tokens": 19446,
+        "output_tokens": 50975,
+        "wall_time_s": 114.518,
+        "output_tok_s": 445.13,
+        "total_tok_s": 614.93,
+        "truncated": 4
+      }
+    },
+    "cot_off": {
+      "copygen/code": {
+        "num_reqs": 16,
+        "prompt_tokens": 18978,
+        "output_tokens": 8341,
+        "wall_time_s": 7.724,
+        "output_tok_s": 1079.85,
+        "total_tok_s": 3536.81,
+        "truncated": 0
+      },
+      "chatgpt": {
+        "num_reqs": 16,
+        "prompt_tokens": 1080,
+        "output_tokens": 11277,
+        "wall_time_s": 66.732,
+        "output_tok_s": 168.99,
+        "total_tok_s": 185.17,
+        "truncated": 1
+      },
+      "Overall": {
+        "num_reqs": 32,
+        "prompt_tokens": 20058,
+        "output_tokens": 19618,
+        "wall_time_s": 74.456,
+        "output_tok_s": 263.48,
+        "total_tok_s": 532.88,
+        "truncated": 1
+      }
+    },
+    "all": {
+      "copygen/code": {
+        "num_reqs": 32,
+        "prompt_tokens": 37910,
+        "output_tokens": 48187,
+        "wall_time_s": 48.525,
+        "output_tok_s": 993.03,
+        "total_tok_s": 1774.28,
+        "truncated": 4
+      },
+      "chatgpt": {
+        "num_reqs": 32,
+        "prompt_tokens": 1594,
+        "output_tokens": 22406,
+        "wall_time_s": 140.449,
+        "output_tok_s": 159.53,
+        "total_tok_s": 170.88,
+        "truncated": 1
+      },
+      "Overall": {
+        "num_reqs": 64,
+        "prompt_tokens": 39504,
+        "output_tokens": 70593,
+        "wall_time_s": 188.974,
+        "output_tok_s": 373.56,
+        "total_tok_s": 582.6,
+        "truncated": 5
+      }
+    }
+  },
+  "stats": {
+    "steps": 2896,
+    "propose_ms": 36741.24240130186,
+    "trie_calls": 1227,
+    "trie_seqs": 2492,
+    "trie_ms": 21941.080003976822,
+    "peak_mem_mib": 88431.1
+  }
+}
