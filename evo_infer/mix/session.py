@@ -112,9 +112,11 @@ def propose_mix(
   d_cache = sessions[need_draft[0].id].d_cache
   ctx_lens = [sessions[seq.id].t for seq in need_draft]
   sched = scheduler or dspark.Scheduler(mix.params)
+  used = sum(len(v) for v in extras.values())
   more, more_probs = dspark_drafter.draft_and_schedule(
     mix.draft, d_cache, draft_graph, sched, embed_tokens, lm_head,
     need_draft, ctx_lens, budget, temperature,
+    already_eager=bool(extras), used_draft=used,
   )
   extras.update(more)
   draft_probs.update(more_probs)

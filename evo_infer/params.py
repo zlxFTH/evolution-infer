@@ -45,14 +45,14 @@ class Spec:
 @dataclass
 class CopyGen:
   max_candidates   : int   = 8
-  trigger_threshold: float = 0.5
+  trigger_threshold: float = 0.85
 
 @dataclass
 class LLocator:
   num_heads      : int   = 8
   num_layers     : int   = 2
   right_window   : int   = 64
-  start_threshold: float = 0.02
+  start_threshold: float = 0.5
 
 @dataclass
 class RLocator:

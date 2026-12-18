@@ -9,6 +9,7 @@ from .scheduler import Scheduler
 def draft_and_schedule(
   model, cache, draft_graph, scheduler, embed_tokens, lm_head,
   list_seq, ctx_lens, budget, temperature,
+  already_eager=False, used_draft=0,
 ):
   btables     = [seq.block_table for seq in list_seq]
   last_tokens = [seq.tokens[-1] for seq in list_seq]
@@ -22,7 +23,9 @@ def draft_and_schedule(
     )
 
   max_lens = [max(0, max_draft_len(seq, budget)) for seq in list_seq]
-  lengths  = scheduler.schedule(conf_probs, max_lens)
+  lengths  = scheduler.schedule(
+    conf_probs, max_lens, already_eager=already_eager, used_draft=used_draft,
+  )
   extras, draft_probs = {}, {}
   for row, (seq, draft, length) in enumerate(zip(list_seq, drafts, lengths)):
     take = min(length, budget)
@@ -68,9 +71,12 @@ class DSparkDrafter(Drafter):
     slots        = pack_1d(ctx.kv_slots, spans)
     commit(self.model, self.cache, packed, pos, slots)
 
-  def propose(self, list_seq, budget, temperature):
+  def propose(
+    self, list_seq, budget, temperature, already_eager=False, used_draft=0,
+  ):
     ctx_lens = [seq.num_cached_tokens for seq in list_seq]
     return draft_and_schedule(
       self.model, self.cache, self.draft_graph, self.conf_scheduler,
       self.embed_tokens, self.lm_head, list_seq, ctx_lens, budget, temperature,
+      already_eager=already_eager, used_draft=used_draft,
     )

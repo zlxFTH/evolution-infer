@@ -10,5 +10,6 @@ __pycache__/
 /tmp/
 /model/
 /checkpoints/
+/doc/
 
 .pi-workers/

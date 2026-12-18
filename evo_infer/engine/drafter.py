@@ -100,10 +100,14 @@ class ChainDrafter(Drafter):
 
   def propose(self, list_seq, budget, temperature):
     extras, draft_probs = self.first.propose(list_seq, budget, temperature)
-    budget -= sum(len(v) for v in extras.values())
+    used    = sum(len(v) for v in extras.values())
+    budget -= used
     rest    = [seq for seq in list_seq if seq.id not in extras]
     if rest and budget > 0:
-      more, probs = self.second.propose(rest, budget, temperature)
+      more, probs = self.second.propose(
+        rest, budget, temperature,
+        already_eager=bool(extras), used_draft=used,
+      )
       extras.update(more)
       draft_probs.update(probs)
     return extras, draft_probs

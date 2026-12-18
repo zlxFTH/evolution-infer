@@ -2,29 +2,22 @@
   <img src="assets/logo.png" alt="Evolution-Infer" width="360">
 </p>
 
-Dataset
+### Benchmark
 
-CopyGen
-
-Copy Locator（左/右定位器）
-
-DSpark
-
-N-Gram
-
-Mix（DSpark + CopyLocator 混合架构）
+<p align="center">
+  <img src="results/baseline_all.png" alt="Benchmark" width="100%">
+</p>
 
 ### 模块结构
 
 ```text
 evo_infer/
-  utils/             共享底层组件（FeatureEncoder、StartIndex、GDN、MLP、RMSNorm）
+  utils/             共享底层组件（FeatureEncoder、GDN、MLP、RMSNorm、RoPE）
   l_locator/         左 locator（1-Query GQA Cross-Attention 起点定位）
   r_locator/         右 locator（GDN 终点定位）
-  ngram/             后缀 n-gram 查找（Prompt Lookup Decoding）
   copygen/           CopyGen 触发头与长度头
-  dspark/            DSpark 草稿模型与置信度调度
-  mix/               Mix 混合投机架构
+  dspark/            DSpark 草稿模型、CUDA Graph 与置信度调度
+  mix/               Mix 混合投机架构（Trie 校验 + DSpark 兜底）
   engine/            调度、KV cache、drafter、解码循环
   model/             Qwen 主干模型
   ops/               attention / GDN / RoPE 等算子
@@ -47,21 +40,24 @@ scripts/             构建缓存、训练、微调与评估的命令行入口
 
 ### 推理
 
-`Params.spec.mode` 统一指定投机模式，仅支持 8 种合法值：
-`"none"` / `"dspark"` / `"ngram"` / `"copygen"` / `"copy_locator"` /
-`"copygen+dspark"` / `"copy_locator+dspark"` / `"mix"`。
+`Params.spec.mode` 统一指定投机模式，支持 6 种合法值：
+`"none"` / `"dspark"` / `"copygen"` / `"copy_locator"` /
+`"copy_locator+dspark"` / `"mix"`。
 
 ```python
-from evo_infer import LLM, Params
+from evo_infer.engine.llm import LLM
+from evo_infer.model.qwen import load_qwen
+from evo_infer.params import Params
 
 params = Params()
 params.spec.mode = "copy_locator+dspark"
-params.spec.l_ckpt = "checkpoints/l_locator.pt"
-params.spec.r_ckpt = "checkpoints/r_locator.pt"
-params.spec.dspark_ckpt = "checkpoints/dspark.pt"
+params.spec.l_ckpt = "checkpoints/l_locator_rl.pt"
+params.spec.r_ckpt = "checkpoints/r_locator_ft_v2.pt"
+params.spec.dspark_ckpt = "checkpoints/dspark_chat_ft.pt"
 
-llm = LLM("model/qwen", params)
-print(llm.generate(["请复制下面这段代码：..."]))
+model = load_qwen("model/qwen", params)
+llm = LLM(model, params)
+print(llm.generate([[...]], [1024]))
 ```
 
 使用混合架构 `mix`：
@@ -69,9 +65,12 @@ print(llm.generate(["请复制下面这段代码：..."]))
 ```python
 params = Params()
 params.spec.mode = "mix"
-params.spec.mix_ckpt = "checkpoints/mix.pt"
+params.spec.l_ckpt = "checkpoints/l_locator_rl.pt"
+params.spec.r_ckpt = "checkpoints/r_locator_ft_v2.pt"
+params.spec.dspark_ckpt = "checkpoints/dspark_chat_ft.pt"
 
-llm = LLM("model/qwen", params)
+model = load_qwen("model/qwen", params)
+llm = LLM(model, params)
 ```
 
 ### 训练与评估入口
