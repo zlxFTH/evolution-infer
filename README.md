@@ -20,3 +20,7 @@ Baseline 框架 `vLLM 0.34.0`（关闭 Prefix Caching、开启 Chunked Prefill �
 采样温度 `Temperature = 0`
 
 > 项目文档还在整理
+
+## 模型权重
+
+<https://huggingface.co/zlxFTH/evolution-infer>
