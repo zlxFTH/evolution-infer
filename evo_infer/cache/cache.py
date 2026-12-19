@@ -1,5 +1,7 @@
 import torch
 
+from .block_manager import gdn_slots_per_seq
+
 class PagedCache:
   def __init__(self, num_blocks, params):
     self.num_blocks = num_blocks
@@ -21,12 +23,13 @@ class PagedCache:
     )
     _, self.k_cache = alloc(True, paged_shape, dtype)
     _, self.v_cache = alloc(True, paged_shape, dtype)
+    gdn_slots = params.scheduler.max_seqs * gdn_slots_per_seq(params)
     self.conv_buf, self.conv_state = alloc(
-      False, (self.params.scheduler.max_seqs, *m.conv_shape),
+      False, (gdn_slots, *m.conv_shape),
       dtype,
     )
     self.recur_buf, self.recur_state = alloc(
-      False, (self.params.scheduler.max_seqs, *m.recur_shape),
+      False, (gdn_slots, *m.recur_shape),
       torch.float32,
     )
     self.conv_buf.zero_()
@@ -35,9 +38,3 @@ class PagedCache:
   def reset_gdn(self, gdn_id):
     self.conv_buf[:, gdn_id].zero_()
     self.recur_buf[:, gdn_id].zero_()
-
-  def snapshot_gdn(self, gdn_ids):
-    return self.conv_buf[:, gdn_ids], self.recur_buf[:, gdn_ids]
-
-  def restore_gdn(self, gdn_ids, snap):
-    self.conv_buf[:, gdn_ids], self.recur_buf[:, gdn_ids] = snap

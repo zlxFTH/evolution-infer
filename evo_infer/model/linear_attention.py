@@ -36,7 +36,7 @@ class LinearAttention(nn.Module):
   def prepare(self):
     self._conv_w = self.conv1d.weight.squeeze(1).t().contiguous()
 
-  def _apply_gdn(self, qkv, z, a, b, cache, gdn):
+  def _apply_gdn(self, qkv, z, a, b, cache, gdn, write_out=True):
     m   = self.params.model
     qkv = conv(qkv, self._conv_w, cache.conv_state[self.layer_id], gdn)
     fn  = (
@@ -46,6 +46,7 @@ class LinearAttention(nn.Module):
       qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
       cache.recur_state[self.layer_id], gdn,
       m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps,
+      write_out=write_out,
     )
 
   def forward(self, x, cache, ctx):
@@ -58,5 +59,5 @@ class LinearAttention(nn.Module):
       ctx.gdn_trace[self.layer_id] = (qkv, a, b)
     return self.out_proj(self._apply_gdn(qkv, z, a, b, cache, ctx.gdn))
 
-  def replay_gdn(self, qkv, z, a, b, cache, gdn):
-    self._apply_gdn(qkv, z, a, b, cache, gdn)
+  def replay_gdn(self, qkv, a, b, cache, gdn):
+    self._apply_gdn(qkv, None, a, b, cache, gdn, write_out=False)

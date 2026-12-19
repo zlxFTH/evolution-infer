@@ -1,0 +1,3 @@
+=== RUN cl_dspark_eval ===
+  Overall=195.6 | copygen/code(cot)=1366.4 copygen/code(cot)=1498.9 codex(cot)=146.3 codex(cot)=105.6 claude(cot)=152.8 claude(cot)=99.2 chatgpt(cot)=156.5 chatgpt(cot)=201.8 dspark(cot)=302.1 dspark(cot)=89.4
+BEST: cl_dspark_eval overall=195.6

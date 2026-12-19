@@ -36,6 +36,7 @@ class Spec:
   l_ckpt        : str | None      = None
   r_ckpt        : str | None      = None
   dspark_ckpt   : str | None      = None
+  router_ckpt   : str | None      = None
   eager_cost    : float           = 0.02
   max_batch_draft: int            = 0
 
@@ -74,8 +75,9 @@ class DSpark:
 
 @dataclass
 class Mix:
-  top_r    : int   = 4
-  uncertain: float = 0.05
+  top_k          : int   = 4
+  start_threshold: float = 0.20
+  copy_bias      : float = -1.0
 
 @dataclass
 class Cache:

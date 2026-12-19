@@ -15,7 +15,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from evo_infer import dspark
-from evo_infer.mix import MixDraft
+from evo_infer.dspark.model import Model as MixDraft
 from evo_infer.params import Model, Params
 from scripts.build_cache import (
   DATASET_DIR, DISPLAY_NAMES, DOMAINS, build_cache, clean_cache_dirs,

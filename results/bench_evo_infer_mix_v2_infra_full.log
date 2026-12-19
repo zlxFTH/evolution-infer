@@ -1,0 +1,16 @@
+[copygen/code       | cot_on ] reqs= 57 out=150756 time= 103.1s out_tok/s=1462.2 tot_tok/s=2369.7 cut=1
+[copygen/code       | cot_off] reqs= 57 out= 32726 time=  22.6s out_tok/s=1447.5 tot_tok/s=5664.8 cut=0
+[copygen/contract   | cot_on ] reqs= 35 out= 83180 time=  54.6s out_tok/s=1523.3 tot_tok/s=4240.4 cut=0
+[copygen/contract   | cot_off] reqs= 35 out= 36249 time=  32.9s out_tok/s=1101.2 tot_tok/s=5692.3 cut=0
+[copygen/literature | cot_on ] reqs= 36 out= 27127 time=  18.1s out_tok/s=1501.4 tot_tok/s=3946.3 cut=2
+[copygen/literature | cot_off] reqs= 36 out=  7970 time=   7.7s out_tok/s=1028.8 tot_tok/s=6802.2 cut=0
+[codex              | cot_on ] reqs=196 out=139516 time= 378.9s out_tok/s= 368.3 tot_tok/s=1426.9 cut=18
+[codex              | cot_off] reqs=195 out= 71614 time= 190.2s out_tok/s= 376.6 tot_tok/s=2276.6 cut=24
+[claude             | cot_on ] reqs=100 out= 36856 time= 159.8s out_tok/s= 230.7 tot_tok/s=2050.6 cut=11
+[claude             | cot_off] reqs=100 out= 18638 time=  92.1s out_tok/s= 202.4 tot_tok/s=3890.9 cut=4
+[chatgpt            | cot_on ] reqs=100 out=179979 time= 440.7s out_tok/s= 408.4 tot_tok/s= 537.9 cut=8
+[chatgpt            | cot_off] reqs=100 out=117999 time= 332.6s out_tok/s= 354.8 tot_tok/s= 549.3 cut=4
+[dspark             | cot_on ] reqs=100 out=130476 time= 262.5s out_tok/s= 497.1 tot_tok/s= 559.2 cut=1
+[dspark             | cot_off] reqs=100 out=100379 time= 258.6s out_tok/s= 388.1 tot_tok/s= 477.7 cut=12
+
+Saved evo_infer result to /root/autodl-tmp/evolution-infer/results/bench_evo_infer_mix_v2_infra_full.json

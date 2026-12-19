@@ -25,7 +25,7 @@ def build_gdn_chunks(spans, device):
   )
 
 @cache
-def _wy_prep_kernel(h_kq, h_v):
+def _wy_prep_kernel(h_kq, h_v, write_out=True):
   import tilelang
   import tilelang.language as T
 
@@ -108,7 +108,7 @@ def _wy_prep_kernel(h_kq, h_v):
           g_out[cid, hv, i] = g_s[i]
 
         # 1. Q L2-norm (only head 0 of each GQA group writes q_out)
-        if hv % repeat == 0:
+        if write_out and hv % repeat == 0:
           for i, d in T.Parallel(C, D):
             if i < clen:
               tmp_f[i, d] = T.Cast("float32", qkv[t0 + i, hk * D + d])
@@ -231,7 +231,7 @@ def _wy_prep_kernel(h_kq, h_v):
   return factory()
 
 @cache
-def _fused_h_o_kernel(h_kq, h_v, bv):
+def _fused_h_o_kernel(h_kq, h_v, bv, write_out=True):
   import tilelang
   import tilelang.language as T
 
@@ -258,13 +258,15 @@ def _fused_h_o_kernel(h_kq, h_v, bv):
       chk_starts: T.Tensor((num_chk,), "int32"),
       chk_lens: T.Tensor((num_chk,), "int32"),
       seq_chk_off: T.Tensor((num_seq + 1,), "int32"),
-      gdn_ids: T.Tensor((num_seq,), "int32"),
+      gdn_in_ids: T.Tensor((num_seq,), "int32"),
+      gdn_out_ids: T.Tensor((num_seq,), "int32"),
       recur_state: T.Tensor((max_s, h_v, D, D), "float32"),
       out: T.Tensor((num_tok, h_v, D), "bfloat16"),
     ):
       with T.Kernel(h_v, num_seq, num_v, threads=threads) as (hv, b, iv):
-        slot = gdn_ids[b]
-        if slot >= 0:
+        in_slot = gdn_in_ids[b]
+        out_slot = gdn_out_ids[b]
+        if T.And(in_slot >= 0, out_slot >= 0):
           hk = hv // repeat
           v0 = iv * bv
           c0 = seq_chk_off[b]
@@ -275,14 +277,14 @@ def _fused_h_o_kernel(h_kq, h_v, bv):
           buf_a = T.alloc_shared((C, D), "bfloat16")
           buf_b = T.alloc_shared((C, D), "bfloat16")
           delta_s = T.alloc_shared((C, bv), "bfloat16")
-          within_s = T.alloc_shared((C, C), "bfloat16")
           g_s = T.alloc_shared((C,), "float32")
-
           wh_frag = T.alloc_fragment((C, bv), "float32")
-          within_frag = T.alloc_fragment((C, C), "float32")
-          o_frag = T.alloc_fragment((C, bv), "float32")
+          if write_out:
+            within_s = T.alloc_shared((C, C), "bfloat16")
+            within_frag = T.alloc_fragment((C, C), "float32")
+            o_frag = T.alloc_fragment((C, bv), "float32")
 
-          T.copy(recur_state[slot, hv, :, v0 : v0 + bv], h_frag)
+          T.copy(recur_state[in_slot, hv, :, v0 : v0 + bv], h_frag)
 
           for cid in T.serial(c0, c1):
             t0 = chk_starts[cid]
@@ -300,44 +302,54 @@ def _fused_h_o_kernel(h_kq, h_v, bv):
                 "bfloat16", T.Cast("float32", delta_s[i, j]) - wh_frag[i, j],
               )
 
-            T.copy(q_in[cid, hk, :, :], buf_a)
             T.copy(k_in[cid, hk, :, :], buf_b)
-            T.gemm(
-              buf_a, buf_b, within_frag, transpose_B=True, clear_accum=True,
-            )
-            for i, j in T.Parallel(C, C):
-              if i >= j:
-                within_s[i, j] = T.Cast(
-                  "bfloat16", within_frag[i, j] * T.exp(g_s[i] - g_s[j]),
-                )
-              else:
-                within_s[i, j] = T.Cast("bfloat16", 0.0)
-
             g_last = g_s[clen - 1]
-            for i, d in T.Parallel(C, D):
-              buf_a[i, d] = T.Cast(
-                "bfloat16", T.Cast("float32", buf_a[i, d]) * T.exp(g_s[i]),
+            if write_out:
+              T.copy(q_in[cid, hk, :, :], buf_a)
+              T.gemm(
+                buf_a, buf_b, within_frag, transpose_B=True, clear_accum=True,
               )
-              if i < clen:
-                buf_b[i, d] = T.Cast(
-                  "bfloat16",
-                  T.Cast("float32", buf_b[i, d]) * T.exp(g_last - g_s[i]),
-                )
-              else:
-                buf_b[i, d] = T.Cast("bfloat16", 0.0)
+              for i, j in T.Parallel(C, C):
+                if i >= j:
+                  within_s[i, j] = T.Cast(
+                    "bfloat16", within_frag[i, j] * T.exp(g_s[i] - g_s[j]),
+                  )
+                else:
+                  within_s[i, j] = T.Cast("bfloat16", 0.0)
 
-            T.gemm(buf_a, h_s, o_frag, clear_accum=True)
-            T.gemm(within_s, delta_s, o_frag, clear_accum=False)
-            for i, j in T.Parallel(C, bv):
-              if i < clen:
-                out[t0 + i, hv, v0 + j] = T.Cast("bfloat16", o_frag[i, j])
+              for i, d in T.Parallel(C, D):
+                buf_a[i, d] = T.Cast(
+                  "bfloat16", T.Cast("float32", buf_a[i, d]) * T.exp(g_s[i]),
+                )
+                if i < clen:
+                  buf_b[i, d] = T.Cast(
+                    "bfloat16",
+                    T.Cast("float32", buf_b[i, d]) * T.exp(g_last - g_s[i]),
+                  )
+                else:
+                  buf_b[i, d] = T.Cast("bfloat16", 0.0)
+
+              T.gemm(buf_a, h_s, o_frag, clear_accum=True)
+              T.gemm(within_s, delta_s, o_frag, clear_accum=False)
+              for i, j in T.Parallel(C, bv):
+                if i < clen:
+                  out[t0 + i, hv, v0 + j] = T.Cast("bfloat16", o_frag[i, j])
+            else:
+              for i, d in T.Parallel(C, D):
+                if i < clen:
+                  buf_b[i, d] = T.Cast(
+                    "bfloat16",
+                    T.Cast("float32", buf_b[i, d]) * T.exp(g_last - g_s[i]),
+                  )
+                else:
+                  buf_b[i, d] = T.Cast("bfloat16", 0.0)
 
             carry = T.exp(g_last)
             for k, j in T.Parallel(D, bv):
               h_frag[k, j] = h_frag[k, j] * carry
             T.gemm(buf_b, delta_s, h_frag, transpose_A=True, clear_accum=False)
 
-          T.copy(h_frag, recur_state[slot, hv, :, v0 : v0 + bv])
+          T.copy(h_frag, recur_state[out_slot, hv, :, v0 : v0 + bv])
 
     return fused_h_o
 
@@ -345,18 +357,22 @@ def _fused_h_o_kernel(h_kq, h_v, bv):
 
 def fused_chunk_gdn(
   qkv, z, a, b, A_log, dt_bias, norm_weight, states, gdn, h_kq, h_v, eps,
+  write_out=True,
 ):
   num_tok = qkv.size(0)
   if not num_tok:
-    return torch.empty_like(z)
+    return torch.empty_like(z) if write_out else qkv.new_empty((0, 0))
   head_dim = states.size(-1)
   device   = qkv.device
 
   num_chk, chk_starts, chk_lens, seq_chk_off = gdn.chunks
   q_buf = torch.empty(
+    (num_chk if write_out else 0, h_kq, CHUNK_SIZE, HEAD_DIM),
+    dtype=torch.bfloat16, device=device,
+  )
+  k_buf = torch.empty(
     (num_chk, h_kq, CHUNK_SIZE, HEAD_DIM), dtype=torch.bfloat16, device=device,
   )
-  k_buf = torch.empty_like(q_buf)
   w_buf = torch.empty(
     (num_chk, h_v, CHUNK_SIZE, HEAD_DIM), dtype=torch.bfloat16, device=device,
   )
@@ -365,19 +381,22 @@ def fused_chunk_gdn(
     (num_chk, h_v, CHUNK_SIZE), dtype=torch.float32, device=device,
   )
   out = torch.empty(
-    (num_tok, h_v, HEAD_DIM), dtype=torch.bfloat16, device=device,
+    (num_tok if write_out else 0, h_v, HEAD_DIM),
+    dtype=torch.bfloat16, device=device,
   )
 
-  bv = 64 if len(gdn.spans) <= 2 else 128
-  _wy_prep_kernel(h_kq, h_v)(
+  bv = 32 if not write_out else (64 if len(gdn.spans) <= 2 else 128)
+  _wy_prep_kernel(h_kq, h_v, write_out)(
     qkv.contiguous(), a.contiguous(), b.contiguous(),
     A_log.contiguous(), dt_bias.contiguous(), chk_starts, chk_lens,
     q_buf, k_buf, w_buf, u_buf, g_buf,
   )
-  _fused_h_o_kernel(h_kq, h_v, bv)(
+  _fused_h_o_kernel(h_kq, h_v, bv, write_out)(
     q_buf, k_buf, w_buf, u_buf, g_buf,
-    chk_starts, chk_lens, seq_chk_off, gdn.ids, states, out,
+    chk_starts, chk_lens, seq_chk_off, gdn.ids, gdn.out_ids, states, out,
   )
+  if not write_out:
+    return qkv.new_empty((0, 0))
   normed = rms_norm_gated(
     out.reshape(-1, head_dim), z.contiguous().reshape(-1, head_dim),
     norm_weight, eps,

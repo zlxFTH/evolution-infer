@@ -1,0 +1,111 @@
+{
+  "ceilings": {
+    "DS": {
+      "harm": 3.4371,
+      "by_dom": {
+        "code": 7.7175,
+        "contract": 6.2829,
+        "literature": 3.2297,
+        "codex": 4.0058,
+        "claude": 3.3498,
+        "chatgpt": 2.118,
+        "dspark": 2.3927
+      }
+    },
+    "CL+DS(0.5)": {
+      "harm": 11.5578,
+      "by_dom": {
+        "code": 39.7057,
+        "contract": 43.2196,
+        "literature": 44.7491,
+        "codex": 12.4111,
+        "claude": 7.7002,
+        "chatgpt": 7.9868,
+        "dspark": 5.0167
+      }
+    },
+    "Oracle(C1,DS)": {
+      "harm": 12.1895,
+      "by_dom": {
+        "code": 40.2274,
+        "contract": 43.522,
+        "literature": 45.0715,
+        "codex": 12.8365,
+        "claude": 8.1265,
+        "chatgpt": 8.4276,
+        "dspark": 5.4163
+      }
+    },
+    "Oracle(C4,DS)": {
+      "harm": 13.2368,
+      "by_dom": {
+        "code": 43.2866,
+        "contract": 44.0019,
+        "literature": 46.8094,
+        "codex": 14.1767,
+        "claude": 8.9003,
+        "chatgpt": 9.0415,
+        "dspark": 5.9473
+      }
+    }
+  },
+  "best_start_threshold": 0.2,
+  "best_copy_bias": -1.0,
+  "best_router_harm": 12.4196,
+  "best_router_by_dom": {
+    "code": 42.2092,
+    "contract": 43.3353,
+    "literature": 46.2305,
+    "codex": 13.2413,
+    "claude": 8.3329,
+    "chatgpt": 8.5034,
+    "dspark": 5.4915
+  },
+  "valid_buckets": {
+    "top1_short": {
+      "n": 231341,
+      "hit_oracle": 218822
+    },
+    "ds_wins": {
+      "n": 37864,
+      "hit_oracle": 31125
+    },
+    "top24_upset": {
+      "n": 58892,
+      "hit_oracle": 33114
+    },
+    "top1_long": {
+      "n": 152398,
+      "hit_oracle": 150831
+    }
+  },
+  "bias0_start_threshold": 0.2,
+  "bias0_router_harm": 12.1363,
+  "bias0_router_by_dom": {
+    "code": 42.1205,
+    "contract": 43.2313,
+    "literature": 46.2047,
+    "codex": 13.1389,
+    "claude": 8.1914,
+    "chatgpt": 8.3604,
+    "dspark": 5.2503
+  },
+  "bias0_valid_buckets": {
+    "top1_short": {
+      "n": 231341,
+      "hit_oracle": 196949
+    },
+    "ds_wins": {
+      "n": 37864,
+      "hit_oracle": 36169
+    },
+    "top24_upset": {
+      "n": 58892,
+      "hit_oracle": 31415
+    },
+    "top1_long": {
+      "n": 152398,
+      "hit_oracle": 150637
+    }
+  }
+}

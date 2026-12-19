@@ -1,0 +1,105 @@
+{
+  "parity_prompts": 16,
+  "exact_prompts": 15,
+  "tok_match": 1880,
+  "tok_total": 1903,
+  "prob_diff": 0.0,
+  "summary": {
+    "cot_on": {
+      "copygen/code": {
+        "num_reqs": 16,
+        "prompt_tokens": 18932,
+        "output_tokens": 43547,
+        "wall_time_s": 34.992,
+        "output_tok_s": 1244.47,
+        "total_tok_s": 1785.51,
+        "truncated": 3
+      },
+      "claude": {
+        "num_reqs": 16,
+        "prompt_tokens": 40990,
+        "output_tokens": 6091,
+        "wall_time_s": 41.196,
+        "output_tok_s": 147.86,
+        "total_tok_s": 1142.86,
+        "truncated": 1
+      },
+      "Overall": {
+        "num_reqs": 32,
+        "prompt_tokens": 59922,
+        "output_tokens": 49638,
+        "wall_time_s": 76.188,
+        "output_tok_s": 651.52,
+        "total_tok_s": 1438.02,
+        "truncated": 4
+      }
+    },
+    "cot_off": {
+      "copygen/code": {
+        "num_reqs": 16,
+        "prompt_tokens": 18978,
+        "output_tokens": 8339,
+        "wall_time_s": 5.648,
+        "output_tok_s": 1476.43,
+        "total_tok_s": 4836.51,
+        "truncated": 0
+      },
+      "claude": {
+        "num_reqs": 16,
+        "prompt_tokens": 55574,
+        "output_tokens": 4216,
+        "wall_time_s": 42.474,
+        "output_tok_s": 99.26,
+        "total_tok_s": 1407.68,
+        "truncated": 2
+      },
+      "Overall": {
+        "num_reqs": 32,
+        "prompt_tokens": 74552,
+        "output_tokens": 12555,
+        "wall_time_s": 48.122,
+        "output_tok_s": 260.9,
+        "total_tok_s": 1810.13,
+        "truncated": 2
+      }
+    },
+    "all": {
+      "copygen/code": {
+        "num_reqs": 32,
+        "prompt_tokens": 37910,
+        "output_tokens": 51886,
+        "wall_time_s": 40.64,
+        "output_tok_s": 1276.72,
+        "total_tok_s": 2209.55,
+        "truncated": 3
+      },
+      "claude": {
+        "num_reqs": 32,
+        "prompt_tokens": 96564,
+        "output_tokens": 10307,
+        "wall_time_s": 83.67,
+        "output_tok_s": 123.19,
+        "total_tok_s": 1277.29,
+        "truncated": 3
+      },
+      "Overall": {
+        "num_reqs": 64,
+        "prompt_tokens": 134474,
+        "output_tokens": 62193,
+        "wall_time_s": 124.31,
+        "output_tok_s": 500.31,
+        "total_tok_s": 1582.07,
+        "truncated": 6
+      }
+    }
+  },
+  "stats": {
+    "steps": 1771,
+    "draft_calls": 1771,
+    "greedy_draft_hits": 1003,
+    "vg_hits": 1653,
+    "vg_total": 1771,
+    "copy_wins": 349,
+    "peak_mem_mib": 89795.4
+  }
+}

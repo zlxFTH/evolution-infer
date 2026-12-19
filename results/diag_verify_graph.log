@@ -1,0 +1,2 @@
+PARITY_OK (15/16 exact, 1880/1903=98.79% tok match, prob_diff=0.00e+00)
+VerifyGraph+DualStream | overall= 500.3 code=1244.5/1476.4 claude=147.9/99.3 | vg=1653/1771 (93.3%) greedy_draft=1003/1771 steps=1771 copy_wins=349 | peak=89795.4 MiB

@@ -65,6 +65,7 @@ class Model(nn.Module):
   @torch.inference_mode()
   def draft_greedy_tensors(
     self, last_tok, pos, cache, paged_ctx, embed_tokens, lm_head,
+    return_logits=False,
   ):
     blocks = self.pack_blocks(embed_tokens(last_tok))
     b, s, _ = blocks.shape
@@ -82,8 +83,11 @@ class Model(nn.Module):
       m_steps.append(m_k)
     tok_t = torch.stack(tokens, dim=1)
     m_t = torch.stack(m_steps, dim=1)
-    pre_probs = self.conf_head(h, m_t).float().cumprod(dim=1)
-    return tok_t, pre_probs
+    step_conf = self.conf_head(h, m_t).float()
+    pre_probs = step_conf.cumprod(dim=1)
+    if not return_logits:
+      return tok_t, pre_probs
+    return tok_t, pre_probs, step_conf, base_logits
 
   @torch.inference_mode()
   def draft(

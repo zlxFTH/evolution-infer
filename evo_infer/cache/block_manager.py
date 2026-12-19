@@ -3,9 +3,13 @@ from collections import deque
 
 import torch
 
+def gdn_slots_per_seq(params):
+  return 2 if params.spec.mode != "none" else 1
+
 def calc_gdn_bytes(params):
   m = params.model
-  return m.num_gdn_layers * params.scheduler.max_seqs * (
+  slots = params.scheduler.max_seqs * gdn_slots_per_seq(params)
+  return m.num_gdn_layers * slots * (
     math.prod(m.conv_shape) * params.runtime.dtype.itemsize
     + math.prod(m.recur_shape) * torch.float32.itemsize
   )
@@ -56,9 +60,11 @@ class BlockManager:
       del seq.block_table[need :]
 
   def dealloc(self, seq):
-    self.cache.reset_gdn(seq.gdn)
+    max_seqs = self.params.scheduler.max_seqs
+    base = seq.gdn % max_seqs
+    self.cache.reset_gdn(base)
     self.free_block_ids.extend(seq.block_table)
-    self.free_gdn_ids.append(seq.gdn)
+    self.free_gdn_ids.append(base)
     seq.block_table.clear()
     seq.gdn = None
     seq.num_cached_tokens = 0

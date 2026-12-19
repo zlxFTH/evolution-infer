@@ -3,6 +3,7 @@ import gc
 import json
 from pathlib import Path
 import sys
+import time
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +36,7 @@ def _build_params(job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov, mix_ov):
 def _eval_cfg(
   model, groups, domains, limit, job, gpu_mem,
   spec_ov=None, l_ov=None, r_ov=None, cg_ov=None, mix_ov=None,
+  collect_stats=False,
 ):
   params = _build_params(job, gpu_mem, spec_ov, l_ov, r_ov, cg_ov, mix_ov)
   model.params = params
@@ -45,6 +47,45 @@ def _eval_cfg(
     llm = LLM(model, params)
     llm.generate([[1, 2, 3, 4]], [16])
     torch.cuda.synchronize()
+    st = None
+    if collect_stats:
+      torch.cuda.reset_peak_memory_stats()
+      st = {
+        "trie_calls": 0, "graph_hits": 0, "graph_fallbacks": 0, "trie_ms": 0.0,
+      }
+      draft = llm.drafter.model.draft
+      tgraph = llm.drafter.trie_graph
+      orig_batch = draft.score_trie_batch
+      orig_run = tgraph.run if tgraph is not None else None
+
+      def _sync():
+        torch.cuda.synchronize()
+        return time.perf_counter()
+
+      def wrap_graph(btables, ctx_lens, packed_tries):
+        t0 = _sync()
+        out = orig_run(btables, ctx_lens, packed_tries)
+        st["trie_ms"] += (_sync() - t0) * 1e3
+        st["trie_calls"] += 1
+        st["graph_hits" if out is not None else "graph_fallbacks"] += 1
+        return out
+
+      def wrap_batch(
+        cache, btables, ctx_lens, packed_tries, embed_tok, lm_head,
+      ):
+        t0 = _sync()
+        out = orig_batch(
+          cache, btables, ctx_lens, packed_tries, embed_tok, lm_head,
+        )
+        st["trie_ms"] += (_sync() - t0) * 1e3
+        if orig_run is None:
+          st["trie_calls"] += 1
+          st["graph_fallbacks"] += 1
+        return out
+
+      draft.score_trie_batch = wrap_batch
+      if tgraph is not None:
+        tgraph.run = wrap_graph
     raw = {}
     for dom in domains:
       for mode in ("cot_on", "cot_off"):
@@ -53,7 +94,13 @@ def _eval_cfg(
           items = items[:limit]
         if items:
           raw[(dom, mode)] = run_group(llm, items, params)
-    return build_summary(raw)
+    summary = build_summary(raw)
+    if collect_stats:
+      st["peak_mem_mib"] = round(
+        torch.cuda.max_memory_allocated() / (1024 ** 2), 1,
+      )
+      return summary, st
+    return summary
   finally:
     del llm
     gc.collect()
@@ -186,32 +233,166 @@ def _run_mix(run_one):
     "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
     "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
   }
-  # M1: sweep mix.uncertain at start_threshold=0.50
+  # M1: sweep mix.uncertain at start_threshold=0.50, min_check_depth=2
   m1 = [
     run_one(
-      f"m1_u{u:.2f}_th0.50", sp, l_ov={"start_threshold": 0.50},
-      mix_ov={"uncertain": u},
+      f"m1_u{u:.2f}_d2_th0.50", sp, l_ov={"start_threshold": 0.50},
+      mix_ov={"uncertain": u, "min_check_depth": 2},
     )
     for u in (0.01, 0.03, 0.05, 0.10, 0.20)
   ]
   if max(m1, key=lambda r: r["overall_tok_s"]) is m1[-1]:
     for u in (0.30, 0.40):
       m1.append(run_one(
-        f"m1_u{u:.2f}_th0.50", sp, l_ov={"start_threshold": 0.50},
-        mix_ov={"uncertain": u},
+        f"m1_u{u:.2f}_d2_th0.50", sp, l_ov={"start_threshold": 0.50},
+        mix_ov={"uncertain": u, "min_check_depth": 2},
       ))
   best_m1 = max(m1, key=lambda r: r["overall_tok_s"])
   u_best = best_m1["mix"]["uncertain"]
 
-  # M2: sweep relaxed start_threshold at winning uncertain
-  m2 = [best_m1] + [
+  # M1b: compare min_check_depth=3 at winning uncertain
+  m1b = [
+    best_m1,
     run_one(
-      f"m2_u{u_best:.2f}_th{th:.2f}", sp, l_ov={"start_threshold": th},
-      mix_ov={"uncertain": u_best},
+      f"m1b_u{u_best:.2f}_d3_th0.50", sp, l_ov={"start_threshold": 0.50},
+      mix_ov={"uncertain": u_best, "min_check_depth": 3},
+    ),
+  ]
+  best_dep = max(m1b, key=lambda r: r["overall_tok_s"])
+  dep_best = best_dep["mix"]["min_check_depth"]
+
+  # M2: sweep relaxed start_threshold at winning (uncertain, min_check_depth)
+  m2 = [best_dep] + [
+    run_one(
+      f"m2_u{u_best:.2f}_d{dep_best}_th{th:.2f}", sp,
+      l_ov={"start_threshold": th},
+      mix_ov={"uncertain": u_best, "min_check_depth": dep_best},
     )
     for th in (0.30, 0.20)
   ]
   return max(m2, key=lambda r: r["overall_tok_s"])
+
+def _run_mix_v2(run_one):
+  sp = {
+    "mode": "mix",
+    "l_ckpt": str(ROOT / "checkpoints/l_locator_rl.pt"),
+    "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
+    "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
+  }
+  seen = {}
+
+  def cached(tag, start, cand, bypass, u):
+    cand = min(cand, start)
+    key = (round(start, 3), round(cand, 3), round(bypass, 3), round(u, 3))
+    if key not in seen:
+      seen[key] = run_one(
+        tag, sp, l_ov={"start_threshold": start},
+        mix_ov={
+          "uncertain": u, "min_check_depth": 2,
+          "cand_threshold": cand, "bypass_threshold": bypass,
+        },
+      )
+    return seen[key]
+
+  # Stage 1: cand_threshold at start=0.50, bypass=1.0, u=0.03
+  s1 = [
+    cached(f"s1_c{c:.2f}_b1.00_u0.03", 0.50, c, 1.0, 0.03)
+    for c in (0.0, 0.15, 0.30, 0.50)
+  ]
+  c_best = max(s1, key=lambda r: r["overall_tok_s"])["mix"]["cand_threshold"]
+
+  # Stage 2: (bypass_threshold, uncertain) 2D grid
+  s2 = [cached(f"s1_c{c_best:.2f}_b1.00_u0.03", 0.50, c_best, 1.0, 0.03)]
+  for b in (0.80, 0.90):
+    for u in (0.03, 0.06, 0.10):
+      s2.append(cached(
+        f"s2_c{c_best:.2f}_b{b:.2f}_u{u:.2f}", 0.50, c_best, b, u,
+      ))
+  best2 = max(s2, key=lambda r: r["overall_tok_s"])
+  b_best = best2["mix"]["bypass_threshold"]
+  u_best = best2["mix"]["uncertain"]
+  if b_best == 0.80:
+    s2.append(cached(
+      f"s2_c{c_best:.2f}_b0.75_u{u_best:.2f}", 0.50, c_best, 0.75, u_best,
+    ))
+  if u_best == 0.10:
+    s2.append(cached(
+      f"s2_c{c_best:.2f}_b{b_best:.2f}_u0.15", 0.50, c_best, b_best, 0.15,
+    ))
+  best2 = max(s2, key=lambda r: r["overall_tok_s"])
+  b_best = best2["mix"]["bypass_threshold"]
+  u_best = best2["mix"]["uncertain"]
+
+  # Stage 3: start_threshold
+  s3 = [best2] + [
+    cached(
+      f"s3_th{th:.2f}_c{min(c_best, th):.2f}_b{b_best:.2f}_u{u_best:.2f}",
+      th, c_best, b_best, u_best,
+    )
+    for th in (0.35, 0.25)
+  ]
+  return max(s3, key=lambda r: r["overall_tok_s"])
+
+def _score_no_dsoff(rec):
+  res = rec["results"]
+  toks = sum(
+    v["output_tokens"]
+    for m in ("cot_on", "cot_off")
+    for d, v in res.get(m, {}).items()
+    if d != "Overall" and not (m == "cot_off" and d == "dspark")
+  )
+  secs = sum(
+    v["wall_time_s"]
+    for m in ("cot_on", "cot_off")
+    for d, v in res.get(m, {}).items()
+    if d != "Overall" and not (m == "cot_off" and d == "dspark")
+  )
+  return toks / secs if secs > 0 else rec["overall_tok_s"]
+
+def _run_mix_v3(run_one):
+  sp = {
+    "mode": "mix",
+    "l_ckpt": str(ROOT / "checkpoints/l_locator_rl.pt"),
+    "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
+    "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
+  }
+  s1 = [
+    run_one(
+      f"v3_s1_p{p:.2f}_th0.50", sp,
+      l_ov={"start_threshold": 0.50}, mix_ov={"p_min": p},
+    )
+    for p in (0.05, 0.10, 0.20, 0.30)
+  ]
+  best1 = max(s1, key=_score_no_dsoff)
+  p_best = best1["mix"]["p_min"]
+  s2 = [best1] + [
+    run_one(
+      f"v3_s2_p{p_best:.2f}_th{th:.2f}", sp,
+      l_ov={"start_threshold": th}, mix_ov={"p_min": p_best},
+    )
+    for th in (0.35, 0.25)
+  ]
+  return max(s2, key=_score_no_dsoff)
+
+def _run_mix_v2_focus(run_one):
+  sp = {
+    "mode": "mix",
+    "l_ckpt": str(ROOT / "checkpoints/l_locator_rl.pt"),
+    "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
+    "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
+  }
+  runs = [
+    run_one(
+      f"f_c{c:.2f}_b{b:.2f}_u0.03", sp,
+      l_ov={"start_threshold": 0.50},
+      mix_ov={
+        "uncertain": 0.03, "min_check_depth": 2,
+        "cand_threshold": c, "bypass_threshold": b,
+      },
+    )
+    for c in (0.30, 0.50) for b in (0.80, 0.75)
+  ]
+  return max(runs, key=lambda r: r["overall_tok_s"])
 
 def main():
   model = globals()["MODEL"]
@@ -252,12 +433,18 @@ def main():
 
   def run_one(
     tag, spec_ov=None, l_ov=None, r_ov=None, cg_ov=None, mix_ov=None,
+    collect_stats=False,
   ):
+    cancel = Path("/tmp/evo_worker_queue/CANCEL")
+    if cancel.is_file():
+      cancel.unlink(missing_ok=True)
+      raise RuntimeError("Cancelled via /tmp/evo_worker_queue/CANCEL")
     emit(f"=== RUN {tag} ===")
-    summary = _eval_cfg(
+    res = _eval_cfg(
       model, groups, domains, limit, job, gpu_mem,
-      spec_ov, l_ov, r_ov, cg_ov, mix_ov,
+      spec_ov, l_ov, r_ov, cg_ov, mix_ov, collect_stats=collect_stats,
     )
+    summary, st = res if collect_stats else (res, None)
     overall = summary["all"]["Overall"]["output_tok_s"]
     parts = [
       f"{k}({m[:3]})={summary[m][k]['output_tok_s']:.1f}"
@@ -265,6 +452,13 @@ def main():
       for k in (DISPLAY_NAMES[d],) if k in summary.get(m, {})
     ]
     emit(f"  Overall={overall:.1f} | " + " ".join(parts))
+    if st is not None:
+      tc = max(1, st["trie_calls"])
+      emit(
+        f"  trie_calls={st['trie_calls']} hits={st['graph_hits']} "
+        f"fb={st['graph_fallbacks']} trie={st['trie_ms']/tc:5.2f}ms/call | "
+        f"peak={st['peak_mem_mib']} MiB",
+      )
     rec = {
       "tag": tag,
       "spec": spec_ov,
@@ -275,6 +469,8 @@ def main():
       "overall_tok_s": overall,
       "results": summary,
     }
+    if st is not None:
+      rec["stats"] = st
     runs.append(rec)
     save()
     return rec
@@ -286,6 +482,31 @@ def main():
       best = _run_dspark(run_one, job)
     elif task == "mix":
       best = _run_mix(run_one)
+    elif task == "mix_v2":
+      best = _run_mix_v2(run_one)
+    elif task == "mix_v2_focus":
+      best = _run_mix_v2_focus(run_one)
+    elif task == "mix_v3":
+      best = _run_mix_v3(run_one)
+    elif task == "mix_eval":
+      sp = {
+        "mode": "mix",
+        "l_ckpt": str(ROOT / "checkpoints/l_locator_rl.pt"),
+        "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
+        "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
+      }
+      best = run_one(
+        "mix_eval", sp, l_ov=job.get("l_ov"), mix_ov=job.get("mix_ov"),
+        collect_stats=True,
+      )
+    elif task == "cl_dspark_eval":
+      sp = {
+        "mode": "copy_locator+dspark",
+        "l_ckpt": str(ROOT / "checkpoints/l_locator_rl.pt"),
+        "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
+        "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
+      }
+      best = run_one("cl_dspark_eval", sp)
     else:
       best = _run_copy_locator(run_one)
     save(best)

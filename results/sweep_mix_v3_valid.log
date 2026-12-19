@@ -1,0 +1,13 @@
+=== RUN v3_s1_p0.05_th0.50 ===
+  Overall=196.5 | copygen/code(cot)=1188.0 copygen/code(cot)=1491.2 codex(cot)=139.7 codex(cot)=94.9 claude(cot)=154.4 claude(cot)=98.3 chatgpt(cot)=153.9 chatgpt(cot)=193.5 dspark(cot)=276.0 dspark(cot)=86.3
+=== RUN v3_s1_p0.10_th0.50 ===
+  Overall=182.8 | copygen/code(cot)=1275.7 copygen/code(cot)=1487.7 codex(cot)=174.5 codex(cot)=102.7 claude(cot)=138.3 claude(cot)=93.4 chatgpt(cot)=145.3 chatgpt(cot)=192.3 dspark(cot)=319.2 dspark(cot)=76.3
+=== RUN v3_s1_p0.20_th0.50 ===
+  Overall=183.1 | copygen/code(cot)=1342.7 copygen/code(cot)=1443.3 codex(cot)=122.5 codex(cot)=93.9 claude(cot)=139.8 claude(cot)=93.2 chatgpt(cot)=160.3 chatgpt(cot)=184.8 dspark(cot)=274.9 dspark(cot)=79.8
+=== RUN v3_s1_p0.30_th0.50 ===
+  Overall=182.2 | copygen/code(cot)=1268.8 copygen/code(cot)=1448.5 codex(cot)=180.5 codex(cot)=96.0 claude(cot)=139.2 claude(cot)=96.8 chatgpt(cot)=138.6 chatgpt(cot)=197.8 dspark(cot)=299.3 dspark(cot)=78.3
+=== RUN v3_s2_p0.10_th0.35 ===
+  Overall=173.3 | copygen/code(cot)=1305.8 copygen/code(cot)=1483.1 codex(cot)=180.4 codex(cot)=102.1 claude(cot)=136.9 claude(cot)=93.3 chatgpt(cot)=143.0 chatgpt(cot)=183.8 dspark(cot)=284.2 dspark(cot)=72.9
+=== RUN v3_s2_p0.10_th0.25 ===
+  Overall=185.5 | copygen/code(cot)=1373.9 copygen/code(cot)=1491.0 codex(cot)=189.5 codex(cot)=102.3 claude(cot)=137.0 claude(cot)=93.9 chatgpt(cot)=149.8 chatgpt(cot)=177.8 dspark(cot)=261.7 dspark(cot)=79.6
+BEST: v3_s2_p0.10_th0.25 overall=185.5

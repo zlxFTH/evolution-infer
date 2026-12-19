@@ -17,14 +17,20 @@ class _DraftBucket:
   qo_gpu    : torch.Tensor
   pctx      : object
   wrapper   : object
-  tok_out   : torch.Tensor
-  prob_out  : torch.Tensor
-  tok_cpu   : torch.Tensor
-  prob_cpu  : torch.Tensor
+  tok_out      : torch.Tensor
+  prob_out     : torch.Tensor
+  tok_cpu      : torch.Tensor
+  prob_cpu     : torch.Tensor
+  step_conf_out: torch.Tensor | None = None
+  logits_out   : torch.Tensor | None = None
+  step_conf_cpu: torch.Tensor | None = None
 
 class DraftGraphRunner:
-  def __init__(self, model, cache, embed_tokens, lm_head, params):
-    self.params = params
+  def __init__(
+    self, model, cache, embed_tokens, lm_head, params, return_logits=False,
+  ):
+    self.params        = params
+    self.return_logits = return_logits
     max_seqs    = params.scheduler.max_seqs
     buckets     = sorted(
       {b for b in (1, 2, 4, 8, 16) if b <= max_seqs} | {max_seqs},
@@ -83,16 +89,18 @@ class DraftGraphRunner:
     with torch.cuda.stream(stream):
       for _ in range(3):
         pos = (starts_gpu[:, None] + arange_s[None, :]).flatten()
-        tok_out, prob_out = model.draft_greedy_tensors(
+        model.draft_greedy_tensors(
           last_gpu, pos, cache, pctx, embed_tokens, lm_head,
+          return_logits=self.return_logits,
         )
     torch.cuda.current_stream(dev).wait_stream(stream)
 
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph, pool=pool):
       pos = (starts_gpu[:, None] + arange_s[None, :]).flatten()
-      tok_out, prob_out = model.draft_greedy_tensors(
+      out = model.draft_greedy_tensors(
         last_gpu, pos, cache, pctx, embed_tokens, lm_head,
+        return_logits=self.return_logits,
       )
 
     tok_cpu = torch.empty(
@@ -101,18 +109,28 @@ class DraftGraphRunner:
     prob_cpu = torch.empty(
       (b, d.normal_size), dtype=torch.float32, pin_memory=True,
     )
+    if self.return_logits:
+      tok_out, prob_out, step_conf_out, logits_out = out
+      step_conf_cpu = torch.empty(
+        (b, d.normal_size), dtype=torch.float32, pin_memory=True,
+      )
+    else:
+      tok_out, prob_out = out
+      step_conf_out = logits_out = step_conf_cpu = None
+
     return _DraftBucket(
       graph=graph, last_gpu=last_gpu, last_cpu=last_cpu,
       starts_gpu=starts_gpu, starts_cpu=starts_cpu, arange_s=arange_s,
       qo_cpu=qo_cpu, qo_gpu=qo_gpu, pctx=pctx, wrapper=wrapper,
       tok_out=tok_out, prob_out=prob_out, tok_cpu=tok_cpu, prob_cpu=prob_cpu,
+      step_conf_out=step_conf_out, logits_out=logits_out,
+      step_conf_cpu=step_conf_cpu,
     )
 
-  def run(self, block_tables, ctx_lens, last_ids):
+  def launch(self, block_tables, ctx_lens, last_ids):
     n          = len(last_ids)
     b          = next(size for size in self.sizes if size >= n)
     bucket     = self.buckets[b]
-    dev        = self.params.runtime.device
     dtype      = self.params.runtime.dtype
     d          = self.params.dspark
     block_size = self.params.cache.block_size
@@ -138,5 +156,24 @@ class DraftGraphRunner:
     bucket.graph.replay()
     bucket.tok_cpu[:n].copy_(bucket.tok_out[:n], non_blocking=True)
     bucket.prob_cpu[:n].copy_(bucket.prob_out[:n], non_blocking=True)
-    torch.cuda.current_stream(dev).synchronize()
+    if self.return_logits:
+      bucket.step_conf_cpu[:n].copy_(
+        bucket.step_conf_out[:n], non_blocking=True,
+      )
+    return bucket, n
+
+  def wait(self, pending, stream=None):
+    bucket, n = pending
+    stream = stream or torch.cuda.current_stream(self.params.runtime.device)
+    stream.synchronize()
+    if self.return_logits:
+      return (
+        bucket.tok_cpu[:n].tolist(),
+        bucket.prob_cpu[:n].tolist(),
+        bucket.step_conf_cpu[:n].tolist(),
+        bucket.logits_out[:n],
+      )
     return bucket.tok_cpu[:n].tolist(), bucket.prob_cpu[:n].tolist(), None
+
+  def run(self, block_tables, ctx_lens, last_ids):
+    return self.wait(self.launch(block_tables, ctx_lens, last_ids))

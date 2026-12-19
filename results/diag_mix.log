@@ -1,2 +1,2 @@
-MIX_PARITY_OK (8 prompts identical serial vs batched Trie)
-Mix(2x16) | overall= 373.6 | steps=2896 propose=12.69ms | trie_calls=1227 avg_seqs= 2.0 trie=17.88ms/call | peak=88431.1 MiB
+MIX_PARITY_OK (8 prompts identical eager vs TrieGraphRunner, prob_diff=0.00e+00)
+Mix(2x16) | overall= 395.3 | steps=3088 propose= 6.43ms | trie_calls=1218 hits=1067 fb=151 avg_seqs= 1.8 avg_int= 7.6 trie= 3.20ms/call | peak=89025.9 MiB

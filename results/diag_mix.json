@@ -1,33 +1,34 @@
 {
   "parity_prompts": 8,
+  "prob_diff": 0.0,
   "summary": {
     "cot_on": {
       "copygen/code": {
         "num_reqs": 16,
         "prompt_tokens": 18932,
-        "output_tokens": 39846,
-        "wall_time_s": 40.801,
-        "output_tok_s": 976.59,
-        "total_tok_s": 1440.59,
+        "output_tokens": 40634,
+        "wall_time_s": 37.769,
+        "output_tok_s": 1075.85,
+        "total_tok_s": 1577.11,
         "truncated": 4
       },
       "chatgpt": {
         "num_reqs": 16,
         "prompt_tokens": 514,
-        "output_tokens": 11129,
-        "wall_time_s": 73.717,
-        "output_tok_s": 150.97,
-        "total_tok_s": 157.94,
-        "truncated": 0
+        "output_tokens": 11607,
+        "wall_time_s": 80.326,
+        "output_tok_s": 144.5,
+        "total_tok_s": 150.9,
+        "truncated": 1
       },
       "Overall": {
         "num_reqs": 32,
         "prompt_tokens": 19446,
-        "output_tokens": 50975,
-        "wall_time_s": 114.518,
-        "output_tok_s": 445.13,
-        "total_tok_s": 614.93,
-        "truncated": 4
+        "output_tokens": 52241,
+        "wall_time_s": 118.095,
+        "output_tok_s": 442.36,
+        "total_tok_s": 607.03,
+        "truncated": 5
       }
     },
     "cot_off": {
@@ -35,27 +36,27 @@
         "num_reqs": 16,
         "prompt_tokens": 18978,
         "output_tokens": 8341,
-        "wall_time_s": 7.724,
-        "output_tok_s": 1079.85,
-        "total_tok_s": 3536.81,
+        "wall_time_s": 5.663,
+        "output_tok_s": 1473.02,
+        "total_tok_s": 4824.53,
         "truncated": 0
       },
       "chatgpt": {
         "num_reqs": 16,
         "prompt_tokens": 1080,
-        "output_tokens": 11277,
-        "wall_time_s": 66.732,
-        "output_tok_s": 168.99,
-        "total_tok_s": 185.17,
+        "output_tokens": 10803,
+        "wall_time_s": 56.83,
+        "output_tok_s": 190.09,
+        "total_tok_s": 209.1,
         "truncated": 1
       },
       "Overall": {
         "num_reqs": 32,
         "prompt_tokens": 20058,
-        "output_tokens": 19618,
-        "wall_time_s": 74.456,
-        "output_tok_s": 263.48,
-        "total_tok_s": 532.88,
+        "output_tokens": 19144,
+        "wall_time_s": 62.493,
+        "output_tok_s": 306.34,
+        "total_tok_s": 627.3,
         "truncated": 1
       }
     },
@@ -63,38 +64,41 @@
       "copygen/code": {
         "num_reqs": 32,
         "prompt_tokens": 37910,
-        "output_tokens": 48187,
-        "wall_time_s": 48.525,
-        "output_tok_s": 993.03,
-        "total_tok_s": 1774.28,
+        "output_tokens": 48975,
+        "wall_time_s": 43.432,
+        "output_tok_s": 1127.62,
+        "total_tok_s": 2000.48,
         "truncated": 4
       },
       "chatgpt": {
         "num_reqs": 32,
         "prompt_tokens": 1594,
-        "output_tokens": 22406,
-        "wall_time_s": 140.449,
-        "output_tok_s": 159.53,
-        "total_tok_s": 170.88,
-        "truncated": 1
+        "output_tokens": 22410,
+        "wall_time_s": 137.156,
+        "output_tok_s": 163.39,
+        "total_tok_s": 175.01,
+        "truncated": 2
       },
       "Overall": {
         "num_reqs": 64,
         "prompt_tokens": 39504,
-        "output_tokens": 70593,
-        "wall_time_s": 188.974,
-        "output_tok_s": 373.56,
-        "total_tok_s": 582.6,
-        "truncated": 5
+        "output_tokens": 71385,
+        "wall_time_s": 180.588,
+        "output_tok_s": 395.29,
+        "total_tok_s": 614.04,
+        "truncated": 6
       }
     }
   },
   "stats": {
-    "steps": 2896,
-    "propose_ms": 36741.24240130186,
-    "trie_calls": 1227,
-    "trie_seqs": 2492,
-    "trie_ms": 21941.080003976822,
-    "peak_mem_mib": 88431.1
+    "steps": 3088,
+    "propose_ms": 19846.459314227104,
+    "trie_calls": 1218,
+    "graph_hits": 1067,
+    "graph_fallbacks": 151,
+    "trie_seqs": 2176,
+    "trie_int_nodes": 16583,
+    "trie_ms": 3899.666339159012,
+    "peak_mem_mib": 89025.9
   }
 }

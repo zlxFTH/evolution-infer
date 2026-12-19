@@ -1,0 +1,2 @@
+MIX_PARITY_OK (8 prompts identical eager vs DraftGraphRunner, prob_diff=0.00e+00)
+MixV3(2x16) | overall= 522.8 code=1315.5/1479.6 claude=153.3/100.7 | steps=1572 propose= 5.97ms draft= 3.85ms/call r_calls=0 copy_wins=312 | peak=89183.0 MiB

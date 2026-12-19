@@ -60,19 +60,36 @@ class CopyLocatorDrafter(SessionDrafter):
         l_sessions.append(l_sess)
         next_tokens.append(seq.tokens[-1])
 
-    tops   = self.l_locator.locate_batch(l_sessions, next_tokens, 1)
-    extras = {}
+    tops = (
+      self.l_locator.locate_batch(l_sessions, next_tokens, 1)
+      if eligible else []
+    )
+    r_seqs, r_sessions, r_starts, r_maxs = [], [], [], []
     for seq, top in zip(eligible, tops):
-      max_len = max_draft_len(seq, budget)
-      if not top or max_len + 1 < self.min_copy:
+      if not top:
         continue
-
       l = top[0][0]
-      r = self.states[seq.id][1].locate(l, max_len)
-      if r - l < self.min_copy:
+      max_len = max_draft_len(seq, budget)
+      r_sess = self.states[seq.id][1]
+      if max_len + 1 < self.min_copy or r_sess.t - l < self.min_copy:
         continue
+      r_seqs.append(seq)
+      r_sessions.append(r_sess)
+      r_starts.append(l)
+      r_maxs.append(max_len)
 
-      extra = seq.tokens[l + 1:r]
+    r_ends = (
+      self.r_locator.locate_batch(r_sessions, r_starts, r_maxs)
+      if r_sessions else []
+    )
+    extras = {}
+    for seq, l, r in zip(r_seqs, r_starts, r_ends):
+      if r - l < self.min_copy or budget <= 0:
+        continue
+      max_len = max_draft_len(seq, budget)
+      if max_len + 1 < self.min_copy:
+        continue
+      extra = seq.tokens[l + 1 : min(r, l + 1 + max_len)]
       if extra:
         extras[seq.id] = extra
         budget -= len(extra)

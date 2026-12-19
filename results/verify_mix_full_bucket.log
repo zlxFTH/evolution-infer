@@ -1,0 +1,4 @@
+=== RUN mix_eval ===
+  Overall=211.1 | copygen/code(cot)=1289.0 copygen/code(cot)=1470.1 codex(cot)=156.4 codex(cot)=102.7 chatgpt(cot)=153.7 chatgpt(cot)=176.3 dspark(cot)=298.4 dspark(cot)=92.9
+  trie_calls=3738 hits=3738 fb=0 trie= 3.06ms/call | peak=89050.8 MiB
+BEST: mix_eval overall=211.1

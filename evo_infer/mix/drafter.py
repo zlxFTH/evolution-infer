@@ -1,3 +1,5 @@
+import torch
+
 from .. import dspark
 from ..dspark import draft_graph as ds_graph
 from ..dspark import scheduler as ds_scheduler
@@ -19,6 +21,7 @@ class MixDrafter(SessionDrafter):
     self.conf_scheduler = ds_scheduler.Scheduler(model.params)
     self.d_cache        = None
     self.draft_graph    = None
+    self.draft_stream   = None
     self.block_bytes    = dspark_block_bytes(model.params)
     self.session_bytes = (
       l_session_bytes(model.params) + r_session_bytes(model.params)
@@ -32,24 +35,28 @@ class MixDrafter(SessionDrafter):
       load_ckpt(spec.dspark_ckpt),
       load_ckpt(spec.l_ckpt),
       load_ckpt(spec.r_ckpt),
+      load_ckpt(spec.router_ckpt),
     )
     dev, dtype = params.runtime.device, params.runtime.dtype
     mix = mix.to(device=dev, dtype=dtype).eval()
+    mix.router.float()
     mix.prepare()
     return cls(mix, model.model.embed_tokens, model.lm_head)
 
   def init_cache(self, num_blocks):
     self.d_cache = dspark.KVCache(num_blocks, self.model.draft)
-    if self.model.params.dspark.use_cuda_graph:
-      self.draft_graph = ds_graph.DraftGraphRunner(
-        self.model.draft, self.d_cache, self.embed_tokens, self.lm_head,
-        self.model.params,
-      )
+    assert self.model.params.dspark.use_cuda_graph
+    self.draft_graph = ds_graph.DraftGraphRunner(
+      self.model.draft, self.d_cache, self.embed_tokens, self.lm_head,
+      self.model.params, return_logits=True,
+    )
+    self.draft_stream = torch.cuda.Stream(
+      device=self.model.params.runtime.device,
+    )
 
   def _make(self, seq):
     return mix_session.MixSession(
       self.model, seq.tokens[:seq.num_prompt_tokens], seq.max_gen_tokens,
-      self.d_cache,
     )
 
   def commit(self, list_seq, final_hidden, selected_hidden, ctx):
@@ -72,6 +79,6 @@ class MixDrafter(SessionDrafter):
 
   def propose(self, list_seq, budget, temperature):
     return mix_session.propose_mix(
-      self.model, self.embed_tokens, self.lm_head, self.states, list_seq,
-      budget, temperature, self.draft_graph, self.conf_scheduler,
+      self.model, self.states, list_seq, budget, temperature,
+      self.draft_graph, self.conf_scheduler, self.draft_stream,
     )

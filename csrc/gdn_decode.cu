@@ -8,8 +8,8 @@ namespace {
 constexpr int kD = 128;        // linear_head_dim
 constexpr int kVec = 4;        // 4 floats per thread = float4 (LDG.128)
 constexpr int kThreadsX = 32;  // 32 * 4 = 128 V-columns (1 warp)
-constexpr int kThreadsY = 8;   // 8 warps * 16 K-rows = 128 K-rows
-constexpr int kRowsPerWarp = kD / kThreadsY;  // 16
+constexpr int kThreadsY = 4;   // 4 warps * 32 K-rows = 128 K-rows
+constexpr int kRowsPerWarp = kD / kThreadsY;  // 32
 
 __device__ __forceinline__ float warp_reduce_sum(float v) {
   #pragma unroll
@@ -37,7 +37,7 @@ __device__ __forceinline__ void store_f4_as_bf16x4(
 }
 
 __device__ __forceinline__ float fast_silu(float x) {
-  return x / (1.0f + __expf(-x));
+  return __fdividef(x, 1.0f + __expf(-x));
 }
 
 __device__ __forceinline__ float softplus_f32(float x) {
@@ -57,8 +57,8 @@ __device__ __forceinline__ float softplus_f32(float x) {
 //
 // Grid: (H_v, B), Block: (32, 4) = 128 threads
 // ---------------------------------------------------------------------------
-template <bool kDecodeSingle>
-__global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
+template <bool kDecodeSingle, bool kWriteOut>
+__global__ __launch_bounds__(128) void fused_gdn_decode_kernel(
     const __nv_bfloat16* __restrict__ qkv,         // [N, 2*qk_dim + v_dim]
     const __nv_bfloat16* __restrict__ z,           // [N, H_v * 128]
     const __nv_bfloat16* __restrict__ a,           // [N, H_v]
@@ -66,9 +66,10 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
     const __nv_bfloat16* __restrict__ A_log,       // [H_v]
     const __nv_bfloat16* __restrict__ dt_bias,     // [H_v]
     const __nv_bfloat16* __restrict__ norm_weight, // [128]
-    float* __restrict__ recur_state,               // [max_seqs, H_v, 128, 128]
+    float* __restrict__ recur_state,               // [max_s, H_v, 128, 128]
     const int32_t* __restrict__ q_offsets,         // [B + 1]
-    const int32_t* __restrict__ gdn_ids,           // [B]
+    const int32_t* __restrict__ gdn_in_ids,        // [B]
+    const int32_t* __restrict__ gdn_out_ids,       // [B]
     __nv_bfloat16* __restrict__ out,               // [N, H_v * 128]
     int H_kq,
     int H_v,
@@ -81,8 +82,9 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
   const int h = blockIdx.x;    // 0..H_v-1
   const int seq = blockIdx.y;  // 0..B-1
 
-  const int slot = gdn_ids[seq];
-  if (slot < 0) return;
+  const int in_slot = gdn_in_ids[seq];
+  const int out_slot = gdn_out_ids[seq];
+  if (in_slot < 0 || out_slot < 0) return;
 
   int start, end;
   if constexpr (kDecodeSingle) {
@@ -111,41 +113,48 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
   // Preload norm_weight[128] once (warp 0) + A_log/dt_bias scalars
   const float neg_exp_A = -__expf(__bfloat162float(__ldg(A_log + h)));
   const float dt_b = __bfloat162float(__ldg(dt_bias + h));
-  if (ty == 0) {
-    float4 nw = load_bf16x4_as_f4(norm_weight + tx * kVec);
-    smem_nw[tx * 4 + 0] = nw.x;
-    smem_nw[tx * 4 + 1] = nw.y;
-    smem_nw[tx * 4 + 2] = nw.z;
-    smem_nw[tx * 4 + 3] = nw.w;
+  if constexpr (kWriteOut) {
+    if (ty == 0) {
+      float4 nw = load_bf16x4_as_f4(norm_weight + tx * kVec);
+      smem_nw[tx * 4 + 0] = nw.x;
+      smem_nw[tx * 4 + 1] = nw.y;
+      smem_nw[tx * 4 + 2] = nw.z;
+      smem_nw[tx * 4 + 3] = nw.w;
+    }
   }
 
   // State base for (slot, h) as float4 pointer: [128, 32] float4
   constexpr int kStrideF4 = kD / kVec;  // 32
-  float4* state_f4 = reinterpret_cast<float4*>(
-      recur_state + (static_cast<int64_t>(slot) * H_v + h) * (kD * kD));
+  const float4* in_state_f4 = reinterpret_cast<const float4*>(
+      recur_state + (static_cast<int64_t>(in_slot) * H_v + h) * (kD * kD));
+  float4* out_state_f4 = reinterpret_cast<float4*>(
+      recur_state + (static_cast<int64_t>(out_slot) * H_v + h) * (kD * kD));
 
-  // Load 32 x float4 = 128 fp32 state entries into registers ONCE
+  // Load 32 x float4 = 128 fp32 state entries into registers ONCE (streaming)
   float4 s[kRowsPerWarp];
   const int k_base = ty * kRowsPerWarp;
   #pragma unroll
   for (int i = 0; i < kRowsPerWarp; ++i) {
-    s[i] = state_f4[(k_base + i) * kStrideF4 + tx];
+    s[i] = __ldcs(in_state_f4 + (k_base + i) * kStrideF4 + tx);
   }
 
   for (int t = start; t < end; ++t) {
     const __nv_bfloat16* qkv_t = qkv + static_cast<int64_t>(t) * conv_dim;
 
     // Warp 0 normalizes q[h_kq, 0..127], Warp 1 normalizes k[h_kq, 0..127]
-    if (ty == 0) {
-      float4 qv = load_bf16x4_as_f4(qkv_t + h_kq * kD + tx * kVec);
-      float sq = qv.x * qv.x + qv.y * qv.y + qv.z * qv.z + qv.w * qv.w;
-      float sum_sq = warp_reduce_sum(sq);
-      float inv = rsqrtf(fmaxf(sum_sq, 1e-12f)) * q_scale;
-      smem_q[tx * 4 + 0] = qv.x * inv;
-      smem_q[tx * 4 + 1] = qv.y * inv;
-      smem_q[tx * 4 + 2] = qv.z * inv;
-      smem_q[tx * 4 + 3] = qv.w * inv;
-    } else if (ty == 1) {
+    if constexpr (kWriteOut) {
+      if (ty == 0) {
+        float4 qv = load_bf16x4_as_f4(qkv_t + h_kq * kD + tx * kVec);
+        float sq = qv.x * qv.x + qv.y * qv.y + qv.z * qv.z + qv.w * qv.w;
+        float sum_sq = warp_reduce_sum(sq);
+        float inv = rsqrtf(fmaxf(sum_sq, 1e-12f)) * q_scale;
+        smem_q[tx * 4 + 0] = qv.x * inv;
+        smem_q[tx * 4 + 1] = qv.y * inv;
+        smem_q[tx * 4 + 2] = qv.z * inv;
+        smem_q[tx * 4 + 3] = qv.w * inv;
+      }
+    }
+    if (ty == 1) {
       float4 kv = load_bf16x4_as_f4(qkv_t + qk_dim + h_kq * kD + tx * kVec);
       float sq = kv.x * kv.x + kv.y * kv.y + kv.z * kv.z + kv.w * kv.w;
       float sum_sq = warp_reduce_sum(sq);
@@ -162,7 +171,7 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
         __ldg(b_in + static_cast<int64_t>(t) * b_stride + h));
     // Match Qwen3_5GatedDeltaNet: bf16 sigmoid before fp32 cast
     const float beta = __bfloat162float(
-        __float2bfloat16(1.0f / (1.0f + __expf(-b_val))));
+        __float2bfloat16(__fdividef(1.0f, 1.0f + __expf(-b_val))));
     const float decay = __expf(neg_exp_A * softplus_f32(a_val + dt_b));
 
     __syncthreads();
@@ -202,71 +211,78 @@ __global__ __launch_bounds__(256, 2) void fused_gdn_decode_kernel(
     float d2 = (vv.z - km2) * beta;
     float d3 = (vv.w - km3) * beta;
 
-    // 2. Outer-product state update + accumulate partial out = sum_k(s * q)
+    // 2. Outer-product state update + optional partial out = sum_k(s * q)
     const bool is_last = (t + 1 == end);
     float o0 = 0.0f, o1 = 0.0f, o2 = 0.0f, o3 = 0.0f;
     #pragma unroll
     for (int i = 0; i < kRowsPerWarp; ++i) {
       float kk = smem_k[k_base + i];
-      float qq = smem_q[k_base + i];
       s[i].x = fmaf(kk, d0, s[i].x);
       s[i].y = fmaf(kk, d1, s[i].y);
       s[i].z = fmaf(kk, d2, s[i].z);
       s[i].w = fmaf(kk, d3, s[i].w);
-      if (is_last) {
-        state_f4[(k_base + i) * kStrideF4 + tx] = s[i];
+      if constexpr (kWriteOut) {
+        float qq = smem_q[k_base + i];
+        o0 = fmaf(s[i].x, qq, o0);
+        o1 = fmaf(s[i].y, qq, o1);
+        o2 = fmaf(s[i].z, qq, o2);
+        o3 = fmaf(s[i].w, qq, o3);
       }
-      o0 = fmaf(s[i].x, qq, o0);
-      o1 = fmaf(s[i].y, qq, o1);
-      o2 = fmaf(s[i].z, qq, o2);
-      o3 = fmaf(s[i].w, qq, o3);
     }
-    __syncthreads();
-    smem_red[0][ty][tx] = o0;
-    smem_red[1][ty][tx] = o1;
-    smem_red[2][ty][tx] = o2;
-    smem_red[3][ty][tx] = o3;
-    __syncthreads();
+    if constexpr (kWriteOut) {
+      __syncthreads();
+      smem_red[0][ty][tx] = o0;
+      smem_red[1][ty][tx] = o1;
+      smem_red[2][ty][tx] = o2;
+      smem_red[3][ty][tx] = o3;
+      __syncthreads();
 
-    // 3. Warp 0 finishes out reduction + fused RMSNormGated -> bf16 out
-    if (ty == 0) {
-      float sum0 = 0.0f, sum1 = 0.0f, sum2 = 0.0f, sum3 = 0.0f;
-      #pragma unroll
-      for (int w = 0; w < kThreadsY; ++w) {
-        sum0 += smem_red[0][w][tx];
-        sum1 += smem_red[1][w][tx];
-        sum2 += smem_red[2][w][tx];
-        sum3 += smem_red[3][w][tx];
+      // 3. Warp 0 finishes out reduction + fused RMSNormGated -> bf16 out
+      if (ty == 0) {
+        float sum0 = 0.0f, sum1 = 0.0f, sum2 = 0.0f, sum3 = 0.0f;
+        #pragma unroll
+        for (int w = 0; w < kThreadsY; ++w) {
+          sum0 += smem_red[0][w][tx];
+          sum1 += smem_red[1][w][tx];
+          sum2 += smem_red[2][w][tx];
+          sum3 += smem_red[3][w][tx];
+        }
+        float x0 = __bfloat162float(__float2bfloat16(sum0));
+        float x1 = __bfloat162float(__float2bfloat16(sum1));
+        float x2 = __bfloat162float(__float2bfloat16(sum2));
+        float x3 = __bfloat162float(__float2bfloat16(sum3));
+
+        float sq = x0 * x0 + x1 * x1 + x2 * x2 + x3 * x3;
+        float mean_sq = warp_reduce_sum(sq) * (1.0f / static_cast<float>(kD));
+        float rms = rsqrtf(mean_sq + eps);
+
+        const int64_t z_off = static_cast<int64_t>(t) * z_stride + h * kD + tx * 4;
+        const int64_t out_off = static_cast<int64_t>(t) * v_dim + h * kD + tx * 4;
+        float4 zv = load_bf16x4_as_f4(z + z_off);
+
+        float n0 = __bfloat162float(__float2bfloat16(
+            __bfloat162float(__float2bfloat16(x0 * rms)) * smem_nw[tx * 4 + 0]));
+        float n1 = __bfloat162float(__float2bfloat16(
+            __bfloat162float(__float2bfloat16(x1 * rms)) * smem_nw[tx * 4 + 1]));
+        float n2 = __bfloat162float(__float2bfloat16(
+            __bfloat162float(__float2bfloat16(x2 * rms)) * smem_nw[tx * 4 + 2]));
+        float n3 = __bfloat162float(__float2bfloat16(
+            __bfloat162float(__float2bfloat16(x3 * rms)) * smem_nw[tx * 4 + 3]));
+        store_f4_as_bf16x4(out + out_off, make_float4(
+            n0 * fast_silu(zv.x), n1 * fast_silu(zv.y),
+            n2 * fast_silu(zv.z), n3 * fast_silu(zv.w)));
       }
-      float x0 = __bfloat162float(__float2bfloat16(sum0));
-      float x1 = __bfloat162float(__float2bfloat16(sum1));
-      float x2 = __bfloat162float(__float2bfloat16(sum2));
-      float x3 = __bfloat162float(__float2bfloat16(sum3));
-
-      float sq = x0 * x0 + x1 * x1 + x2 * x2 + x3 * x3;
-      float mean_sq = warp_reduce_sum(sq) * (1.0f / static_cast<float>(kD));
-      float rms = rsqrtf(mean_sq + eps);
-
-      const int64_t z_off = static_cast<int64_t>(t) * z_stride + h * kD + tx * 4;
-      const int64_t out_off = static_cast<int64_t>(t) * v_dim + h * kD + tx * 4;
-      float4 zv = load_bf16x4_as_f4(z + z_off);
-
-      float n0 = __bfloat162float(__float2bfloat16(
-          __bfloat162float(__float2bfloat16(x0 * rms)) * smem_nw[tx * 4 + 0]));
-      float n1 = __bfloat162float(__float2bfloat16(
-          __bfloat162float(__float2bfloat16(x1 * rms)) * smem_nw[tx * 4 + 1]));
-      float n2 = __bfloat162float(__float2bfloat16(
-          __bfloat162float(__float2bfloat16(x2 * rms)) * smem_nw[tx * 4 + 2]));
-      float n3 = __bfloat162float(__float2bfloat16(
-          __bfloat162float(__float2bfloat16(x3 * rms)) * smem_nw[tx * 4 + 3]));
-      store_f4_as_bf16x4(out + out_off, make_float4(
-          n0 * fast_silu(zv.x), n1 * fast_silu(zv.y),
-          n2 * fast_silu(zv.z), n3 * fast_silu(zv.w)));
     }
 
     if constexpr (!kDecodeSingle) {
       if (!is_last) __syncthreads();
     }
+  }
+
+  // Hoisted final state writeback (streaming to avoid L2 thrashing)
+  #pragma unroll
+  for (int i = 0; i < kRowsPerWarp; ++i) {
+    __stcs(out_state_f4 + (k_base + i) * kStrideF4 + tx, s[i]);
   }
 }
 
@@ -282,33 +298,42 @@ torch::Tensor fused_gdn_decode(
     torch::Tensor norm_weight,
     torch::Tensor recur_state,
     torch::Tensor q_offsets,
-    torch::Tensor gdn_ids,
+    torch::Tensor gdn_in_ids,
+    torch::Tensor gdn_out_ids,
     int64_t H_kq,
     int64_t H_v,
     double eps,
-    int64_t max_q_len) {
+    int64_t max_q_len,
+    bool write_out) {
   TORCH_CHECK(qkv.is_cuda() && qkv.is_contiguous());
-  TORCH_CHECK(z.is_cuda() && z.dim() == 2 && z.stride(1) == 1 &&
-              z.stride(0) % 4 == 0);
+  if (write_out) {
+    TORCH_CHECK(z.is_cuda() && z.dim() == 2 && z.stride(1) == 1 &&
+                z.stride(0) % 4 == 0);
+  }
   TORCH_CHECK(a.is_cuda() && a.dim() == 2 && a.stride(1) == 1);
   TORCH_CHECK(b.is_cuda() && b.dim() == 2 && b.stride(1) == 1);
   TORCH_CHECK(A_log.is_cuda() && A_log.is_contiguous());
   TORCH_CHECK(dt_bias.is_cuda() && dt_bias.is_contiguous());
-  TORCH_CHECK(norm_weight.is_cuda() && norm_weight.is_contiguous());
+  if (write_out) {
+    TORCH_CHECK(norm_weight.is_cuda() && norm_weight.is_contiguous());
+  }
   TORCH_CHECK(recur_state.is_cuda() && recur_state.is_contiguous());
   TORCH_CHECK(q_offsets.is_cuda() && q_offsets.is_contiguous());
-  TORCH_CHECK(gdn_ids.is_cuda() && gdn_ids.is_contiguous());
+  TORCH_CHECK(gdn_in_ids.is_cuda() && gdn_in_ids.is_contiguous());
+  TORCH_CHECK(gdn_out_ids.is_cuda() && gdn_out_ids.is_contiguous());
   TORCH_CHECK(qkv.scalar_type() == torch::kBFloat16);
   TORCH_CHECK(recur_state.scalar_type() == torch::kFloat32);
   TORCH_CHECK(recur_state.size(2) == kD && recur_state.size(3) == kD);
   TORCH_CHECK(H_v % H_kq == 0);
 
   int N = static_cast<int>(qkv.size(0));
-  int B = static_cast<int>(gdn_ids.size(0));
-  auto out = torch::empty({N, z.size(1)}, z.options());
+  int B = static_cast<int>(gdn_in_ids.size(0));
+  auto out = write_out
+      ? torch::empty({N, z.size(1)}, z.options())
+      : torch::empty({0}, qkv.options());
   if (B == 0 || N == 0) return out;
 
-  int z_stride = static_cast<int>(z.stride(0));
+  int z_stride = write_out ? static_cast<int>(z.stride(0)) : 0;
   int a_stride = static_cast<int>(a.stride(0));
   int b_stride = static_cast<int>(b.stride(0));
 
@@ -318,8 +343,9 @@ torch::Tensor fused_gdn_decode(
 
   const auto* qkv_p =
       reinterpret_cast<const __nv_bfloat16*>(qkv.data_ptr<at::BFloat16>());
-  const auto* z_p =
-      reinterpret_cast<const __nv_bfloat16*>(z.data_ptr<at::BFloat16>());
+  const __nv_bfloat16* z_p = write_out
+      ? reinterpret_cast<const __nv_bfloat16*>(z.data_ptr<at::BFloat16>())
+      : nullptr;
   const auto* a_p =
       reinterpret_cast<const __nv_bfloat16*>(a.data_ptr<at::BFloat16>());
   const auto* b_p =
@@ -328,22 +354,41 @@ torch::Tensor fused_gdn_decode(
       reinterpret_cast<const __nv_bfloat16*>(A_log.data_ptr<at::BFloat16>());
   const auto* dt_p =
       reinterpret_cast<const __nv_bfloat16*>(dt_bias.data_ptr<at::BFloat16>());
-  const auto* nw_p = reinterpret_cast<const __nv_bfloat16*>(
-      norm_weight.data_ptr<at::BFloat16>());
+  const __nv_bfloat16* nw_p = write_out
+      ? reinterpret_cast<const __nv_bfloat16*>(
+            norm_weight.data_ptr<at::BFloat16>())
+      : nullptr;
   auto* st_p = recur_state.data_ptr<float>();
   const auto* off_p = q_offsets.data_ptr<int32_t>();
-  const auto* ids_p = gdn_ids.data_ptr<int32_t>();
-  auto* out_p =
-      reinterpret_cast<__nv_bfloat16*>(out.data_ptr<at::BFloat16>());
+  const auto* in_ids_p = gdn_in_ids.data_ptr<int32_t>();
+  const auto* out_ids_p = gdn_out_ids.data_ptr<int32_t>();
+  __nv_bfloat16* out_p = write_out
+      ? reinterpret_cast<__nv_bfloat16*>(out.data_ptr<at::BFloat16>())
+      : nullptr;
 
-  if (max_q_len == 1 && N == B) {
-    fused_gdn_decode_kernel<true><<<grid, block, 0, stream>>>(
-        qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p, ids_p, out_p,
+  bool single = (max_q_len == 1 && N == B);
+  if (single && write_out) {
+    fused_gdn_decode_kernel<true, true><<<grid, block, 0, stream>>>(
+        qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p,
+        in_ids_p, out_ids_p, out_p,
+        static_cast<int>(H_kq), static_cast<int>(H_v),
+        z_stride, a_stride, b_stride, static_cast<float>(eps));
+  } else if (single && !write_out) {
+    fused_gdn_decode_kernel<true, false><<<grid, block, 0, stream>>>(
+        qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p,
+        in_ids_p, out_ids_p, out_p,
+        static_cast<int>(H_kq), static_cast<int>(H_v),
+        z_stride, a_stride, b_stride, static_cast<float>(eps));
+  } else if (!single && write_out) {
+    fused_gdn_decode_kernel<false, true><<<grid, block, 0, stream>>>(
+        qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p,
+        in_ids_p, out_ids_p, out_p,
         static_cast<int>(H_kq), static_cast<int>(H_v),
         z_stride, a_stride, b_stride, static_cast<float>(eps));
   } else {
-    fused_gdn_decode_kernel<false><<<grid, block, 0, stream>>>(
-        qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p, ids_p, out_p,
+    fused_gdn_decode_kernel<false, false><<<grid, block, 0, stream>>>(
+        qkv_p, z_p, a_p, b_p, A_p, dt_p, nw_p, st_p, off_p,
+        in_ids_p, out_ids_p, out_p,
         static_cast<int>(H_kq), static_cast<int>(H_v),
         z_stride, a_stride, b_stride, static_cast<float>(eps));
   }

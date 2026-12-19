@@ -42,37 +42,6 @@ class LSession:
     ids = prompt_ids.tolist() if torch.is_tensor(prompt_ids) else prompt_ids
     self.index = StartIndex(ids, model.params.spec.min_copy)
 
-  @torch.no_grad()
-  def commit(self, ids, hidden):
-    if not len(ids):
-      return
-    start = self.t
-    end   = start + len(ids)
-
-    x    = self.model.encode_src(hidden)
-    k, v = self.model.project_kv(x, start)
-    q    = self.model.encode_query([h[-1 :] for h in hidden])
-
-    self.k[start : end] = k
-    self.v[start : end] = v
-    self.t              = end
-    self.last_q         = q
-
-    num_prompt = max(0, min(len(ids), self.prompt_len - start))
-    generated  = ids[num_prompt :]
-    if torch.is_tensor(generated):
-      generated = generated.tolist()
-    self.index.extend(generated)
-
-  @torch.no_grad()
-  def locate(self, next_id, top_k):
-    cands = self.index.candidates(next_id)
-    if not cands:
-      return []
-    return self.model.locate(
-      self.k[: self.t], self.v[: self.t], cands, self.last_q, top_k,
-    )
-
 class CrossAttn(nn.Module):
   def __init__(self, d, num_heads):
     super().__init__()

@@ -72,6 +72,7 @@ class DecodeGraphRunner:
       spans=[(i, i + 1) for i in range(b)],
       offsets=gdn_offsets,
       ids=gdn_ids_gpu,
+      out_ids=gdn_ids_gpu,
       max_len=1,
     )
     ctx = ForwardContext(
@@ -140,6 +141,7 @@ class DecodeGraphRunner:
       spans=[(i, i + 1) for i in range(n)],
       offsets=bucket.gdn_offsets[:n + 1],
       ids=bucket.gdn_ids_gpu[:n],
+      out_ids=bucket.gdn_ids_gpu[:n],
       max_len=1,
     )
     ctx = ForwardContext(

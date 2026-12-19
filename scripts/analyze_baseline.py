@@ -183,6 +183,12 @@ def plot_section(items, section, baseline_name, out_path):
     )
 
   fig.tight_layout(pad=0.5)
+  fig.text(
+    0.5, -0.02,
+    "注：Mix 在底层框架上有部分优化能同时作用于 CopyLocator / DSpark，"
+    "但未进行重测，数据有偏差。",
+    ha="center", va="top", fontsize=7.8, color="#64748B",
+  )
   out_path.parent.mkdir(parents=True, exist_ok=True)
   fig.savefig(out_path, dpi=220, bbox_inches="tight", pad_inches=0.08)
   plt.close(fig)

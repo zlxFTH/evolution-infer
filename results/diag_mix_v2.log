@@ -1,0 +1,2 @@
+MIX_PARITY_OK (8 prompts identical eager vs MixGraphRunner, prob_diff=1.72e-06)
+MixV2(2x16) | overall= 445.7 | steps=2744 propose= 5.81ms | mix_calls=1146 mix= 4.26ms/call draft_calls=1598 draft= 3.47ms/call fb=0 avg_int= 7.5 | peak=89429.8 MiB
