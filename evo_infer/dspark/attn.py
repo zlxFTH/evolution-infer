@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from functools import cache
 from itertools import pairwise
 from pathlib import Path
 
@@ -19,6 +20,7 @@ def empty_mask(device):
 def _contig(t):
   return t if t.is_contiguous() else t.contiguous()
 
+@cache
 def _local_merge_ext():
   src = Path(__file__).resolve().parents[2] / "csrc" / "local_attn_merge.cu"
   return load_cuda("evo_infer_local_attn_merge", src)

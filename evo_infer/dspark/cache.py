@@ -20,6 +20,11 @@ class KVCache:
     self.k = [w.new_empty(shape) for _ in range(d.num_layers)]
     self.v = [w.new_empty(shape) for _ in range(d.num_layers)]
 
+def copy_prefix(cache, src, dst, count):
+  for layers in (cache.k, cache.v):
+    for buf in layers:
+      buf[dst, :count].copy_(buf[src, :count])
+
 # hiddens: tuple[(total, d_model)] * 4, pos/kv_slots: (total,)
 @torch.no_grad()
 def commit(model, cache, hiddens, pos, kv_slots):

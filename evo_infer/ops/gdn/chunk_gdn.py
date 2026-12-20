@@ -41,6 +41,7 @@ def _wy_prep_kernel(h_kq, h_v, write_out=True):
   def factory():
     num_tok = T.dynamic("num_tok")
     num_chk = T.dynamic("num_chk")
+    q_chk = num_chk if write_out else 1
 
     @T.prim_func
     def wy_prep(
@@ -51,7 +52,7 @@ def _wy_prep_kernel(h_kq, h_v, write_out=True):
       dt_bias: T.Tensor((h_v,), "bfloat16"),
       chk_starts: T.Tensor((num_chk,), "int32"),
       chk_lens: T.Tensor((num_chk,), "int32"),
-      q_out: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
+      q_out: T.Tensor((q_chk, h_kq, C, D), "bfloat16"),
       k_out: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
       w_out: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
       u_out: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
@@ -243,14 +244,15 @@ def _fused_h_o_kernel(h_kq, h_v, bv, write_out=True):
 
   @tilelang.jit(target="cuda")
   def factory():
-    num_tok = T.dynamic("num_tok")
+    o_tok = T.dynamic("num_tok") if write_out else 1
     num_chk = T.dynamic("num_chk")
+    q_chk = num_chk if write_out else 1
     num_seq = T.dynamic("num_seq")
     max_s = T.dynamic("max_s")
 
     @T.prim_func
     def fused_h_o(
-      q_in: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
+      q_in: T.Tensor((q_chk, h_kq, C, D), "bfloat16"),
       k_in: T.Tensor((num_chk, h_kq, C, D), "bfloat16"),
       w_in: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
       u_in: T.Tensor((num_chk, h_v, C, D), "bfloat16"),
@@ -261,7 +263,7 @@ def _fused_h_o_kernel(h_kq, h_v, bv, write_out=True):
       gdn_in_ids: T.Tensor((num_seq,), "int32"),
       gdn_out_ids: T.Tensor((num_seq,), "int32"),
       recur_state: T.Tensor((max_s, h_v, D, D), "float32"),
-      out: T.Tensor((num_tok, h_v, D), "bfloat16"),
+      out: T.Tensor((o_tok, h_v, D), "bfloat16"),
     ):
       with T.Kernel(h_v, num_seq, num_v, threads=threads) as (hv, b, iv):
         in_slot = gdn_in_ids[b]
@@ -367,7 +369,7 @@ def fused_chunk_gdn(
 
   num_chk, chk_starts, chk_lens, seq_chk_off = gdn.chunks
   q_buf = torch.empty(
-    (num_chk if write_out else 0, h_kq, CHUNK_SIZE, HEAD_DIM),
+    (num_chk if write_out else 1, h_kq, CHUNK_SIZE, HEAD_DIM),
     dtype=torch.bfloat16, device=device,
   )
   k_buf = torch.empty(
@@ -381,7 +383,7 @@ def fused_chunk_gdn(
     (num_chk, h_v, CHUNK_SIZE), dtype=torch.float32, device=device,
   )
   out = torch.empty(
-    (num_tok if write_out else 0, h_v, HEAD_DIM),
+    (num_tok if write_out else 1, h_v, HEAD_DIM),
     dtype=torch.bfloat16, device=device,
   )
 

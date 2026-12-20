@@ -50,14 +50,37 @@ class BlockManager:
     self.sync(seq)
 
   def sync(self, seq):
-    need = self.calc_num_blocks(seq.num_tokens)
-    have = len(seq.block_table)
+    self.resize(seq.block_table, seq.num_tokens)
+
+  def resize(self, table, num_tokens):
+    need = self.calc_num_blocks(num_tokens)
+    have = len(table)
     if need > have:
       for _ in range(need - have):
-        seq.block_table.append(self.free_block_ids.popleft())
+        table.append(self.free_block_ids.popleft())
     elif need < have:
-      self.free_block_ids.extend(seq.block_table[need :])
-      del seq.block_table[need :]
+      self.free_block_ids.extend(table[need:])
+      del table[need:]
+
+  def borrow_shadow(self, seq, draft_len):
+    cached = seq.num_cached_tokens
+    page, offset = divmod(cached, self.params.cache.block_size)
+    table = seq.block_table[:page]
+    self.resize(table, cached + 1 + draft_len)
+    if offset:
+      self.cache.copy_prefix(seq.block_table[page], table[page], offset)
+    # Only the upper slot is scratch. The free base must stay clean.
+    slot = self.params.scheduler.max_seqs + self.free_gdn_ids.pop()
+    return table, slot
+
+  def release_shadow(self, seq, table, slot, promote):
+    page, offset = divmod(seq.num_cached_tokens, self.params.cache.block_size)
+    self.free_gdn_ids.append(slot - self.params.scheduler.max_seqs)
+    if promote:
+      seq.block_table, table = table, seq.block_table
+    self.free_block_ids.extend(table[page:])
+    if promote and offset:
+      return table[page], seq.block_table[page], offset
 
   def dealloc(self, seq):
     max_seqs = self.params.scheduler.max_seqs

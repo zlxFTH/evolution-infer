@@ -38,6 +38,10 @@ def _hot_reload():
     if any(name == p or name.startswith(p) for p in RELOAD_PREFIXES)
   ]
   for name in sorted(targets):
+    parent = name.rsplit(".", 1)[0] if "." in name else ""
+    if parent and parent not in sys.modules:
+      sys.modules.pop(name, None)
+      continue
     mod = sys.modules.get(name)
     if mod is not None:
       importlib.reload(mod)
@@ -111,6 +115,7 @@ def _run_job(model, job, torch):
       split=job.get("split", "test"),
     )
     domains = tuple(job.get("domains") or DOMAINS)
+    modes = tuple(job.get("modes") or ("cot_on", "cot_off"))
     limit = job.get("limit")
     out_path = Path(job["out"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -134,7 +139,7 @@ def _run_job(model, job, torch):
 
     raw = {}
     for dom in domains:
-      for mode in ("cot_on", "cot_off"):
+      for mode in modes:
         items = groups.get((dom, mode), [])
         if limit is not None:
           items = items[:limit]
@@ -161,6 +166,7 @@ def _run_job(model, job, torch):
   finally:
     if log_fp is not None:
       log_fp.close()
+    torch.cuda.synchronize()
     del llm
     gc.collect()
     torch.cuda.empty_cache()
@@ -190,13 +196,14 @@ def serve(args):
       _run_job(model, job, torch)
       run_path.rename(args.queue / "done" / src.name)
       print(f"=== JOB DONE {src.name} ===", flush=True)
-    except Exception:
+    except (Exception, KeyboardInterrupt):
       err = traceback.format_exc()
       print(err, flush=True)
       if job.get("log"):
         with Path(job["log"]).open("a", encoding="utf-8") as f:
           f.write(err + "\n")
-      run_path.rename(args.queue / "failed" / src.name)
+      if run_path.exists():
+        run_path.rename(args.queue / "failed" / src.name)
 
 def submit(args):
   _ensure_dirs(args.queue)
@@ -207,6 +214,7 @@ def submit(args):
     "log": str(args.log) if args.log else None,
     "script": str(args.script) if args.script else None,
     "domains": args.domains.split(",") if args.domains else None,
+    "modes": args.modes.split(",") if args.modes else None,
     "split": args.split,
     "limit": args.limit,
     "batch_size": args.batch_size,
@@ -250,6 +258,7 @@ def main():
   p.add_argument("--log", type=Path)
   p.add_argument("--script", type=Path)
   p.add_argument("--domains", type=str)
+  p.add_argument("--modes", type=str)
   p.add_argument("--split", type=str, default="test")
   p.add_argument("--limit", type=int)
   p.add_argument("--gpu-mem", type=float, default=None)

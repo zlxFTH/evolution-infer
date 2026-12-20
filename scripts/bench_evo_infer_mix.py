@@ -15,6 +15,7 @@ def main():
       "l_ckpt": str(ROOT / "checkpoints/l_locator_rl.pt"),
       "r_ckpt": str(ROOT / "checkpoints/r_locator_ft_v2.pt"),
       "dspark_ckpt": str(ROOT / "checkpoints/dspark_chat_ft.pt"),
+      "router_ckpt": str(ROOT / "checkpoints/mix_router_joint5_mix_12d.pt"),
     },
   )
 

@@ -279,6 +279,10 @@ __global__ __launch_bounds__(128) void fused_gdn_decode_kernel(
     }
   }
 
+  if constexpr (!kDecodeSingle && kWriteOut) {
+    // Adjacent shadows share the input; even a winner replays to the alternate.
+    if (seq > 0 && gdn_in_ids[seq - 1] == in_slot) return;
+  }
   // Hoisted final state writeback (streaming to avoid L2 thrashing)
   #pragma unroll
   for (int i = 0; i < kRowsPerWarp; ++i) {

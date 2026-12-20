@@ -37,17 +37,31 @@ class LinearAttention(nn.Module):
     self._conv_w = self.conv1d.weight.squeeze(1).t().contiguous()
 
   def _apply_gdn(self, qkv, z, a, b, cache, gdn, write_out=True):
-    m   = self.params.model
-    qkv = conv(qkv, self._conv_w, cache.conv_state[self.layer_id], gdn)
-    fn  = (
-      fused_gdn_decode if can_use_fused_gdn_decode(gdn) else fused_chunk_gdn
+    m    = self.params.model
+    qkv  = conv(qkv, self._conv_w, cache.conv_state[self.layer_id], gdn)
+    args = (
+      self.A_log, self.dt_bias, self.norm.weight,
+      cache.recur_state[self.layer_id],
     )
-    return fn(
-      qkv, z, a, b, self.A_log, self.dt_bias, self.norm.weight,
-      cache.recur_state[self.layer_id], gdn,
-      m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps,
-      write_out=write_out,
+    tail = (m.num_linear_kq_heads, m.num_linear_v_heads, self.norm.eps)
+    if gdn.parts is None:
+      fn = (
+        fused_gdn_decode if can_use_fused_gdn_decode(gdn) else fused_chunk_gdn
+      )
+      return fn(qkv, z, a, b, *args, gdn, *tail, write_out=write_out)
+
+    small, large, ix = gdn.parts
+    out = fused_gdn_decode(
+      qkv, z, a, b, *args, small, *tail, write_out=write_out,
     )
+    y = fused_chunk_gdn(
+      qkv[ix], z[ix] if write_out else None, a[ix], b[ix],
+      *args, large, *tail, write_out=write_out,
+    )
+    if not write_out:
+      return y
+    out[ix] = y
+    return out
 
   def forward(self, x, cache, ctx):
     m = self.params.model

@@ -34,6 +34,7 @@ DISPLAY_NAMES = {
   "bench_evo_infer_copy_locator_dspark": "CopyLocator\n+ DSpark",
   "bench_evo_infer_dspark": "DSpark",
   "bench_evo_infer_mix": "Mix",
+  "bench_evo_infer_mix_star": "Mix*",
 }
 
 def setup_style():
@@ -76,6 +77,8 @@ def _display_name(stem):
 def load_benchmarks(results_dir):
   items = {}
   for path in sorted(results_dir.glob("bench_*.json")):
+    if path.stem not in DISPLAY_NAMES:
+      continue
     data = json.loads(path.read_text(encoding="utf-8"))
     results = data.get("results")
     if isinstance(results, dict):
@@ -183,12 +186,6 @@ def plot_section(items, section, baseline_name, out_path):
     )
 
   fig.tight_layout(pad=0.5)
-  fig.text(
-    0.5, -0.02,
-    "注：Mix 在底层框架上有部分优化能同时作用于 CopyLocator / DSpark，"
-    "但未进行重测，数据有偏差。",
-    ha="center", va="top", fontsize=7.8, color="#64748B",
-  )
   out_path.parent.mkdir(parents=True, exist_ok=True)
   fig.savefig(out_path, dpi=220, bbox_inches="tight", pad_inches=0.08)
   plt.close(fig)

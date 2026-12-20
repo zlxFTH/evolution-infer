@@ -21,8 +21,8 @@ class PagedCache:
     paged_shape = (
       num_blocks, self.params.cache.block_size, *m.kv_shape,
     )
-    _, self.k_cache = alloc(True, paged_shape, dtype)
-    _, self.v_cache = alloc(True, paged_shape, dtype)
+    self.k_buf, self.k_cache = alloc(True, paged_shape, dtype)
+    self.v_buf, self.v_cache = alloc(True, paged_shape, dtype)
     gdn_slots = params.scheduler.max_seqs * gdn_slots_per_seq(params)
     self.conv_buf, self.conv_state = alloc(
       False, (gdn_slots, *m.conv_shape),
@@ -34,6 +34,10 @@ class PagedCache:
     )
     self.conv_buf.zero_()
     self.recur_buf.zero_()
+
+  def copy_prefix(self, src, dst, count):
+    for buf in (self.k_buf, self.v_buf):
+      buf[:, dst, :count].copy_(buf[:, src, :count])
 
   def reset_gdn(self, gdn_id):
     self.conv_buf[:, gdn_id].zero_()

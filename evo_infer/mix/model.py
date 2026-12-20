@@ -16,21 +16,21 @@ class Mix(nn.Module):
       params.l_locator, start_threshold=params.mix.start_threshold,
     )
     start_params = replace(params, l_locator=l_cfg)
-    self.router = mix_router.CopyConfHead()
     self.start = l_attn.LLocator(start_params)
     self.end = r_gdn.RLocator(self.params)
 
-  def load_components(self, dspark, start, end, router=None):
-    pairs = (
-      (self.draft, dspark),
-      (self.start, start),
-      (self.end, end),
-      (self.router, router),
-    )
-    for mod, state in pairs:
-      if state is not None:
-        mod.load_state_dict(state)
-    return self
+  def load_components(self, dspark, start, end, router):
+    self.router = mix_router.JointSurvSetTF(
+      self.params.dspark.normal_size, router,
+    ).float()
+    for name, mod, state in (
+      ("dspark", self.draft, dspark),
+      ("start", self.start, start),
+      ("end", self.end, end),
+      ("router", self.router, router),
+    ):
+      assert state is not None, f"missing mix checkpoint: {name}"
+      mod.load_state_dict(state)
 
   def prepare(self):
     self.draft.prepare()

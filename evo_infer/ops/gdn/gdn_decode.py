@@ -3,7 +3,7 @@ from pathlib import Path
 
 from ..cuda_ext import load_cuda
 
-FUSED_GDN_MAX_Q = 16
+FUSED_GDN_MAX_Q = 32
 
 @cache
 def _ext():

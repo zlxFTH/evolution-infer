@@ -7,7 +7,6 @@ RMS_NORM_EPS = 1e-6
 @dataclass
 class Runtime:
   device        : torch.device = torch.device('cuda')
-  max_gen_tokens: int          = 16384
   max_tot_tokens: int          = 16384
   dtype         : torch.dtype  = torch.bfloat16
   temperature   : float        = 0.0
@@ -27,18 +26,21 @@ SPEC_MODES = (
 
 @dataclass
 class Spec:
-  mode          : str             = 'none'
-  locator_dim   : int             = 512
-  min_copy      : int             = 5
-  verify_cost   : float           = 0.001
-  undo_cost     : float           = 0.04
-  copygen_ckpt  : str | None      = None
-  l_ckpt        : str | None      = None
-  r_ckpt        : str | None      = None
-  dspark_ckpt   : str | None      = None
-  router_ckpt   : str | None      = None
-  eager_cost    : float           = 0.02
-  max_batch_draft: int            = 0
+  mode           : str        = 'none'
+  locator_dim    : int        = 512
+  min_copy       : int        = 5
+  # Post-cache profile (40b, B=16, ctx=2048, 41.97 ms decode baseline).
+  verify_cost    : float      = 0.00108
+  undo_cost      : float      = 0.04
+  r_act          : float      = 0.03725
+  r_marg         : float      = 0.00228
+  copygen_ckpt   : str | None = None
+  l_ckpt         : str | None = None
+  r_ckpt         : str | None = None
+  dspark_ckpt    : str | None = None
+  router_ckpt    : str | None = None
+  eager_cost     : float      = 0.06913
+  max_batch_draft: int        = 0
 
   def __post_init__(self):
     assert isinstance(self.mode, str) and self.mode in SPEC_MODES
@@ -61,6 +63,10 @@ class RLocator:
   scan_chunk    : int   = 64
   stop_threshold: float = 0.3
 
+  def __post_init__(self):
+    assert self.scan_chunk >= 2
+    assert 0.0 < self.stop_threshold < 1.0
+
 @dataclass
 class DSpark:
   normal_size : int = 8
@@ -73,11 +79,18 @@ class DSpark:
   markov_rank   : int  = 128
   use_cuda_graph: bool = True
 
+# Reverted after 55_m2_test_dspark regressed vs uniform 0.30.
+DEFAULT_STOP_BY_BATCH = (0.30,)
+
 @dataclass
 class Mix:
-  top_k          : int   = 4
-  start_threshold: float = 0.20
-  copy_bias      : float = -1.0
+  top_k          : int               = 4
+  start_threshold: float             = 0.12
+  stop_by_batch  : tuple[float, ...] = DEFAULT_STOP_BY_BATCH
+
+  def __post_init__(self):
+    assert self.top_k > 0 and len(self.stop_by_batch) > 0
+    assert all(0.0 < th < 1.0 for th in self.stop_by_batch)
 
 @dataclass
 class Cache:
@@ -89,7 +102,6 @@ class Model:
   hidden_size        : int   = 5120
   intermediate_size  : int   = 17408
   rms_norm_eps       : float = RMS_NORM_EPS
-  max_positions      : int   = 262144
   base               : float = 10000000.0
   rotary_dim         : int   = 64
   num_heads          : int   = 24

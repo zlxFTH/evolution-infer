@@ -1,5 +1,6 @@
 import argparse
 from collections import defaultdict
+import copy
 from dataclasses import replace
 import gc
 import json
@@ -24,7 +25,7 @@ from evo_infer.mix.router import (
 )
 from evo_infer.params import Params
 from evo_infer.r_locator import RLocator
-from evo_infer.r_locator.gdn import _gdn_forward_batch
+from evo_infer.r_locator.gdn import _gdn_forward_batch, _score_wave_hits
 from evo_infer.utils.gdn import CONV_WIDTH
 from scripts.build_cache import (
   DATASET_DIR, DOMAINS, load_split_rows, model_cache_key,
@@ -196,17 +197,23 @@ def _batch_locate_row(
 
 @torch.inference_mode()
 def _batch_r_locate(r_loc, r_x, r_q, reqs, min_copy):
-  if not reqs:
-    return []
+  n_req = len(reqs)
+  if not n_req:
+    return [], [], []
   cfg = r_loc.params.r_locator
   thresh = math.log(cfg.stop_threshold / (1.0 - cfg.stop_threshold))
   results = [l_pos for _, l_pos, _ in reqs]
+  cur_max = [float("-inf")] * n_req
+  cur_sum = [0.0] * n_req
+  cur_cnt = [0] * n_req
+  r_max_out = [0.0] * n_req
+  r_mean_out = [0.0] * n_req
   active = []
   for req_i, (row_i, l_pos, lim) in enumerate(reqs):
     if lim - l_pos >= min_copy:
       active.append((req_i, row_i, l_pos, lim, len(active)))
   if not active:
-    return results
+    return results, r_max_out, r_mean_out
 
   n_act = len(active)
   nh, hd = r_loc.gdn.num_heads, r_loc.gdn.head_dim
@@ -249,45 +256,44 @@ def _batch_r_locate(r_loc, r_x, r_q, reqs, min_copy):
 
     if sc_f:
       scores = r_loc._score(torch.cat(sc_f, dim=0), torch.cat(sc_q, dim=0))
-      lens_sc = [b - a for a, b in spans]
-      max_n = max(lens_sc)
-      m = len(sc_meta)
-      hit_all = scores > thresh
-      if min(lens_sc) == max_n:
-        mask = hit_all.view(m, max_n)
-      else:
-        dev = scores.device
-        lens_t = torch.tensor(lens_sc, dtype=torch.long, device=dev)
-        starts_t = torch.tensor(
-          [a for a, _ in spans], dtype=torch.long, device=dev,
-        )
-        row_ids = torch.repeat_interleave(
-          torch.arange(m, device=dev), lens_t,
-        )
-        col_ids = (
-          torch.arange(hit_all.numel(), device=dev)
-          - torch.repeat_interleave(starts_t, lens_t)
-        )
-        mask = scores.new_zeros((m, max_n), dtype=torch.bool)
-        mask[row_ids, col_ids] = hit_all
-      first = torch.where(
-        mask.any(dim=1), mask.to(torch.int32).argmax(dim=1), -1,
-      ).tolist()
+      first, stats = _score_wave_hits(
+        scores, spans, len(sc_meta), thresh, return_stats=True,
+      )
     else:
       first = [-1] * len(sc_meta)
+      stats = None
 
     next_active = []
-    for (req_i, row_i, l_pos, lim, sid, s1, _), pos in zip(sc_meta, first):
+    for idx, ((req_i, row_i, l_pos, lim, sid, s1, _), pos) in enumerate(
+      zip(sc_meta, first),
+    ):
+      if stats is not None:
+        _, w_cnt, w_sum, w_max, stop_val = stats[idx]
+        if w_cnt > 0:
+          if w_max > cur_max[req_i]:
+            cur_max[req_i] = w_max
+          cur_sum[req_i] += w_sum
+          cur_cnt[req_i] += int(w_cnt)
       if pos >= 0:
         results[req_i] = l_pos + offset + skip + pos
+        if cur_cnt[req_i] > 0:
+          r_max_out[req_i] = cur_max[req_i]
+          r_mean_out[req_i] = cur_sum[req_i] / cur_cnt[req_i]
+        else:
+          sv = stats[idx][4]
+          r_max_out[req_i] = sv
+          r_mean_out[req_i] = sv
         continue
       if s1 >= lim:
         results[req_i] = lim
+        if cur_cnt[req_i] > 0:
+          r_max_out[req_i] = cur_max[req_i]
+          r_mean_out[req_i] = cur_sum[req_i] / cur_cnt[req_i]
       else:
         next_active.append((req_i, row_i, l_pos, lim, sid))
     active = next_active
     offset += cfg.scan_chunk
-  return results
+  return results, r_max_out, r_mean_out
 
 @torch.inference_mode()
 def _extract_split(
@@ -361,14 +367,16 @@ def _extract_split(
           r_reqs.append((row_i, l_pos, lim))
           r_meta.append((aid, row_i, l_pos, l_sc, top1_sc, target))
 
-      r_ends = _batch_r_locate(r_loc, r_x, r_q, r_reqs, min_copy)
-      for (_, l_pos, _), r, (aid, row_i, _, l_sc, top1_sc, target) in zip(
-        r_reqs, r_ends, r_meta,
-      ):
+      r_ends, r_maxs_in, r_means_in = _batch_r_locate(
+        r_loc, r_x, r_q, r_reqs, min_copy,
+      )
+      for (
+        (_, l_pos, _), r, r_mx, r_mn, (aid, row_i, _, l_sc, top1_sc, target),
+      ) in zip(r_reqs, r_ends, r_maxs_in, r_means_in, r_meta):
         if r - l_pos >= min_copy:
           extra = ids[l_pos + 1 : r]
           if extra:
-            cand_rows.append((row_i, l_sc, top1_sc, extra))
+            cand_rows.append((row_i, l_sc, top1_sc, extra, r_mx, r_mn))
             cand_acc.append(float(common_prefix_len(extra, target)))
             cand_aid.append((aid, l_sc))
 
@@ -428,12 +436,13 @@ def _build_anchor_groups(data, top_k):
   }
   return groups, pad
 
+SAMPLED_DOMS = ("literature", "code", "contract")
+SAMPLED_DOM_CAP = 50_000
+BUCKET_NAMES = ("ds_wins", "top24_upset", "top1_long", "top1_short")
+
 def _stratify_groups(groups, data):
   acc = data["acc"]
-  full_lcp = data["feat"][:, 4]
-  gap_div = data["feat"][:, 9]
-
-  top1_accs, div_gaps = [], []
+  top1_accs = []
   for _, cidx, _, acc_ds in groups:
     c0 = cidx[0]
     upset = (
@@ -442,107 +451,105 @@ def _stratify_groups(groups, data):
     )
     if not upset and float(acc[c0]) >= acc_ds:
       top1_accs.append(float(acc[c0]))
-    if float(full_lcp[c0]) == 0.0:
-      div_gaps.append(float(gap_div[c0]))
-
   med_acc = float(torch.tensor(top1_accs).median()) if top1_accs else 16.0
-  med_gap = float(torch.tensor(div_gaps).median()) if div_gaps else 0.0
 
   by_dom = defaultdict(list)
-  by_cell_dom = defaultdict(lambda: defaultdict(list))
-  cell_counts = defaultdict(int)
+  bkt_id = torch.empty(len(groups), dtype=torch.long)
+  bkt_counts = [0] * len(BUCKET_NAMES)
   for gi, (dom, cidx, _, acc_ds) in enumerate(groups):
     c0 = cidx[0]
     max_copy_acc = max(float(acc[c]) for c in cidx)
     if acc_ds > max_copy_acc:
-      outcome = "ds_wins"
+      bid = 0
     elif (
       len(cidx) >= 2
       and max(float(acc[c]) for c in cidx[1:]) > float(acc[c0])
     ):
-      outcome = "top24_upset"
+      bid = 1
     elif float(acc[c0]) >= med_acc:
-      outcome = "top1_long"
+      bid = 2
     else:
-      outcome = "top1_short"
-    div = (
-      "high_div"
-      if float(full_lcp[c0]) == 0.0 and float(gap_div[c0]) >= med_gap
-      else "low_div"
-    )
-    cell = (outcome, div)
+      bid = 3
     by_dom[dom].append(gi)
-    by_cell_dom[cell][dom].append(gi)
-    cell_counts[f"{outcome}/{div}"] += 1
+    bkt_id[gi] = bid
+    bkt_counts[bid] += 1
 
   dom_counts = {d: len(by_dom[d]) for d in DOMAINS if d in by_dom}
   print(f"[train domains] {dom_counts}", flush=True)
   print(
-    f"[train cells] med_acc={med_acc:.1f} med_gap={med_gap:.2f} "
-    f"{dict(sorted(cell_counts.items()))}",
+    f"[train buckets] med_acc={med_acc:.1f} "
+    f"{dict(zip(BUCKET_NAMES, bkt_counts))}",
     flush=True,
   )
-  return dict(by_dom), {k: dict(v) for k, v in by_cell_dom.items()}, med_acc
+  return dict(by_dom), bkt_id, med_acc
 
-def _sample_balanced(pool, take, rng):
-  if take <= len(pool):
-    return rng.sample(pool, take)
-  out = list(pool)
-  out.extend(rng.choice(pool) for _ in range(take - len(pool)))
-  return out
+def _sample_epoch(by_dom, rng):
+  ep_gids = []
+  for dom, pool in by_dom.items():
+    if dom in SAMPLED_DOMS:
+      ep_gids.extend(rng.sample(pool, min(SAMPLED_DOM_CAP, len(pool))))
+    else:
+      ep_gids.extend(pool)
+  return ep_gids
 
-def _sample_epoch(by_dom, by_cell_dom, rng):
-  m_dom = int(
-    torch.tensor([len(v) for v in by_dom.values()], dtype=torch.float32)
-    .median()
-    .item()
-  )
-  nat_gids = []
-  for pool in by_dom.values():
-    nat_gids.extend(_sample_balanced(pool, min(m_dom, 4 * len(pool)), rng))
+def _fit_norm_train(router, pad_gpu, tr_gpu, dev, chunk=65536):
+  n = pad_gpu["cidx"].size(0)
+  d = router.mean.numel()
+  s1 = torch.zeros(d, dtype=torch.float64, device=dev)
+  s2 = torch.zeros(d, dtype=torch.float64, device=dev)
+  cnt = 0
+  for i in range(0, n, chunk):
+    j = min(n, i + chunk)
+    ci = pad_gpu["cidx"][i:j]
+    mk = pad_gpu["mask"][i:j]
+    x = router.featurize(
+      tr_gpu["feat"][ci], mk, tr_gpu["r_len"][ci],
+      tr_gpu["lcp"][ci], tr_gpu["pre_lcp"][ci],
+    )
+    xv = x[mk].double()
+    s1 += xv.sum(dim=0)
+    s2 += (xv * xv).sum(dim=0)
+    cnt += xv.size(0)
+  mu = s1 / max(1, cnt)
+  sd = (s2 / max(1, cnt) - mu * mu).clamp_min(1e-6).sqrt()
+  router.fit_norm(mu.float(), sd.float())
 
-  t_cell = max(1, len(nat_gids) // max(1, len(by_cell_dom)))
-  strat_gids = []
-  for dom_map in by_cell_dom.values():
-    quota = max(1, t_cell // max(1, len(dom_map)))
-    for pool in dom_map.values():
-      strat_gids.extend(_sample_balanced(pool, min(quota, 4 * len(pool)), rng))
-  return nat_gids, strat_gids
-
-def _train_step(router, opt, batch_gids_t, pad_gpu, tr_gpu, top_k):
+def _train_step(router, opt, batch_gids_t, pad_gpu, tr_gpu):
   cidx = pad_gpu["cidx"][batch_gids_t]
   cmask = pad_gpu["mask"][batch_gids_t]
   e_ds = pad_gpu["e_ds"][batch_gids_t]
   acc_ds = pad_gpu["acc_ds"][batch_gids_t]
 
-  flat = cidx[cmask]
-  z = router.logits(tr_gpu["feat"][flat])
-  r_len = tr_gpu["r_len"][flat]
-  lcp = tr_gpu["lcp"][flat]
-  pre_lcp = tr_gpu["pre_lcp"][flat]
-  acc = tr_gpu["acc"][flat]
-  rem = (r_len - lcp).clamp_min(0.0)
-  pred_flat = pre_lcp + z.sigmoid() * rem
+  r_len_b = tr_gpu["r_len"][cidx]
+  lcp_b = tr_gpu["lcp"][cidx]
+  pre_lcp_b = tr_gpu["pre_lcp"][cidx]
+  z_b = router.logits(tr_gpu["feat"][cidx], cmask, r_len_b, lcp_b, pre_lcp_b)
+  rem_b = (r_len_b - lcp_b).clamp_min(0.0)
+  pred_pad = (pre_lcp_b + z_b.sigmoid() * rem_b).masked_fill(~cmask, -1e9)
 
-  y = ((acc - lcp) / rem.clamp_min(1.0)).clamp(0.0, 1.0)
-  bce = F.binary_cross_entropy_with_logits(z, y, reduction="none")
-  reg_loss = (rem.sqrt() * bce).mean()
-
-  b = len(batch_gids_t)
-  pred_pad = torch.full(
-    (b, top_k), -1e9, dtype=pred_flat.dtype, device=pred_flat.device,
+  rem = rem_b[cmask]
+  y = ((tr_gpu["acc"][cidx][cmask] - lcp_b[cmask]) / rem.clamp_min(1.0)).clamp(
+    0.0, 1.0,
   )
-  pred_pad[cmask] = pred_flat
+  reg_loss = F.binary_cross_entropy_with_logits(z_b[cmask], y)
+
   acc_pad = torch.where(cmask, tr_gpu["acc"][cidx], 0.0)
   scores = torch.cat((pred_pad, e_ds[:, None]), dim=1)
   accs = torch.cat((acc_pad, acc_ds[:, None]), dim=1)
-  u = (1.0 + accs).sqrt()
-  q = torch.softmax(scores, dim=-1)
-  regret_loss = (u.max(dim=-1).values - (q * u).sum(dim=-1)).mean()
+  u = torch.log1p(accs)
+  mk5 = torch.cat(
+    (cmask, torch.ones((cmask.size(0), 1), dtype=torch.bool,
+                       device=cmask.device)), dim=1,
+  )
+  q = torch.softmax(scores.masked_fill(~mk5, -1e9), dim=-1)
+  regret_loss = (
+    u.masked_fill(~mk5, -1e9).max(dim=-1).values - (q * u).sum(dim=-1)
+  ).mean()
 
   loss = reg_loss + regret_loss
   opt.zero_grad()
   loss.backward()
+  torch.nn.utils.clip_grad_norm_(router.parameters(), 2.0)
   opt.step()
   return float(loss.item())
 
@@ -593,6 +600,26 @@ def _build_valid_gpu(va, by_aid, dev, top_k):
   }
 
 @torch.no_grad()
+def _score_valid_grouped(va_gpu, router, chunk_size=65536):
+  n = va_gpu["n"]
+  cidx = va_gpu["cidx"]
+  cmask = va_gpu["cmask"]
+  feat = va_gpu["feat"]
+  rl = va_gpu["r_len_flat"]
+  lcp = va_gpu["lcp_flat"]
+  pre = va_gpu["pre_lcp_flat"]
+  out = torch.full(
+    cmask.shape, -1e9, dtype=torch.float32, device=feat.device,
+  )
+  for i in range(0, n, chunk_size):
+    j = min(n, i + chunk_size)
+    ci = cidx[i:j]
+    mk = cmask[i:j]
+    sc = router.predict_expected(feat[ci], mk, rl[ci], lcp[ci], pre[ci])
+    out[i:j] = sc.masked_fill(~mk, -1e9)
+  return out
+
+@torch.no_grad()
 def _eval_valid_gpu(va_gpu, params, router, start_th, biases):
   s = params.spec
   dev = va_gpu["feat"].device
@@ -600,17 +627,11 @@ def _eval_valid_gpu(va_gpu, params, router, start_th, biases):
   n_dom = len(va_gpu["dom_list"])
   th_logit = torch.tensor(start_th).logit().item()
 
-  scores_flat = router.predict_expected(
-    va_gpu["feat"], va_gpu["r_len_flat"],
-    va_gpu["lcp_flat"], va_gpu["pre_lcp_flat"],
-  )
-  cand_sc = torch.full(
-    (n, params.mix.top_k), -1e9, dtype=torch.float32, device=dev,
-  )
+  cand_sc = _score_valid_grouped(va_gpu, router)
   cmask = va_gpu["cmask"]
-  cand_sc[cmask] = scores_flat[va_gpu["cidx"][cmask]]
 
-  filt = cmask & (va_gpu["l_sc"] > th_logit)
+  top1_ok = cmask[:, 0] & (va_gpu["l_sc"][:, 0] > th_logit)
+  filt = cmask & top1_ok[:, None]
   has_cand = filt.any(dim=1)
   best_sc, best_j = cand_sc.masked_fill(~filt, -1e9).max(dim=1)
   row_idx = torch.arange(n, device=dev)
@@ -669,15 +690,29 @@ def _eval_valid(
   scores = None
   if router is not None:
     with torch.no_grad():
-      if dev is not None:
-        scores = router.predict_expected(
-          data["feat"].to(dev), data["r_len"].to(dev),
-          data["lcp"].to(dev), data["pre_lcp"].to(dev),
-        ).cpu().tolist()
-      else:
-        scores = router.predict_expected(
-          data["feat"], data["r_len"], data["lcp"], data["pre_lcp"],
-        ).tolist()
+      scores = [0.0] * data["feat"].size(0)
+      n_a = len(anchors)
+      k_max = params.mix.top_k
+      r_dev = next(router.parameters()).device
+      for i in range(0, n_a, 65536):
+        j = min(n_a, i + 65536)
+        b = j - i
+        ci = torch.zeros((b, k_max), dtype=torch.long)
+        mk = torch.zeros((b, k_max), dtype=torch.bool)
+        for off_a, aid in enumerate(range(i, j)):
+          for col, item in enumerate(by_aid.get(aid, [])[:k_max]):
+            ci[off_a, col] = item[0]
+            mk[off_a, col] = True
+        ci_d, mk_d = ci.to(r_dev), mk.to(r_dev)
+        sc = router.predict_expected(
+          data["feat"][ci].to(r_dev), mk_d,
+          data["r_len"][ci].to(r_dev), data["lcp"][ci].to(r_dev),
+          data["pre_lcp"][ci].to(r_dev),
+        ).cpu()
+        flat_ci = ci[mk].tolist()
+        flat_sc = sc[mk].tolist()
+        for idx_c, val_c in zip(flat_ci, flat_sc):
+          scores[idx_c] = val_c
 
   th_logit = torch.tensor(start_th).logit().item()
   modes = ["DS", "CL+DS(0.5)", "Oracle(C1,DS)", "Oracle(C4,DS)"]
@@ -720,7 +755,7 @@ def _eval_valid(
       stats["Oracle(C4,DS)"][dom][1].append(acc_ds)
 
     if router is not None:
-      filt = [c for c in cands if c[0] > th_logit]
+      filt = cands if (cands and cands[0][0] > th_logit) else []
       best_r = max(filt, key=lambda c: c[3]) if filt else None
       if best_r is not None and best_r[3] - bias > e_ds:
         r_acc = best_r[2]
@@ -785,13 +820,16 @@ def main():
     "--ds-ckpt", type=Path, default=ROOT / "checkpoints/dspark_chat_ft.pt",
   )
   p.add_argument(
-    "--out-ckpt", type=Path, default=ROOT / "checkpoints/mix_router.pt",
+    "--out-ckpt", type=Path,
+    default=ROOT / "checkpoints/mix_router_settf.pt",
   )
   p.add_argument(
-    "--out-json", type=Path, default=ROOT / "results/train_mix_router.json",
+    "--out-json", type=Path,
+    default=ROOT / "results/train_mix_router_settf.json",
   )
   p.add_argument(
-    "--feat-cache", type=Path, default=ROOT / "results/mix_router_features.pt",
+    "--feat-cache", type=Path,
+    default=ROOT / "results/mix_router_features_deepsets.pt",
   )
   p.add_argument("--max-train-per-dom", type=int, default=0)
   p.add_argument("--max-train-anchors", type=int, default=0)
@@ -854,18 +892,18 @@ def main():
     torch.save({"tr": tr, "va": va}, args.feat_cache)
     print(f"[feat-cache] saved {args.feat_cache}", flush=True)
 
+  if tr["feat"].size(1) > FEATURE_DIM:
+    tr["feat"] = tr["feat"][:, :FEATURE_DIM].contiguous()
+    va["feat"] = va["feat"][:, :FEATURE_DIM].contiguous()
+    print(f"[feat] sliced to {FEATURE_DIM} dims", flush=True)
+
   va_by_aid = _group_valid(va)
   ceilings, _ = _eval_valid(va, params, by_aid=va_by_aid)
   _print_valid_table(ceilings)
 
   groups, pad = _build_anchor_groups(tr, top_k)
-  by_dom, by_cell_dom, med_acc = _stratify_groups(groups, tr)
-  rng = random.Random(SEED)
-
-  nat_init, _ = _sample_epoch(by_dom, by_cell_dom, rng)
-  nat_cidx = [c for gi in nat_init for c in groups[gi][1]]
-  router = CopyConfHead()
-  router.fit_norm(tr["feat"][nat_cidx])
+  by_dom, _, med_acc = _stratify_groups(groups, tr)
+  dom_map = {d: i for i, d in enumerate(DOMAINS)}
 
   tr_gpu = {
     k: v.to(dev) if k in ("feat", "r_len", "lcp", "pre_lcp", "acc") else v
@@ -874,69 +912,71 @@ def main():
   pad_gpu = {k: v.to(dev) for k, v in pad.items()}
   va_gpu = _build_valid_gpu(va, va_by_aid, dev, top_k)
 
-  def _run_epochs(ep_fn, max_ep, patience, lr, eval_biases, tag):
-    opt = torch.optim.AdamW(router.parameters(), lr=lr, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max_ep)
-    best_h, best_st, wait = -1.0, None, 0
-    for ep in range(1, max_ep + 1):
-      router.train()
-      ep_gids = ep_fn()
-      rng.shuffle(ep_gids)
-      ep_t = torch.tensor(ep_gids, dtype=torch.long, device=dev)
-      loss_sum, nb = 0.0, 0
-      for i in range(0, len(ep_t), 4096):
-        loss_sum += _train_step(
-          router, opt, ep_t[i : i + 4096], pad_gpu, tr_gpu, top_k,
-        )
-        nb += 1
-      sched.step()
-      router.eval()
-      res_b = _eval_valid_gpu(va_gpu, params, router, mix_th, eval_biases)
-      b_best = max(res_b, key=res_b.get)
-      harm = res_b[b_best]
-      if harm > best_h:
-        best_h = harm
-        best_st = {k: v.cpu().clone() for k, v in router.state_dict().items()}
-        wait = 0
-      else:
-        wait += 1
-      if ep % 5 == 0 or ep == 1 or wait >= patience:
-        print(
-          f"[{tag} ep {ep:02d}] loss={loss_sum / max(1, nb):.4f} "
-          f"harm={harm:.4f} (bias={b_best:.1f}) best={best_h:.4f} "
-          f"clds={ceilings['CL+DS(0.5)']['harm']:.4f}",
-          flush=True,
-        )
-      if wait >= patience:
-        print(f"[{tag}] early stop at ep {ep}", flush=True)
-        break
-    return best_h, best_st
+  dom_pools = [
+    torch.tensor(by_dom[d], dtype=torch.long, device=dev)
+    for d in DOMAINS if d in by_dom
+  ]
+  for i in range(len(dom_pools)):
+    p = dom_pools[i]
+    dom_pools[i] = p[torch.randperm(p.numel(), device=dev)]
+  dom_pos = [0] * len(dom_pools)
+  per_dom = 2048
+
+  def _next_batch():
+    parts = []
+    for i, pool in enumerate(dom_pools):
+      p0 = dom_pos[i]
+      if p0 + per_dom > pool.numel():
+        pool = pool[torch.randperm(pool.numel(), device=dev)]
+        dom_pools[i] = pool
+        p0 = 0
+      parts.append(pool[p0 : p0 + per_dom])
+      dom_pos[i] = p0 + per_dom
+    return torch.cat(parts, dim=0)
+
+  torch.manual_seed(SEED)
+  router = CopyConfHead().to(dev)
+  _fit_norm_train(router, pad_gpu, tr_gpu, dev)
+  ema_m = copy.deepcopy(router).eval()
 
   best_state = None
   try:
-    router = router.to(dev)
-    eval_bs = (-2.0, -1.5, -1.0, -0.5, 0.0)
-    s1_harm, s1_state = _run_epochs(
-      lambda: (lambda x: x[0] + x[1])(_sample_epoch(by_dom, by_cell_dom, rng)),
-      max_ep=50, patience=10, lr=3e-3, eval_biases=eval_bs, tag="s1",
-    )
-    router.load_state_dict(s1_state)
-    router.to(dev)
-    s2_harm, s2_state = _run_epochs(
-      lambda: _sample_epoch(by_dom, by_cell_dom, rng)[0],
-      max_ep=30, patience=8, lr=3e-4, eval_biases=eval_bs, tag="s2",
-    )
-    best_state = s2_state if s2_harm >= s1_harm else s1_state
-    print(
-      f"[select] s1_harm={s1_harm:.4f} s2_harm={s2_harm:.4f} "
-      f"picked={'s2' if s2_harm >= s1_harm else 's1'}",
-      flush=True,
-    )
+    eval_bs = (-1.4, -1.2, -1.1, -1.0, -0.9, -0.8, 0.0)
+    steps, lr = 5000, 1.5e-3
+    opt = torch.optim.AdamW(router.parameters(), lr=lr, weight_decay=1e-2)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps)
+    best_h = -1.0
+    t0 = time.perf_counter()
+    for step in range(1, steps + 1):
+      router.train()
+      batch_t = _next_batch()
+      loss_val = _train_step(router, opt, batch_t, pad_gpu, tr_gpu)
+      sched.step()
+      with torch.no_grad():
+        for ep, p in zip(ema_m.parameters(), router.parameters()):
+          ep.mul_(0.996).add_(p, alpha=0.004)
+
+      if step % 500 == 0 or step == steps:
+        ema_m.eval()
+        res_b = _eval_valid_gpu(va_gpu, params, ema_m, mix_th, eval_bs)
+        b_best = max(res_b, key=res_b.get)
+        harm = res_b[b_best]
+        if harm > best_h:
+          best_h = harm
+          best_state = {
+            k: v.cpu().clone() for k, v in ema_m.state_dict().items()
+          }
+        dt = time.perf_counter() - t0
+        print(
+          f"[step {step:4d}] loss={loss_val:.4f} harm={harm:.4f} "
+          f"(bias={b_best:+.1f}) best={best_h:.4f} ({dt:.1f}s)",
+          flush=True,
+        )
     router.load_state_dict(best_state)
     router.to(dev).eval()
 
     ths = (0.20, 0.25, 0.30, 0.35, 0.40, 0.50)
-    biases = (-2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0)
+    biases = (-1.5, -1.2, -1.1, -1.0, -0.9, -0.8, -0.5, 0.0)
     best_th, best_bias, best_sw = mix_th, 0.0, -1.0
     b0_th, b0_harm = mix_th, -1.0
     for th in ths:
@@ -963,7 +1003,7 @@ def main():
       b0_th, r_b0["Router"]["harm"], r_b0["Router"]["by_dom"], bkt_b0,
     )
   finally:
-    del tr_gpu, pad_gpu, va_gpu, router
+    del tr_gpu, pad_gpu, va_gpu, router, ema_m
     gc.collect()
     torch.cuda.empty_cache()
 

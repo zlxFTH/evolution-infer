@@ -77,7 +77,8 @@ class RLocator(nn.Module):
 
     start = 0
     while start < len(src):
-      end   = min(start + cfg.scan_chunk, len(src))
+      width = cfg.scan_chunk - int(start == 0)
+      end   = min(start + width, len(src))
       chunk = src[start : end]
       if start == 0:
         chunk = torch.cat((q, chunk), dim=0)
@@ -86,25 +87,38 @@ class RLocator(nn.Module):
         feat = feat[1 :]
       skip = max(0, min_copy - start)
       if skip < feat.size(0):
-        hits = (self._score(feat[skip :], q) > thresh).nonzero()
+        hits = (self._score(feat[skip :], q).float() > thresh).nonzero()
         if hits.numel():
           return l + start + skip + hits[0].item()
       start = end
     return t
 
   @torch.no_grad()
-  def locate_batch(self, sessions, starts, max_lens):
+  def locate_batch(
+    self, sessions, starts, max_lens, return_stats=False, threshold=None,
+  ):
     min_copy = self.params.spec.min_copy
     cfg = self.params.r_locator
-    thresh = math.log(cfg.stop_threshold / (1.0 - cfg.stop_threshold))
+    th = cfg.stop_threshold if threshold is None else threshold
+    thresh = math.log(th / (1.0 - th))
     results = list(starts)
+    out = results
+    n_req = len(starts)
+    if return_stats:
+      cur_max = [float("-inf")] * n_req
+      cur_sum = [0.0] * n_req
+      cur_cnt = [0] * n_req
+      r_max_out = [0.0] * n_req
+      r_mean_out = [0.0] * n_req
+      stops = [0.0] * n_req
+      out = results, r_max_out, r_mean_out, stops
     active = []
     for req_i, (sess, l, ml) in enumerate(zip(sessions, starts, max_lens)):
       limit = sess.t if ml is None else min(sess.t, l + 1 + ml)
       if limit - l >= min_copy:
         active.append((req_i, sess, l, limit, len(active)))
     if not active:
-      return results
+      return out
 
     ref = active[0][1].x
     n_act = len(active)
@@ -115,13 +129,15 @@ class RLocator(nn.Module):
 
     offset = 0
     while active:
+      q_pad = int(offset == 0)
+      width = cfg.scan_chunk - q_pad
       chunks, lens, sids = [], [], []
       sc_meta = []
       for req_i, sess, l, limit, sid in active:
         s0 = l + offset
-        s1 = min(limit, s0 + cfg.scan_chunk)
+        s1 = min(limit, s0 + width)
         ch = sess.x[s0:s1]
-        if offset == 0:
+        if q_pad:
           ch = torch.cat((sess.last_q, ch), dim=0)
         chunks.append(ch)
         lens.append(ch.size(0))
@@ -134,7 +150,6 @@ class RLocator(nn.Module):
       sc_f, sc_q, spans = [], [], []
       off, sc_off = 0, 0
       skip = max(0, min_copy - offset)
-      q_pad = 1 if offset == 0 else 0
       for req_i, sess, l, limit, sid, s1, clen in sc_meta:
         f_len = clen - q_pad
         if skip < f_len:
@@ -149,46 +164,85 @@ class RLocator(nn.Module):
 
       if sc_f:
         scores = self._score(torch.cat(sc_f, dim=0), torch.cat(sc_q, dim=0))
-        lens_sc = [b - a for a, b in spans]
-        max_n = max(lens_sc)
-        m = len(sc_meta)
-        hit_all = scores > thresh
-        if min(lens_sc) == max_n:
-          mask = hit_all.view(m, max_n)
-        else:
-          dev = scores.device
-          lens_t = torch.tensor(lens_sc, dtype=torch.long, device=dev)
-          starts_t = torch.tensor(
-            [a for a, _ in spans], dtype=torch.long, device=dev,
-          )
-          row_ids = torch.repeat_interleave(
-            torch.arange(m, device=dev), lens_t,
-          )
-          col_ids = (
-            torch.arange(hit_all.numel(), device=dev)
-            - torch.repeat_interleave(starts_t, lens_t)
-          )
-          mask = scores.new_zeros((m, max_n), dtype=torch.bool)
-          mask[row_ids, col_ids] = hit_all
-        has_hit = mask.any(dim=1)
-        first = torch.where(
-          has_hit, mask.to(torch.int32).argmax(dim=1), -1,
-        ).tolist()
+        first, stats = _score_wave_hits(
+          scores, spans, len(sc_meta), thresh, return_stats,
+        )
       else:
         first = [-1] * len(sc_meta)
+        stats = None
 
       next_active = []
-      for (req_i, sess, l, limit, sid, s1, _), pos in zip(sc_meta, first):
+      for idx, ((req_i, sess, l, limit, sid, s1, _), pos) in enumerate(
+        zip(sc_meta, first),
+      ):
+        if return_stats and stats is not None:
+          _, w_cnt, w_sum, w_max, stop_val = stats[idx]
+          if w_cnt > 0:
+            if w_max > cur_max[req_i]:
+              cur_max[req_i] = w_max
+            cur_sum[req_i] += w_sum
+            cur_cnt[req_i] += int(w_cnt)
         if pos >= 0:
           results[req_i] = l + offset + skip + pos
+          if return_stats:
+            stops[req_i] = stop_val
+            if cur_cnt[req_i] > 0:
+              r_max_out[req_i] = cur_max[req_i]
+              r_mean_out[req_i] = cur_sum[req_i] / cur_cnt[req_i]
+            else:
+              r_max_out[req_i] = r_mean_out[req_i] = stop_val
           continue
         if s1 >= limit:
           results[req_i] = limit
+          if return_stats and cur_cnt[req_i] > 0:
+            r_max_out[req_i] = cur_max[req_i]
+            r_mean_out[req_i] = cur_sum[req_i] / cur_cnt[req_i]
         else:
           next_active.append((req_i, sess, l, limit, sid))
       active = next_active
-      offset += cfg.scan_chunk
-    return results
+      offset += width
+    return out
+
+def _score_wave_hits(scores, spans, m, thresh, return_stats=False):
+  lens_sc = [b - a for a, b in spans]
+  max_n = max(lens_sc)
+  dev = scores.device
+  if min(lens_sc) == max_n:
+    sc_mat = scores.float().view(m, max_n)
+    valid = torch.ones((m, max_n), dtype=torch.bool, device=dev)
+  else:
+    lens_t = torch.tensor(lens_sc, dtype=torch.long, device=dev)
+    starts_t = torch.tensor([a for a, _ in spans], dtype=torch.long, device=dev)
+    row_ids = torch.repeat_interleave(
+      torch.arange(m, device=dev), lens_t, output_size=scores.numel(),
+    )
+    col_ids = torch.arange(scores.numel(), device=dev)
+    col_ids -= torch.repeat_interleave(
+      starts_t, lens_t, output_size=scores.numel(),
+    )
+    sc_mat = torch.zeros((m, max_n), dtype=torch.float32, device=dev)
+    valid = torch.zeros((m, max_n), dtype=torch.bool, device=dev)
+    sc_mat[row_ids, col_ids] = scores.float()
+    valid[row_ids, col_ids] = True
+
+  mask = valid & (sc_mat > thresh)
+  has_hit = mask.any(dim=1)
+  first_t = torch.where(has_hit, mask.to(torch.int32).argmax(dim=1), -1)
+  if not return_stats:
+    return first_t.tolist(), None
+
+  col_rng = torch.arange(max_n, device=dev)[None, :]
+  inner = valid & torch.where(
+    has_hit[:, None], col_rng < first_t[:, None], True,
+  )
+  w_cnt = inner.sum(dim=1)
+  w_sum = torch.where(inner, sc_mat, 0.0).sum(dim=1)
+  w_max = sc_mat.masked_fill(~inner, float("-inf")).max(dim=1).values
+  stop_val = sc_mat[torch.arange(m, device=dev), first_t.clamp_min(0)]
+  packed = torch.stack(
+    (first_t.float(), w_cnt.float(), w_sum, w_max, stop_val), dim=1,
+  ).tolist()
+  return [int(row[0]) for row in packed], packed
 
 def _gdn_forward_batch(gdn_mod, x, lens, ids, conv_buf, recur_buf):
   d = x.size(-1)

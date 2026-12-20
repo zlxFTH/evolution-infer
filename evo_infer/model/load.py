@@ -1,11 +1,8 @@
-from concurrent.futures import ThreadPoolExecutor
 from glob import glob
 import os
 
 from safetensors import safe_open
 import torch
-
-LOAD_WORKERS = 4
 
 def _build_targets(model):
   m      = model.params.model
@@ -74,12 +71,10 @@ def load_model(model, path):
         names.append(para_name)
     return names
 
-  loaded  = set()
-  workers = min(LOAD_WORKERS, len(files))
-  with ThreadPoolExecutor(max_workers=workers) as pool:
-    for names in pool.map(load_file, files):
-      for para_name in names:
-        assert para_name not in loaded
-        loaded.add(para_name)
+  loaded = set()
+  for file in files:
+    for para_name in load_file(file):
+      assert para_name not in loaded
+      loaded.add(para_name)
 
   assert loaded == targets.keys()

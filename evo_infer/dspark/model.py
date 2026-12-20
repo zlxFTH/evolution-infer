@@ -77,8 +77,8 @@ class Model(nn.Module):
     tokens, m_steps = [], []
     for k in range(self.normal_size):
       m_k = gates[:, k] * self.markov.in_proj(embed_tokens(prev))
-      bias = self.markov.w2(m_k)
-      prev = base_logits[:, k].add_(bias).argmax(dim=-1)
+      base_logits[:, k].add_(self.markov.w2(m_k))
+      prev = base_logits[:, k].argmax(dim=-1)
       tokens.append(prev)
       m_steps.append(m_k)
     tok_t = torch.stack(tokens, dim=1)

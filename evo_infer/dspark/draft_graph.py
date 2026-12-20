@@ -86,6 +86,7 @@ class DraftGraphRunner:
     empty_mask(dev)
     pctx = PagedContext(qo_cpu.tolist(), [1] * b, [[0]] * b, qo_gpu, wrapper)
     stream = torch.cuda.Stream(device=dev)
+    stream.wait_stream(torch.cuda.current_stream(dev))
     with torch.cuda.stream(stream):
       for _ in range(3):
         pos = (starts_gpu[:, None] + arange_s[None, :]).flatten()
@@ -110,7 +111,7 @@ class DraftGraphRunner:
       (b, d.normal_size), dtype=torch.float32, pin_memory=True,
     )
     if self.return_logits:
-      tok_out, prob_out, step_conf_out, logits_out = out
+      tok_out, prob_out, step_conf_out, logits_out = out[:4]
       step_conf_cpu = torch.empty(
         (b, d.normal_size), dtype=torch.float32, pin_memory=True,
       )
@@ -127,7 +128,7 @@ class DraftGraphRunner:
       step_conf_cpu=step_conf_cpu,
     )
 
-  def launch(self, block_tables, ctx_lens, last_ids):
+  def replay(self, block_tables, ctx_lens, last_ids):
     n          = len(last_ids)
     b          = next(size for size in self.sizes if size >= n)
     bucket     = self.buckets[b]
@@ -154,6 +155,11 @@ class DraftGraphRunner:
       causal=False, q_data_type=dtype, kv_data_type=dtype,
     )
     bucket.graph.replay()
+    return bucket
+
+  def launch(self, block_tables, ctx_lens, last_ids):
+    bucket = self.replay(block_tables, ctx_lens, last_ids)
+    n = len(last_ids)
     bucket.tok_cpu[:n].copy_(bucket.tok_out[:n], non_blocking=True)
     bucket.prob_cpu[:n].copy_(bucket.prob_out[:n], non_blocking=True)
     if self.return_logits:

@@ -4,11 +4,13 @@ from .context import ForwardContext
 from .decode_graph import DecodeGraphRunner
 from ..cache.block_manager import BlockManager, auto_num_blocks
 from ..cache.cache import PagedCache
+from ..dspark.cache import copy_prefix
 from .drafter import build_drafter
 from .sampling import sample_tokens, verify_draft, verify_greedy
 from .scheduler import Scheduler
 from .sequence import Sequence, SequenceStatus
-from ..ops.gdn import GDNContext
+from . import verify_graph as vg
+from ..ops.gdn.replay import build_replay
 
 class LLM:
   def __init__(self, model, params):
@@ -23,16 +25,26 @@ class LLM:
       self.need_selected_hidden = self.drafter.need_selected_hidden
       block_bytes               = self.drafter.block_bytes
       reserve_bytes             = self.drafter.session_bytes
+    vg_cls = vg.SmallTVerifyGraphRunner if params.spec.mode == 'mix' else None
+    if vg_cls:
+      reserve_bytes += vg_cls.reserve_bytes(params)
 
     self.num_kvcache_blocks = auto_num_blocks(
       params, block_bytes, reserve_bytes,
     )
+    if vg_cls:
+      bs = params.cache.block_size
+      pages = (params.runtime.max_tot_tokens + bs - 1) // bs
+      cap = params.scheduler.max_seqs * pages
+      self.num_kvcache_blocks = min(self.num_kvcache_blocks, cap)
     self.cache              = PagedCache(self.num_kvcache_blocks, params)
     self.decode_graph       = DecodeGraphRunner(
       self.model, self.cache, params, self.need_selected_hidden,
     )
+    self.verify_graph = vg_cls(model, self.cache, params) if vg_cls else None
     if self.drafter is not None:
       self.drafter.init_cache(self.num_kvcache_blocks)
+      self._replay = build_replay(self.model, self.cache, params)
     self.block_manager      = BlockManager(
       self.num_kvcache_blocks, params, self.cache,
     )
@@ -68,30 +80,6 @@ class LLM:
     n = self.params.scheduler.max_seqs
     return slot + n if slot < n else slot - n
 
-  def _replay_gdn(self, in_ids, out_ids, spans, gdn_trace):
-    dev  = self.params.runtime.device
-    lens = [end - start for start, end in spans]
-    gdn  = GDNContext.build(lens, in_ids, dev, out_ids)
-    idx  = (
-      torch.cat([
-        torch.arange(s, e, dtype=torch.long, device=dev) for s, e in spans
-      ])
-      if len(spans) > 1 else None
-    )
-
-    for layer_id, layer in enumerate(self.model.model.layers):
-      if layer.is_full:
-        continue
-      raw_qkv, raw_a, raw_b = gdn_trace[layer_id]
-      if idx is None:
-        s, e = spans[0]
-        qkv, a, b = raw_qkv[s:e], raw_a[s:e], raw_b[s:e]
-      else:
-        qkv = raw_qkv.index_select(0, idx)
-        a   = raw_a.index_select(0, idx)
-        b   = raw_b.index_select(0, idx)
-      layer.linear_attn.replay_gdn(qkv, a, b, self.cache, gdn)
-
   def _sample_and_append(self, list_seq, logits):
     tokens, _ = sample_tokens(logits, self.params.runtime.temperature)
     for seq, token in zip(list_seq, tokens.tolist()):
@@ -106,14 +94,14 @@ class LLM:
         seq.status = SequenceStatus.DONE
         return
 
-  def _verify(self, list_seq, ctx, logits, extras, draft_probs, out_gdn_ids):
+  def _verify(self, list_seq, ctx, logits, extras, draft_probs, shadows):
     temp  = self.params.runtime.temperature
     picks = logits.argmax(dim=-1).tolist() if temp == 0.0 else None
+    spans = iter(ctx.gdn.spans)
     commit_spans, r_in, r_out, r_spans = [], [], [], []
 
-    for seq, (start, end), out_slot in zip(
-      list_seq, ctx.gdn.spans, out_gdn_ids,
-    ):
+    for seq in list_seq:
+      start, end = next(spans)
       extra = extras.get(seq.id, ())
       if picks is not None:
         output, accepted = verify_greedy(picks[start:end], extra)
@@ -122,23 +110,72 @@ class LLM:
           logits[start:end], extra, draft_probs.get(seq.id), temp,
         )
 
-      keep = accepted + 1
-      seq.num_scheduled_tokens = 0
-      commit_spans.append((start, start + keep))
+      shadow = shadows.get(seq.id)
+      promote = False
+      if shadow:
+        lo, hi = next(spans)
+        ds_output, ds_accept = verify_greedy(picks[lo:hi], shadow.draft)
+        promote = ds_accept > accepted or (
+          ds_accept == accepted and shadow.primary
+        )
+        if promote:
+          start, extra = lo, shadow.draft
+          output, accepted = ds_output, ds_accept
 
-      if accepted < len(extra):
-        del seq.tokens[seq.num_cached_tokens + keep:]
-        self.block_manager.sync(seq)
+      span = (start, start + accepted + 1)
+      commit_spans.append(span)
+      seq.tokens.extend(output)
+      self._trim_eos(seq, output)
+      done = (
+        seq.status is SequenceStatus.DONE
+        or seq.num_gen_tokens >= seq.max_gen_tokens
+      )
+      if shadow:
+        prefix = self.block_manager.release_shadow(
+          seq, shadow.table, shadow.slot, promote and not done,
+        )
+        if prefix:
+          copy_prefix(self.drafter.d_cache, *prefix)
+      if done or not extra:
+        continue
+      rejected = accepted < len(extra)
+      if rejected:
+        self.block_manager.resize(seq.block_table, seq.num_tokens - 1)
+      out_slot = self._alt_gdn(seq.gdn)
+      if rejected or promote:
         r_in.append(seq.gdn)
         r_out.append(out_slot)
-        r_spans.append((start, start + keep))
-
+        r_spans.append(span)
       seq.gdn = out_slot
-      seq.tokens.append(output[-1])
-      self._trim_eos(seq, output)
     return commit_spans, r_in, r_out, r_spans
 
+  def _finish(self, seqs, final, selected, ctx):
+    for seq in seqs:
+      seq.num_scheduled_tokens = 0
+    if self.drafter is not None:
+      live, spans = [], []
+      for seq, span in zip(seqs, ctx.gdn.spans, strict=True):
+        if (
+          seq.status is not SequenceStatus.DONE
+          and seq.num_gen_tokens < seq.max_gen_tokens
+        ):
+          live.append(seq)
+          spans.append(span)
+      if live:
+        ctx.gdn.spans = spans
+        self.drafter.commit(live, final, selected, ctx)
+      if len(live) != len(seqs):
+        self._sync_replay()
+    for seq in seqs:
+      if (
+        seq.status is not SequenceStatus.DONE
+        and seq.num_gen_tokens < seq.max_gen_tokens
+      ):
+        seq.num_cached_tokens = seq.num_tokens - 1
+
   def _sync_replay(self):
+    if self.params.spec.mode == 'mix':
+      self.drafter.flush()
     if self._pending_replay is not None:
       dev = self.params.runtime.device
       torch.cuda.current_stream(dev).wait_stream(self._replay_stream)
@@ -153,13 +190,8 @@ class LLM:
       ctx, self.cache, last_only=True,
     )
 
-    if self.drafter is not None:
-      self.drafter.commit(list_seq, final_hidden, selected_hidden, ctx)
-
-    for seq in list_seq:
-      seq.num_cached_tokens = seq.num_tokens
-      seq.num_scheduled_tokens = 0
     self._sample_and_append(list_seq, logits)
+    self._finish(list_seq, final_hidden, selected_hidden, ctx)
 
   def _decode(self, list_seq):
     self._sync_replay()
@@ -173,38 +205,27 @@ class LLM:
   def _spec(self, list_seq):
     temp   = self.params.runtime.temperature
     budget = self.params.runtime.max_tot_tokens - len(list_seq)
-    extras, draft_probs = self.drafter.propose(list_seq, budget, temp)
+    extras, metadata = self.drafter.propose(list_seq, budget, temp)
     self._sync_replay()
     if not extras:
       logits, final_hidden, selected_hidden, ctx = self.decode_graph.run(
         list_seq, return_full=True,
       )
-      self.drafter.commit(list_seq, final_hidden, selected_hidden, ctx)
-      for seq in list_seq:
-        seq.num_cached_tokens += 1
-        seq.num_scheduled_tokens = 0
       self._sample_and_append(list_seq, logits)
+      self._finish(list_seq, final_hidden, selected_hidden, ctx)
       return
-    for seq in list_seq:
-      extra = extras.get(seq.id)
-      if extra:
-        seq.tokens.extend(extra)
-        self.block_manager.sync(seq)
-        seq.num_scheduled_tokens = len(extra) + 1
+    if self.params.spec.mode == 'mix':
+      self._verify_batch(list_seq, extras, metadata, None)
+    else:
+      self._verify_batch(list_seq, extras, None, metadata)
 
-    out_gdn_ids = [
-      self._alt_gdn(seq.gdn) if seq.num_scheduled_tokens > 1 else seq.gdn
-      for seq in list_seq
-    ]
-
-    ctx = ForwardContext.build(
-      list_seq, self.params, False, self.need_selected_hidden, out_gdn_ids,
-    )
-    logits, final_hidden, selected_hidden = self.model(
-      ctx, self.cache, last_only=False,
+  def _verify_batch(self, list_seq, extras, pairs, draft_probs):
+    logits, final_hidden, selected_hidden, ctx, shadows = vg.verify_forward(
+      list_seq, extras, pairs, self.block_manager, self._alt_gdn,
+      self.need_selected_hidden, self.model, self.verify_graph,
     )
     commit_spans, r_in, r_out, r_spans = self._verify(
-      list_seq, ctx, logits, extras, draft_probs, out_gdn_ids,
+      list_seq, ctx, logits, extras, draft_probs, shadows,
     )
     del logits
 
@@ -212,14 +233,11 @@ class LLM:
       cur = torch.cuda.current_stream(self.params.runtime.device)
       self._replay_stream.wait_stream(cur)
       with torch.cuda.stream(self._replay_stream):
-        self._replay_gdn(r_in, r_out, r_spans, ctx.gdn_trace)
+        self._replay.run(r_in, r_out, r_spans, ctx.gdn_trace)
       self._pending_replay = ctx.gdn_trace
 
     ctx.gdn.spans = commit_spans
-    self.drafter.commit(list_seq, final_hidden, selected_hidden, ctx)
-    for seq, (start, end) in zip(list_seq, commit_spans):
-      seq.num_cached_tokens += end - start
-    del final_hidden, selected_hidden, draft_probs
+    self._finish(list_seq, final_hidden, selected_hidden, ctx)
 
   @torch.inference_mode()
   def step(self):
@@ -230,11 +248,6 @@ class LLM:
       self._decode(list_seq)
     else:
       self._spec(list_seq)
-    if self._pending_replay is not None and any(
-      s.status is SequenceStatus.DONE or s.num_gen_tokens >= s.max_gen_tokens
-      for s in list_seq
-    ):
-      self._sync_replay()
     done = self.scheduler.upd_status(list_seq)
     if self.drafter is not None:
       for seq in done:

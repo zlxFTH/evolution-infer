@@ -1,7 +1,9 @@
+from functools import cache
 from pathlib import Path
 
 from ..ops.cuda_ext import load_cuda
 
+@cache
 def _irope_ext():
   src = Path(__file__).resolve().parents[2] / "csrc" / "interleaved_rope.cu"
   return load_cuda("evo_infer_interleaved_rope", src)
